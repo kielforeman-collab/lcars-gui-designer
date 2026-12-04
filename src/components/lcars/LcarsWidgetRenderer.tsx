@@ -34,37 +34,57 @@ function computeStardate(date: Date): string {
   return stardate.toFixed(1);
 }
 
+const VOYAGER_ROW_LABELS = [
+  'DECRYPTION KEY',
+  'SCAN PATTERN',
+  'NUMBER SEQUENCE',
+  'RESIDUAL PATTERN',
+  'SIGNAL DECAY',
+];
+
 const DataCascadeView: React.FC<{
   widget: LcarsWidget;
   theme: LcarsThemePalette;
 }> = ({ widget, theme }) => {
-  const cols = Math.max(3, Math.min(10, widget.cascadeCols ?? 5));
+  const cols = Math.max(3, Math.min(12, widget.cascadeCols ?? 7));
   const primary = resolveColor(theme, widget.color);
-  const secondary = resolveColor(theme, widget.secondaryColor ?? 'info');
+  const secondary = resolveColor(theme, widget.secondaryColor ?? 'ice');
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     if (!widget.animated) return;
     const timer = window.setInterval(() => {
       setTick((t) => (t + 1) % 1000);
-    }, 900);
+    }, 850);
     return () => window.clearInterval(timer);
   }, [widget.animated]);
 
+  const rowCount = widget.cascadeBullets ? 5 : 4;
   const rows = useMemo(() => {
     const out: string[][] = [];
-    for (let r = 0; r < 4; r++) {
+    for (let r = 0; r < rowCount; r++) {
       const rowVals: string[] = [];
       for (let c = 0; c < cols; c++) {
-        const seed = (r * 37 + c * 91 + tick * 17 + widget.id.charCodeAt(0) * 13) % 90000 + 10000;
+        const len = c % 3 === 0 ? 2 : c % 3 === 1 ? 5 : 6;
+        const max = Math.pow(10, len) - 1;
+        const min = Math.pow(10, len - 1);
+        const seed =
+          ((r * 73 + c * 131 + tick * 19 + widget.id.charCodeAt(0) * 17) % (max - min)) + min;
         rowVals.push(String(seed));
       }
       out.push(rowVals);
     }
     return out;
-  }, [cols, tick, widget.id]);
+  }, [cols, rowCount, tick, widget.id]);
 
   const activeCol = tick % cols;
+  const rowColors = [
+    theme.colors.secondary,
+    theme.colors.ice,
+    theme.colors.accent,
+    theme.colors.muted,
+    theme.colors.info,
+  ];
 
   return (
     <div
@@ -83,28 +103,67 @@ const DataCascadeView: React.FC<{
           CH-{String((tick % 47) + 10).padStart(2, '0')}
         </span>
       </div>
-      <div
-        className="grid gap-x-2 gap-y-0.5 flex-1 items-center font-code text-[11px] leading-tight tabular-nums overflow-hidden"
-        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-      >
-        {rows.map((rowVals, rIdx) =>
-          rowVals.map((num, cIdx) => {
-            const isHighlighted = widget.animated && cIdx === activeCol;
+
+      {widget.cascadeBullets ? (
+        <div className="flex-1 flex flex-col justify-between overflow-hidden">
+          {rows.map((rowVals, rIdx) => {
+            const rc = rowColors[rIdx % rowColors.length];
             return (
-              <span
-                key={`${rIdx}-${cIdx}`}
-                className="truncate text-right transition-colors duration-200"
-                style={{
-                  color: isHighlighted ? '#FFFFFF' : cIdx % 2 === 0 ? primary : secondary,
-                  opacity: isHighlighted ? 1 : rIdx === 0 ? 0.95 : 0.72,
-                }}
-              >
-                {num}
-              </span>
+              <div key={rIdx} className="flex items-center gap-2 min-w-0">
+                <span
+                  className="font-lcars text-[10px] font-bold w-24 shrink-0 truncate"
+                  style={{ color: rc }}
+                >
+                  {VOYAGER_ROW_LABELS[rIdx]}
+                </span>
+                <span
+                  className="w-5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: rc }}
+                />
+                <div
+                  className="flex-1 grid gap-x-2 font-code text-[10px] tabular-nums overflow-hidden"
+                  style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+                >
+                  {rowVals.map((num, cIdx) => (
+                    <span
+                      key={cIdx}
+                      className="truncate text-right"
+                      style={{
+                        color: widget.animated && cIdx === activeCol ? '#FFFFFF' : rc,
+                      }}
+                    >
+                      {num}
+                    </span>
+                  ))}
+                </div>
+              </div>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      ) : (
+        <div
+          className="grid gap-x-2 gap-y-0.5 flex-1 items-center font-code text-[11px] leading-tight tabular-nums overflow-hidden"
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+        >
+          {rows.map((rowVals, rIdx) =>
+            rowVals.map((num, cIdx) => {
+              const isHighlighted = widget.animated && (cIdx === activeCol || (rIdx + tick) % 6 === 0 && cIdx === (activeCol + 2) % cols);
+              return (
+                <span
+                  key={`${rIdx}-${cIdx}`}
+                  className="truncate text-right transition-colors duration-200"
+                  style={{
+                    color: isHighlighted ? '#FFFFFF' : cIdx % 2 === 0 ? primary : secondary,
+                    opacity: isHighlighted ? 1 : rIdx === 0 ? 0.95 : 0.74,
+                  }}
+                >
+                  {num}
+                </span>
+              );
+            })
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -185,7 +244,6 @@ const SchematicView: React.FC<{
       </div>
 
       <div className="flex-1 relative min-h-0 p-2 flex items-center justify-center overflow-hidden">
-        {/* Subtle LCARS coordinate grid lines */}
         <svg className="absolute inset-0 w-full h-full opacity-15 pointer-events-none" aria-hidden="true">
           <defs>
             <pattern id={`grid-${widget.id}`} width="24" height="24" patternUnits="userSpaceOnUse">
@@ -197,7 +255,6 @@ const SchematicView: React.FC<{
 
         {preset === 'msd' && (
           <svg viewBox="0 0 560 200" className="w-full h-full max-h-full relative z-10" aria-label="Master Systems Display">
-            {/* Saucer Section */}
             <path
               d="M 45 78 C 45 48, 255 48, 255 78 C 255 96, 195 102, 150 102 C 105 102, 45 96, 45 78 Z"
               fill={primary}
@@ -205,14 +262,10 @@ const SchematicView: React.FC<{
               stroke={primary}
               strokeWidth="2.2"
             />
-            {/* Bridge Dome */}
             <path d="M 122 54 Q 150 38 178 54" fill={secondary} fillOpacity="0.4" stroke={secondary} strokeWidth="2" />
-            {/* Deck lines in Saucer */}
             <line x1="66" y1="74" x2="234" y2="74" stroke={accent} strokeWidth="1" strokeOpacity="0.7" />
             <line x1="80" y1="84" x2="220" y2="84" stroke={accent} strokeWidth="1" strokeOpacity="0.5" />
-            {/* Neck */}
             <path d="M 196 98 L 245 142 L 298 142 L 248 92 Z" fill={secondary} fillOpacity="0.22" stroke={secondary} strokeWidth="2" />
-            {/* Engineering / Secondary Hull */}
             <path
               d="M 230 142 L 420 132 C 446 132, 454 156, 425 162 L 246 168 C 224 168, 218 152, 230 142 Z"
               fill={primary}
@@ -220,20 +273,13 @@ const SchematicView: React.FC<{
               stroke={primary}
               strokeWidth="2.2"
             />
-            {/* Deflector Dish */}
             <ellipse cx="229" cy="155" rx="7" ry="12" fill={ice} fillOpacity="0.8" stroke="#FFFFFF" strokeWidth="1.2" />
-            {/* Warp Core internal column */}
             <rect x="292" y="106" width="12" height="58" rx="3" fill={ice} fillOpacity="0.85" />
             <line x1="298" y1="106" x2="298" y2="164" stroke="#FFFFFF" strokeWidth="2" strokeDasharray="4 4" />
-            {/* Nacelle Pylon */}
             <path d="M 358 134 L 402 68 L 424 68 L 384 133 Z" fill={accent} fillOpacity="0.25" stroke={accent} strokeWidth="2" />
-            {/* Warp Nacelle */}
             <rect x="332" y="42" width="186" height="26" rx="13" fill={secondary} fillOpacity="0.2" stroke={secondary} strokeWidth="2.2" />
-            {/* Bussard Collector */}
             <path d="M 332 55 A 13 13 0 0 1 345 42 L 354 42 L 354 68 L 345 68 A 13 13 0 0 1 332 55 Z" fill={secondary} />
-            {/* Warp Field Coils */}
             <rect x="364" y="48" width="136" height="14" rx="4" fill={ice} fillOpacity="0.45" />
-            {/* Callout labels */}
             <text x="58" y="34" fill={accent} fontSize="11" fontFamily="Antonio, sans-serif" letterSpacing="1">
               PRIMARY HULL // DECKS 01-16
             </text>
@@ -251,11 +297,8 @@ const SchematicView: React.FC<{
 
         {preset === 'warp-core' && (
           <svg viewBox="0 0 240 280" className="w-full h-full max-h-full relative z-10" aria-label="Warp Core Schematic">
-            {/* Upper Matter Injector */}
             <rect x="86" y="14" width="68" height="22" rx="6" fill={secondary} fillOpacity="0.35" stroke={secondary} strokeWidth="2" />
-            {/* Vertical Core Column */}
             <rect x="98" y="36" width="44" height="208" rx="8" fill={primary} fillOpacity="0.12" stroke={primary} strokeWidth="2" />
-            {/* Constriction Rings */}
             {[56, 82, 108, 168, 194, 220].map((y, idx) => (
               <rect
                 key={y}
@@ -268,12 +311,9 @@ const SchematicView: React.FC<{
                 fillOpacity={0.75}
               />
             ))}
-            {/* Reaction Chamber */}
             <polygon points="82,126 158,126 146,158 94,158" fill={ice} fillOpacity="0.45" stroke="#FFFFFF" strokeWidth="1.5" />
-            {/* Plasma Transfer Conduits */}
             <rect x="20" y="135" width="64" height="14" rx="4" fill={secondary} fillOpacity="0.7" />
             <rect x="156" y="135" width="64" height="14" rx="4" fill={secondary} fillOpacity="0.7" />
-            {/* Lower Antimatter Pod */}
             <rect x="82" y="244" width="76" height="22" rx="6" fill={accent} fillOpacity="0.35" stroke={accent} strokeWidth="2" />
             <text x="120" y="29" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontFamily="Antonio, sans-serif">
               MATTER INJECTOR
@@ -342,6 +382,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
 }) => {
   const primary = resolveColor(theme, widget.color);
   const secondary = resolveColor(theme, widget.secondaryColor ?? 'accent');
+  const widgetSound: LcarsTone = widget.sound ?? theme.defaultSound;
 
   switch (widget.type) {
     case 'elbow': {
@@ -448,6 +489,72 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
       );
     }
 
+    case 'text-bar': {
+      // Authentic .lcars-text-bar from TheLCARS.com v26 CSS
+      const align = widget.align ?? 'left';
+      return (
+        <div className="w-full h-full flex items-center select-none overflow-hidden">
+          <div className="w-full h-[34px] flex items-center gap-2">
+            <div className="w-9 h-full rounded-l-full shrink-0" style={{ backgroundColor: secondary }} />
+            {align === 'right' && (
+              <div className="flex-1 h-full" style={{ backgroundColor: primary }} />
+            )}
+            {align === 'center' && (
+              <div className="flex-1 h-full" style={{ backgroundColor: primary }} />
+            )}
+            <div
+              className="font-lcars text-2xl sm:text-3xl font-bold leading-none tracking-wider px-2 whitespace-nowrap shrink-0"
+              style={{ color: primary, backgroundColor: theme.background }}
+            >
+              {widget.label}
+            </div>
+            {align !== 'right' && (
+              <div className="flex-1 h-full" style={{ backgroundColor: primary }} />
+            )}
+            <div className="w-9 h-full rounded-r-full shrink-0" style={{ backgroundColor: secondary }} />
+          </div>
+        </div>
+      );
+    }
+
+    case 'bar-panel': {
+      // Authentic 5-segment .bar-panel runner with .bar-4 notched cutout & floating accent strip
+      const notchBottom = (widget.notchPosition ?? 'bottom') === 'bottom';
+      const seg1 = resolveColor(theme, widget.color);
+      const seg2 = resolveColor(theme, 'highlight');
+      const seg3 = resolveColor(theme, widget.secondaryColor ?? 'secondary');
+      const seg4 = resolveColor(theme, 'info');
+      const seg5 = resolveColor(theme, 'alert');
+
+      return (
+        <div className="w-full h-full flex flex-col justify-center select-none overflow-hidden">
+          <div className="w-full h-[24px] flex gap-[5px] items-stretch">
+            <div className="w-[34%] h-full" style={{ backgroundColor: seg1 }} />
+            <div className="w-[6%] h-full" style={{ backgroundColor: seg2 }} />
+            <div
+              className="w-[15%] self-start"
+              style={{
+                backgroundColor: seg3,
+                height: notchBottom ? '100%' : '52%',
+              }}
+            />
+            <div className="flex-1 h-full relative" style={{ backgroundColor: seg4 }}>
+              <div
+                className="absolute left-0 w-[36%] h-[46%]"
+                style={{
+                  backgroundColor: theme.background,
+                  bottom: notchBottom ? 0 : undefined,
+                  top: notchBottom ? undefined : 0,
+                  borderRadius: notchBottom ? '0 6px 0 0' : '0 0 6px 0',
+                }}
+              />
+            </div>
+            <div className="w-[6%] h-full" style={{ backgroundColor: seg5 }} />
+          </div>
+        </div>
+      );
+    }
+
     case 'cap': {
       const capClass = getCapRadiusClass(widget.capStyle ?? 'pill');
       return (
@@ -471,10 +578,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           onClick={() => {
             if (!isPreview) return;
             if (widget.color === 'alert' && onTriggerRedAlert) {
-              onPlayTone('alert');
+              onPlayTone('beep4');
               onTriggerRedAlert();
             } else {
-              onPlayTone('beep');
+              onPlayTone(widgetSound);
             }
             onUpdateWidget(widget.id, { active: !widget.active }, false);
           }}
@@ -493,15 +600,46 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
       );
     }
 
+    case 'flatside-button': {
+      // Authentic .flatside-button from TheLCARS.com v26 CSS (left bar + black vertical slit + rounded right)
+      const activeColor = widget.active ? secondary : primary;
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            if (!isPreview) return;
+            onPlayTone(widgetSound);
+            onUpdateWidget(widget.id, { active: !widget.active }, false);
+          }}
+          className={`w-full h-full relative flex items-end justify-between rounded-r-full text-black overflow-hidden transition-all duration-150 ${
+            isPreview ? 'cursor-pointer hover:brightness-115 active:scale-[0.98]' : 'cursor-grab'
+          }`}
+          style={{ backgroundColor: activeColor }}
+        >
+          {/* Left colored strip + black divider slit */}
+          <div className="h-full flex shrink-0">
+            <div className="w-5 h-full" style={{ backgroundColor: secondary }} />
+            <div className="w-2.5 h-full" style={{ backgroundColor: theme.background }} />
+          </div>
+          <div className="flex-1 h-full flex items-end justify-between px-3 py-1.5 min-w-0">
+            <span className="font-code text-[10px] font-semibold opacity-75 leading-none">
+              {widget.code ?? ''}
+            </span>
+            <span className="font-lcars text-sm sm:text-base font-bold leading-none tracking-wider truncate ml-2">
+              {widget.label}
+            </span>
+          </div>
+        </button>
+      );
+    }
+
     case 'button-group': {
       const isVertical = (widget.orientation ?? 'vertical') === 'vertical';
       const capClass = getCapRadiusClass(widget.capStyle ?? 'square');
       const items = widget.items ?? [];
 
       return (
-        <div
-          className={`w-full h-full flex gap-1.5 ${isVertical ? 'flex-col' : 'flex-row'}`}
-        >
+        <div className={`w-full h-full flex gap-1.5 ${isVertical ? 'flex-col' : 'flex-row'}`}>
           {items.map((item) => {
             const itemColor = resolveColor(theme, item.color);
             return (
@@ -510,7 +648,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                 type="button"
                 onClick={() => {
                   if (!isPreview) return;
-                  onPlayTone('confirm');
+                  onPlayTone(widgetSound);
                   const nextItems = items.map((it) => ({
                     ...it,
                     active: it.id === item.id,
@@ -537,6 +675,94 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
       );
     }
 
+    case 'keypad': {
+      // Authentic Picard .sidebar-cluster + .keypad from uploaded picard.html & picard.css!
+      const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '/', '•'];
+      const footerBtns = widget.keypadFooterLabels ?? ['03-967', '47-185', '26-317'];
+      const buffer = widget.keypadBuffer ?? '';
+
+      const pressKey = (k: string) => {
+        if (!isPreview) return;
+        onPlayTone(widget.sound ?? 'picard-key');
+        const nextBuf = k === 'CLR' ? '' : (buffer + k).slice(-12);
+        onUpdateWidget(widget.id, { keypadBuffer: nextBuf }, false);
+      };
+
+      return (
+        <div
+          className="w-full h-full flex gap-1.5 p-1 select-none overflow-hidden"
+          style={{ backgroundColor: theme.background }}
+        >
+          {/* Left vertical rail (#cluster-alpha) */}
+          <div className="w-3.5 shrink-0 flex flex-col gap-1">
+            <div className="flex-1" style={{ backgroundColor: theme.colors.highlight }} />
+            <div className="h-7" style={{ backgroundColor: primary }} />
+          </div>
+
+          {/* Right cluster (#cluster-beta) */}
+          <div className="flex-1 flex flex-col gap-1.5 min-w-0">
+            {/* Top header display (.panel-4) */}
+            <div
+              className="px-2 py-1.5 flex flex-col items-end justify-between shrink-0"
+              style={{ backgroundColor: '#1E2330', borderBottom: `2px solid ${theme.background}` }}
+            >
+              <span className="font-lcars text-xs font-bold tracking-wider truncate" style={{ color: secondary }}>
+                {widget.label}
+              </span>
+              <span className="font-code text-[11px] tabular-nums tracking-widest mt-0.5" style={{ color: theme.colors.ice }}>
+                {buffer || 'READY'}
+              </span>
+            </div>
+
+            {/* 2-col numeric grid with left light-gray rail (.key-column) */}
+            <div className="flex-1 flex gap-1.5 min-h-0">
+              <div className="w-3 shrink-0" style={{ backgroundColor: secondary }} />
+              <div className="flex-1 grid grid-cols-2 gap-1 min-h-0">
+                {keys.map((k, idx) => {
+                  const altBorder = idx % 2 === 1;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => pressKey(k)}
+                      className={`font-lcars text-xs font-bold flex items-center justify-center bg-black transition-colors ${
+                        isPreview ? 'cursor-pointer hover:brightness-125 active:bg-white/10' : 'cursor-grab'
+                      }`}
+                      style={{
+                        border: `2px solid ${altBorder ? theme.colors.muted : primary}`,
+                        color: altBorder ? primary : secondary,
+                      }}
+                    >
+                      {k}
+                    </button>
+                  );
+                })}
+                {footerBtns.map((label) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => pressKey('CLR')}
+                    className={`col-span-2 font-code text-[10px] font-semibold flex items-center justify-center bg-black transition-colors ${
+                      isPreview ? 'cursor-pointer hover:brightness-125' : 'cursor-grab'
+                    }`}
+                    style={{
+                      border: `2px solid ${theme.colors.muted}`,
+                      color: secondary,
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Bottom cap (.panel-6) */}
+            <div className="h-2.5 shrink-0" style={{ backgroundColor: secondary }} />
+          </div>
+        </div>
+      );
+    }
+
     case 'slider': {
       const min = widget.min ?? 0;
       const max = widget.max ?? 100;
@@ -551,7 +777,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
         const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         const nextVal = Math.round(min + ratio * (max - min));
         if (nextVal !== value) {
-          onPlayTone('tick');
+          onPlayTone('beep1');
           onUpdateWidget(widget.id, { value: nextVal }, false);
         }
       };
@@ -615,7 +841,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           type="button"
           onClick={() => {
             if (!isPreview) return;
-            onPlayTone('confirm');
+            onPlayTone(widgetSound);
             onUpdateWidget(widget.id, { active: !active }, false);
           }}
           className={`w-full h-full flex items-center justify-between gap-2 pl-4 pr-1.5 py-1 rounded-full transition-colors duration-150 ${
@@ -642,6 +868,60 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
       );
     }
 
+    case 'accordion': {
+      // Authentic .accordion from all 6 TheLCARS.com v26 stylesheets
+      const items = widget.accordionItems ?? [];
+      return (
+        <div className="w-full h-full flex flex-col gap-1.5 overflow-y-auto pr-0.5 select-none">
+          {items.map((item) => {
+            const isOpen = Boolean(item.open);
+            return (
+              <div key={item.id} className="flex flex-col shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isPreview) return;
+                    onPlayTone(widgetSound);
+                    const next = items.map((it) =>
+                      it.id === item.id ? { ...it, open: !it.open } : it
+                    );
+                    onUpdateWidget(widget.id, { accordionItems: next }, false);
+                  }}
+                  className={`w-full h-9 rounded-full flex items-center overflow-hidden text-black transition-colors ${
+                    isPreview ? 'cursor-pointer hover:brightness-110' : 'cursor-grab'
+                  }`}
+                  style={{ backgroundColor: isOpen ? theme.colors.alert : primary }}
+                >
+                  <div
+                    className="w-8 h-full shrink-0"
+                    style={{ backgroundColor: isOpen ? theme.colors.ice : secondary }}
+                  />
+                  <div className="w-2 h-full shrink-0" style={{ backgroundColor: theme.background }} />
+                  <span className="flex-1 text-left font-lcars text-sm font-bold tracking-wider px-3 truncate">
+                    {item.title}
+                  </span>
+                  <span
+                    className="px-3 font-bold text-xs transition-transform duration-200"
+                    style={{ transform: isOpen ? 'rotate(-90deg)' : 'rotate(90deg)' }}
+                  >
+                    ❯
+                  </span>
+                </button>
+                {isOpen && (
+                  <div
+                    className="px-5 py-2 text-xs leading-relaxed font-studio"
+                    style={{ color: theme.textOnDark }}
+                  >
+                    {item.content}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
     case 'readout': {
       return (
         <div
@@ -663,9 +943,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               style={{ color: secondary }}
             >
               {widget.value ?? 0}
-              {widget.unit && (
-                <span className="text-base ml-1 opacity-80">{widget.unit}</span>
-              )}
+              {widget.unit && <span className="text-base ml-1 opacity-80">{widget.unit}</span>}
             </div>
             {(widget.sublabel || widget.entityId) && (
               <div className="font-code text-[10px] text-neutral-400 mt-1 truncate max-w-full">
@@ -823,10 +1101,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               const rowColor = resolveColor(theme, item.color);
               return (
                 <div key={item.id} className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="w-4 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: rowColor }}
-                  />
+                  <span className="w-4 h-2 rounded-full shrink-0" style={{ backgroundColor: rowColor }} />
                   <span className="font-lcars text-xs tracking-wide text-neutral-200 truncate flex-1">
                     {item.label}
                   </span>
@@ -840,6 +1115,145 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               );
             })}
           </div>
+        </div>
+      );
+    }
+
+    case 'bullet-list': {
+      // Authentic .lcars-list with oval 34x18px pill bullets
+      const items = widget.bulletItems ?? [];
+      return (
+        <div
+          className="w-full h-full flex flex-col justify-center gap-2 px-3 py-2 overflow-hidden select-none"
+          style={{ backgroundColor: theme.background }}
+        >
+          {widget.label && (
+            <div className="font-lcars text-xs font-bold tracking-widest opacity-80" style={{ color: primary }}>
+              {widget.label}
+            </div>
+          )}
+          <ul className="space-y-1.5 overflow-hidden">
+            {items.map((item) => {
+              const bc = resolveColor(theme, item.color);
+              return (
+                <li key={item.id} className="flex items-center gap-3 min-w-0">
+                  <span
+                    className="w-7 h-3.5 rounded-full shrink-0"
+                    style={{ backgroundColor: bc }}
+                  />
+                  <span
+                    className="font-lcars text-sm tracking-wide truncate"
+                    style={{ color: theme.textOnDark }}
+                  >
+                    {item.text}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      );
+    }
+
+    case 'image-frame': {
+      // Authentic .image-frame from TheLCARS.com v26 CSS with sweeping corner, left dual-bar, and 5-block base
+      const accent = resolveColor(theme, 'highlight');
+      return (
+        <div
+          className="w-full h-full flex flex-col relative overflow-hidden select-none"
+          style={{
+            background: `linear-gradient(${primary} 54%, ${secondary} 46%)`,
+            borderRadius: '32px 18px 0 32px',
+          }}
+        >
+          {/* Top title runner (.imgf-title) */}
+          <div className="h-7 flex items-center justify-end pr-8 relative z-10 shrink-0">
+            <div
+              className="px-2.5 h-full flex items-center font-lcars text-lg font-bold leading-none tracking-wider truncate"
+              style={{ backgroundColor: theme.background, color: accent }}
+            >
+              {widget.label}
+            </div>
+            <div
+              className="w-7 h-full rounded-r-full absolute right-0 top-0"
+              style={{ backgroundColor: accent }}
+            />
+          </div>
+
+          {/* Inner body (.imgf-image-body) */}
+          <div
+            className="flex-1 min-h-0 ml-7 p-2.5 flex items-center justify-center rounded-l-[20px] overflow-hidden"
+            style={{ backgroundColor: theme.background }}
+          >
+            <div
+              className="w-full h-full rounded-[14px] p-2 flex items-center justify-center overflow-hidden"
+              style={{ border: `2px solid ${secondary}` }}
+            >
+              <img
+                src={widget.imageUrl || '/assets/aistudio/sfcmd_6af63a7a.png'}
+                alt={widget.label}
+                referrerPolicy="no-referrer"
+                className="max-w-full max-h-full object-contain"
+              />
+            </div>
+          </div>
+
+          {/* 5-block segmented base (.imgf-base) */}
+          <div
+            className="h-5 ml-14 grid gap-1.5 shrink-0"
+            style={{
+              gridTemplateColumns: '22% 16% 24px 18% 1fr',
+              backgroundColor: theme.background,
+              paddingLeft: '6px',
+            }}
+          >
+            <div style={{ backgroundColor: accent }} />
+            <div style={{ backgroundColor: secondary }} />
+            <div
+              style={{
+                backgroundColor: theme.background,
+                borderLeft: `6px solid ${accent}`,
+                borderRight: `6px solid ${secondary}`,
+              }}
+            />
+            <div style={{ backgroundColor: secondary }} />
+            <div style={{ backgroundColor: theme.background }} />
+          </div>
+        </div>
+      );
+    }
+
+    case 'emblem': {
+      // Authentic Picard .top-display-right header featuring Starfleet Command emblem + title + access line
+      return (
+        <div
+          className="w-full h-full flex flex-col items-center justify-center p-3 relative overflow-hidden select-none rounded-bl-[24px]"
+          style={{
+            backgroundColor: theme.background,
+            borderLeft: `2px solid ${theme.colors.muted}`,
+            borderBottom: `2px solid ${theme.colors.muted}`,
+          }}
+        >
+          <img
+            src={widget.imageUrl || '/assets/aistudio/sfcmd_6af63a7a.png'}
+            alt="Starfleet Command Emblem"
+            referrerPolicy="no-referrer"
+            className="h-[52%] max-h-[110px] w-auto object-contain mb-1.5"
+          />
+          <div
+            className="font-lcars text-base sm:text-xl font-bold tracking-wider text-center leading-tight truncate max-w-full"
+            style={{ color: primary }}
+          >
+            {widget.label}
+          </div>
+          {widget.sublabel && (
+            <div
+              className="font-lcars text-xs sm:text-sm tracking-widest text-center mt-0.5 truncate max-w-full opacity-80"
+              style={{ color: secondary }}
+            >
+              {widget.sublabel}
+            </div>
+          )}
         </div>
       );
     }
@@ -866,10 +1280,41 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             {widget.label}
           </div>
           {widget.bodyText && (
-            <div className="font-lcars text-xs tracking-widest opacity-75 mt-1 truncate max-w-full" style={{ color: secondary }}>
+            <div
+              className="font-lcars text-xs tracking-widest opacity-80 mt-1 truncate max-w-full"
+              style={{ color: secondary }}
+            >
               {widget.bodyText}
             </div>
           )}
+        </div>
+      );
+    }
+
+    case 'blockquote': {
+      // Authentic TheLCARS.com blockquote with rounded 8px vertical pill bar
+      return (
+        <div
+          className="w-full h-full flex items-stretch gap-3.5 px-3 py-2 select-none overflow-hidden"
+          style={{ backgroundColor: theme.background }}
+        >
+          <div className="w-2.5 rounded-full shrink-0" style={{ backgroundColor: primary }} />
+          <div className="flex-1 flex flex-col justify-center min-w-0">
+            <div
+              className="font-lcars text-sm sm:text-base font-bold tracking-wider truncate"
+              style={{ color: primary }}
+            >
+              {widget.label}
+            </div>
+            {widget.bodyText && (
+              <p
+                className="font-lcars text-xs sm:text-sm tracking-wide mt-1 leading-snug line-clamp-3 opacity-85"
+                style={{ color: secondary }}
+              >
+                {widget.bodyText}
+              </p>
+            )}
+          </div>
         </div>
       );
     }

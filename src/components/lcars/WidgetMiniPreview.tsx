@@ -25,12 +25,34 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
           <div className="w-2 h-full rounded-r-full" style={{ backgroundColor: c2 }} />
         </div>
       )}
-      {type === 'cap' && (
-        <div className="w-6 h-3 rounded-full" style={{ backgroundColor: c2 }} />
+      {type === 'text-bar' && (
+        <div className="w-full h-2.5 flex items-center gap-0.5">
+          <div className="w-1.5 h-full rounded-l-full" style={{ backgroundColor: c2 }} />
+          <span className="font-lcars text-[7px] font-bold leading-none" style={{ color: c1 }}>
+            HDR
+          </span>
+          <div className="flex-1 h-full" style={{ backgroundColor: c1 }} />
+          <div className="w-1.5 h-full rounded-r-full" style={{ backgroundColor: c2 }} />
+        </div>
       )}
+      {type === 'bar-panel' && (
+        <div className="w-full h-2 flex items-center gap-[1.5px]">
+          <div className="w-3 h-full" style={{ backgroundColor: c1 }} />
+          <div className="w-1 h-full" style={{ backgroundColor: c4 }} />
+          <div className="w-1.5 h-full" style={{ backgroundColor: c2 }} />
+          <div className="flex-1 h-full" style={{ backgroundColor: c3 }} />
+        </div>
+      )}
+      {type === 'cap' && <div className="w-6 h-3 rounded-full" style={{ backgroundColor: c2 }} />}
       {type === 'button' && (
         <div className="w-8 h-3.5 rounded-full flex items-center justify-end pr-1" style={{ backgroundColor: c1 }}>
           <div className="w-2.5 h-1 bg-black/70 rounded-full" />
+        </div>
+      )}
+      {type === 'flatside-button' && (
+        <div className="w-8 h-3.5 rounded-r-full flex overflow-hidden" style={{ backgroundColor: c2 }}>
+          <div className="w-1.5 h-full" style={{ backgroundColor: c1 }} />
+          <div className="w-0.5 h-full bg-black" />
         </div>
       )}
       {type === 'button-group' && (
@@ -40,20 +62,36 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
           <div className="h-1.5 w-full" style={{ backgroundColor: c3 }} />
         </div>
       )}
+      {type === 'keypad' && (
+        <div className="w-full h-full flex gap-0.5 p-0.5">
+          <div className="w-1 h-full" style={{ backgroundColor: c2 }} />
+          <div className="flex-1 grid grid-cols-2 gap-0.5">
+            {[1, 2, 3, 4].map((k) => (
+              <div key={k} className="border" style={{ borderColor: c1 }} />
+            ))}
+          </div>
+        </div>
+      )}
       {type === 'slider' && (
         <div className="w-full h-2.5 flex gap-0.5 items-center">
           {[1, 2, 3, 4, 5].map((i) => (
-            <div
-              key={i}
-              className="flex-1 h-2 rounded-[1px]"
-              style={{ backgroundColor: i <= 3 ? c3 : '#222' }}
-            />
+            <div key={i} className="flex-1 h-2 rounded-[1px]" style={{ backgroundColor: i <= 3 ? c3 : '#222' }} />
           ))}
         </div>
       )}
       {type === 'toggle' && (
         <div className="w-8 h-3.5 rounded-full border flex items-center justify-end p-0.5" style={{ borderColor: c4 }}>
           <div className="w-3.5 h-2 rounded-full" style={{ backgroundColor: c4 }} />
+        </div>
+      )}
+      {type === 'accordion' && (
+        <div className="w-full flex flex-col gap-1">
+          <div className="w-full h-1.5 rounded-full flex overflow-hidden" style={{ backgroundColor: c4 }}>
+            <div className="w-2 h-full" style={{ backgroundColor: c1 }} />
+          </div>
+          <div className="w-full h-1.5 rounded-full flex overflow-hidden" style={{ backgroundColor: c2 }}>
+            <div className="w-2 h-full" style={{ backgroundColor: c3 }} />
+          </div>
         </div>
       )}
       {type === 'readout' && (
@@ -95,6 +133,28 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
           ))}
         </div>
       )}
+      {type === 'bullet-list' && (
+        <div className="w-full flex flex-col gap-1 px-0.5">
+          {[c1, c3].map((col, idx) => (
+            <div key={idx} className="flex items-center gap-1">
+              <div className="w-2.5 h-1.5 rounded-full" style={{ backgroundColor: col }} />
+              <div className="flex-1 h-0.5 bg-neutral-500" />
+            </div>
+          ))}
+        </div>
+      )}
+      {type === 'image-frame' && (
+        <div className="w-full h-full rounded-tl-md rounded-bl-md border-l-4 border-t-2 border-b-2 flex items-center justify-center" style={{ borderColor: c4 }}>
+          <div className="w-3 h-3 rounded-full border" style={{ borderColor: c3 }} />
+        </div>
+      )}
+      {type === 'emblem' && (
+        <img
+          src="/assets/aistudio/sfcmd_6af63a7a.png"
+          alt=""
+          className="h-5 w-5 object-contain"
+        />
+      )}
       {type === 'schematic' && (
         <svg viewBox="0 0 32 20" className="w-full h-full">
           <ellipse cx="10" cy="8" rx="7" ry="3.5" fill="none" stroke={c3} strokeWidth="1.5" />
@@ -111,6 +171,15 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
         <span className="font-lcars text-[10px] font-bold leading-none" style={{ color: c1 }}>
           LCARS
         </span>
+      )}
+      {type === 'blockquote' && (
+        <div className="w-full h-full flex items-center gap-1 px-1">
+          <div className="w-1 h-4 rounded-full" style={{ backgroundColor: c2 }} />
+          <div className="flex-1 space-y-1">
+            <div className="h-0.5 w-full bg-neutral-400" />
+            <div className="h-0.5 w-2/3 bg-neutral-600" />
+          </div>
+        </div>
       )}
     </div>
   );

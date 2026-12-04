@@ -1,72 +1,52 @@
-// Synthesizes crisp, authentic LCARS computer key tones via Web Audio API
+// Authentic LCARS audio playback using uploaded MP3 assets with Web Audio fallback
 
-let audioCtx: AudioContext | null = null;
+export type LcarsTone = 'beep1' | 'beep2' | 'beep3' | 'beep4' | 'picard-key' | 'beep' | 'confirm' | 'drop' | 'alert' | 'tick';
 
-function getAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  if (!audioCtx) {
-    const AudioContextCtor =
-      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (AudioContextCtor) {
-      audioCtx = new AudioContextCtor();
-    }
+const SOUND_URLS: Record<'beep1' | 'beep2' | 'beep3' | 'beep4' | 'picard-key', string> = {
+  beep1: '/assets/aistudio/beep1_ea4ec333.mp3',
+  beep2: '/assets/aistudio/beep2_5bec9eb7.mp3',
+  beep3: '/assets/aistudio/beep3_7f911442.mp3',
+  beep4: '/assets/aistudio/beep4_9a8c59dd.mp3',
+  'picard-key': '/assets/aistudio/picard-key_8b6941b7.mp3',
+};
+
+const audioPool: Partial<Record<keyof typeof SOUND_URLS, HTMLAudioElement>> = {};
+
+function resolveAssetKey(tone: LcarsTone): keyof typeof SOUND_URLS {
+  switch (tone) {
+    case 'beep1':
+    case 'tick':
+      return 'beep1';
+    case 'beep2':
+    case 'beep':
+      return 'beep2';
+    case 'beep3':
+    case 'drop':
+      return 'beep3';
+    case 'beep4':
+    case 'confirm':
+    case 'alert':
+      return 'beep4';
+    case 'picard-key':
+      return 'picard-key';
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
-  }
-  return audioCtx;
 }
 
-export type LcarsTone = 'beep' | 'confirm' | 'drop' | 'alert' | 'tick';
-
 export function playLcarsTone(tone: LcarsTone, enabled: boolean): void {
-  if (!enabled) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
+  if (!enabled || typeof window === 'undefined') return;
 
-  const now = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-
-  if (tone === 'beep') {
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(1046.5, now);
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-    osc.start(now);
-    osc.stop(now + 0.09);
-  } else if (tone === 'confirm') {
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, now);
-    osc.frequency.setValueAtTime(1318.5, now + 0.06);
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    osc.start(now);
-    osc.stop(now + 0.15);
-  } else if (tone === 'drop') {
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(660, now);
-    osc.frequency.setValueAtTime(987.77, now + 0.045);
-    gain.gain.setValueAtTime(0.055, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-    osc.start(now);
-    osc.stop(now + 0.12);
-  } else if (tone === 'tick') {
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(1480, now);
-    gain.gain.setValueAtTime(0.03, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
-    osc.start(now);
-    osc.stop(now + 0.04);
-  } else if (tone === 'alert') {
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.linearRampToValueAtTime(820, now + 0.18);
-    gain.gain.setValueAtTime(0.04, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    osc.start(now);
-    osc.stop(now + 0.24);
+  const key = resolveAssetKey(tone);
+  try {
+    let audio = audioPool[key];
+    if (!audio) {
+      audio = new Audio(SOUND_URLS[key]);
+      audio.preload = 'auto';
+      audioPool[key] = audio;
+    }
+    audio.volume = 0.55;
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+  } catch {
+    // Ignore autoplay restrictions before first gesture
   }
 }

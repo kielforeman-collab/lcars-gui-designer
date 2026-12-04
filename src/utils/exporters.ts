@@ -66,6 +66,28 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
     </div>`;
     }
 
+    case 'text-bar': {
+      const align = w.align ?? 'right';
+      const justify =
+        align === 'left' ? 'flex-start' : align === 'center' ? 'center' : 'flex-end';
+      return `    <div class="lcars-text-bar" style="${posStyle}background:${color};justify-content:${justify};">
+      <span class="lcars-text-bar-label" style="color:${secColor};">${escapeHtml(w.label)}</span>
+    </div>`;
+    }
+
+    case 'bar-panel': {
+      const c3 = resolveColor(theme, 'highlight');
+      const c4 = resolveColor(theme, 'secondary');
+      const notch = w.notchPosition ?? 'top';
+      return `    <div class="lcars-bar-panel" style="${posStyle}">
+      <div class="bp-seg" style="flex:1.1;background:${color};border-radius:999px 0 0 999px;"></div>
+      <div class="bp-seg" style="flex:0.8;background:${secColor};"></div>
+      <div class="bp-seg" style="flex:1.4;background:${c3};"></div>
+      <div class="bp-seg bp-notch-${notch}" style="flex:2.2;background:${c4};"></div>
+      <div class="bp-seg" style="flex:0.9;background:${color};border-radius:0 999px 999px 0;"></div>
+    </div>`;
+    }
+
     case 'cap': {
       const rad =
         w.capStyle === 'pill'
@@ -95,6 +117,16 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
     </button>`;
     }
 
+    case 'flatside-button': {
+      return `    <button type="button" class="lcars-flatside" data-color="${color}" data-active-color="${secColor}" style="${posStyle}">
+      <span class="lcars-flatside-cap" style="background:${w.active ? secColor : color};"></span>
+      <span class="lcars-flatside-body" style="background:${w.active ? secColor : color};">
+        <span class="code">${escapeHtml(w.code ?? '')}</span>
+        <span>${escapeHtml(w.label)}</span>
+      </span>
+    </button>`;
+    }
+
     case 'button-group': {
       const isVert = (w.orientation ?? 'vertical') === 'vertical';
       const itemsHtml = (w.items ?? [])
@@ -107,6 +139,43 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
         })
         .join('\n');
       return `    <div class="lcars-group" style="${posStyle}flex-direction:${isVert ? 'column' : 'row'};">\n${itemsHtml}\n    </div>`;
+    }
+
+    case 'keypad': {
+      const footer = w.keypadFooterLabels ?? ['CLEAR', 'ENTER', 'LOCK'];
+      const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+      const keysHtml = keys
+        .map(
+          (k) =>
+            `          <button type="button" class="lcars-key" data-key="${k}" style="background:${color};">${k}</button>`
+        )
+        .join('\n');
+      const footerHtml = footer
+        .slice(0, 3)
+        .map(
+          (lbl, i) =>
+            `          <button type="button" class="lcars-key lcars-key-cmd" data-cmd="${escapeHtml(
+              lbl
+            )}" style="background:${i === 1 ? secColor : resolveColor(theme, 'highlight')};">${escapeHtml(
+              lbl
+            )}</button>`
+        )
+        .join('\n');
+      return `    <div class="lcars-panel lcars-keypad" style="${posStyle}border-color:${color};">
+      <div class="lcars-panel-head" style="background:${color};">
+        <span>${escapeHtml(w.label)}</span>
+        <span class="lcars-keypad-readout" style="font-family:'JetBrains Mono',monospace;">----</span>
+      </div>
+      <div class="lcars-keypad-wrap">
+        <div class="lcars-keypad-rail" style="background:${secColor};"></div>
+        <div class="lcars-keypad-grid">
+${keysHtml}
+        </div>
+      </div>
+      <div class="lcars-keypad-footer">
+${footerHtml}
+      </div>
+    </div>`;
     }
 
     case 'slider': {
@@ -135,6 +204,24 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
         active ? w.onLabel ?? 'ONLINE' : w.offLabel ?? 'STANDBY'
       )}</span>
     </button>`;
+    }
+
+    case 'accordion': {
+      const itemsHtml = (w.accordionItems ?? [])
+        .map(
+          (item) => `        <div class="lcars-acc-item${item.open ? ' is-open' : ''}">
+          <button type="button" class="lcars-acc-trigger" style="background:${color};">
+            <span>${escapeHtml(item.title)}</span>
+            <span class="lcars-acc-chevron">${item.open ? '−' : '+'}</span>
+          </button>
+          <div class="lcars-acc-body" style="border-left-color:${secColor};">${escapeHtml(item.content)}</div>
+        </div>`
+        )
+        .join('\n');
+      return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
+      <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
+      <div class="lcars-acc-list">\n${itemsHtml}\n      </div>
+    </div>`;
     }
 
     case 'readout': {
@@ -167,7 +254,13 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
     }
 
     case 'gauge': {
-      const pct = Math.min(100, Math.max(0, Math.round((((w.value ?? 50) - (w.min ?? 0)) / ((w.max ?? 100) - (w.min ?? 0) || 1)) * 100)));
+      const pct = Math.min(
+        100,
+        Math.max(
+          0,
+          Math.round((((w.value ?? 50) - (w.min ?? 0)) / ((w.max ?? 100) - (w.min ?? 0) || 1)) * 100)
+        )
+      );
       return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
       <div class="lcars-readout-body">
@@ -196,6 +289,22 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
     </div>`;
     }
 
+    case 'bullet-list': {
+      const itemsHtml = (w.bulletItems ?? [])
+        .map((item) => {
+          const ic = resolveColor(theme, item.color);
+          return `        <li class="lcars-bullet-row">
+          <span class="lcars-bullet-oval" style="background:${ic};"></span>
+          <span>${escapeHtml(item.text)}</span>
+        </li>`;
+        })
+        .join('\n');
+      return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
+      <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
+      <ul class="lcars-bullet-list">\n${itemsHtml}\n      </ul>
+    </div>`;
+    }
+
     case 'clock': {
       return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
@@ -207,6 +316,25 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
     }
 
     case 'cascade': {
+      if (w.cascadeBullets) {
+        const rows = [
+          { lbl: 'A1', nums: '47102  98412  00419  62811  14209' },
+          { lbl: 'B4', nums: '11940  38472  71024  55209  80311' },
+          { lbl: 'C7', nums: '63218  04912  91520  24718  39044' },
+        ];
+        const rowsHtml = rows
+          .map(
+            (r, idx) => `        <div class="lcars-cascade-row">
+          <span class="lcars-cascade-pill" style="background:${idx % 2 === 0 ? color : secColor};">${r.lbl}</span>
+          <span style="color:${idx % 2 === 0 ? secColor : color};">${r.nums}</span>
+        </div>`
+          )
+          .join('\n');
+        return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
+      <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
+      <div class="lcars-cascade lcars-cascade-bullets">\n${rowsHtml}\n      </div>
+    </div>`;
+      }
       return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
       <div class="lcars-cascade" style="color:${secColor};">47102 &nbsp; 98412 &nbsp; 00419 &nbsp; 62811<br/>11940 &nbsp; 38472 &nbsp; 71024 &nbsp; 55209</div>
@@ -222,11 +350,51 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
     </div>`;
     }
 
+    case 'image-frame': {
+      const imgSrc = escapeHtml(w.imageUrl || '/assets/aistudio/sfcmd_6af63a7a.png');
+      return `    <div class="lcars-image-frame" style="${posStyle}border-color:${color};">
+      <div class="lcars-image-top" style="background:${color};">
+        <span class="lcars-image-title" style="color:${color};">${escapeHtml(w.label)}</span>
+      </div>
+      <div class="lcars-image-stage">
+        <img src="${imgSrc}" alt="${escapeHtml(w.label)}" />
+      </div>
+      <div class="lcars-image-base">
+        <span style="flex:1.2;background:${color};"></span>
+        <span style="flex:0.8;background:${secColor};"></span>
+        <span style="flex:1.4;background:${resolveColor(theme, 'highlight')};"></span>
+        <span style="flex:0.9;background:${resolveColor(theme, 'secondary')};"></span>
+        <span style="flex:1;background:${color};"></span>
+      </div>
+    </div>`;
+    }
+
+    case 'emblem': {
+      const imgSrc = escapeHtml(w.imageUrl || '/assets/aistudio/sfcmd_6af63a7a.png');
+      return `    <div class="lcars-emblem" style="${posStyle}border-color:${color};">
+      <img src="${imgSrc}" alt="${escapeHtml(w.label)}" class="lcars-emblem-img" />
+      <div class="lcars-emblem-copy">
+        <div class="lcars-emblem-title" style="color:${color};">${escapeHtml(w.label)}</div>
+        ${w.sublabel ? `<div class="lcars-emblem-sub" style="color:${secColor};">${escapeHtml(w.sublabel)}</div>` : ''}
+      </div>
+    </div>`;
+    }
+
     case 'heading': {
       return `    <div class="lcars-heading" style="${posStyle}color:${color};text-align:${w.align ?? 'left'};">
       <div class="title">${escapeHtml(w.label)}</div>
       ${w.bodyText ? `<div class="sub">${escapeHtml(w.bodyText)}</div>` : ''}
     </div>`;
+    }
+
+    case 'blockquote': {
+      return `    <blockquote class="lcars-blockquote" style="${posStyle}">
+      <div class="lcars-blockquote-bar" style="background:${color};"></div>
+      <div class="lcars-blockquote-content">
+        <div class="lcars-blockquote-title" style="color:${color};">${escapeHtml(w.label)}</div>
+        <p style="color:${secColor};">${escapeHtml(w.bodyText ?? '')}</p>
+      </div>
+    </blockquote>`;
     }
   }
 }
@@ -278,17 +446,36 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
     .lcars-bar-fill { flex: 1; height: 100%; }
     .lcars-bar-title { font-size: 1.45rem; font-weight: 700; white-space: nowrap; letter-spacing: 0.06em; }
     .lcars-bar-cap { width: 32px; height: 100%; }
+    .lcars-text-bar { display: flex; align-items: center; border-radius: 999px; padding: 0 28px; }
+    .lcars-text-bar-label { background: var(--lcars-bg); padding: 2px 12px; font-size: 1.2rem; font-weight: 700; letter-spacing: 0.06em; }
+    .lcars-bar-panel { display: flex; align-items: stretch; gap: 6px; padding: 8px 0; }
+    .bp-seg { position: relative; height: 100%; }
+    .bp-notch-top::after { content: ''; position: absolute; top: 0; left: 16%; right: 16%; height: 42%; background: var(--lcars-bg); border-radius: 0 0 10px 10px; }
+    .bp-notch-bottom::after { content: ''; position: absolute; bottom: 0; left: 16%; right: 16%; height: 42%; background: var(--lcars-bg); border-radius: 10px 10px 0 0; }
     .lcars-cap { display: flex; align-items: flex-end; justify-content: flex-end; padding: 6px 12px; color: #000; font-weight: 700; }
     .lcars-btn { border: none; cursor: pointer; display: flex; align-items: flex-end; justify-content: space-between; padding: 8px 14px; color: #000; font-family: inherit; font-weight: 700; font-size: 1rem; letter-spacing: 0.05em; transition: filter 0.15s; }
-    .lcars-btn:hover { filter: brightness(1.14); }
-    .lcars-btn .code { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; opacity: 0.78; }
+    .lcars-btn:hover, .lcars-flatside:hover, .lcars-key:hover { filter: brightness(1.14); }
+    .lcars-btn .code, .lcars-flatside .code { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; opacity: 0.78; }
+    .lcars-flatside { border: none; background: transparent; cursor: pointer; display: flex; align-items: stretch; gap: 5px; font-family: inherit; padding: 0; }
+    .lcars-flatside-cap { width: 16px; }
+    .lcars-flatside-body { flex: 1; border-radius: 0 999px 999px 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 8px 18px 8px 12px; color: #000; font-weight: 700; font-size: 1rem; letter-spacing: 0.05em; }
     .lcars-group { display: flex; gap: ${doc.config.gap}px; }
+    .lcars-keypad-wrap { flex: 1; display: flex; gap: 8px; padding: 8px 10px 4px; }
+    .lcars-keypad-rail { width: 12px; border-radius: 999px; }
+    .lcars-keypad-grid { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .lcars-key { border: none; border-radius: 999px; cursor: pointer; color: #000; font-family: inherit; font-weight: 700; font-size: 1rem; padding: 4px 10px; }
+    .lcars-keypad-footer { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px 10px 10px; }
+    .lcars-key-cmd { font-size: 0.78rem; letter-spacing: 0.06em; }
     .lcars-slider-box { border: 2px solid; border-radius: 12px; padding: 6px 12px; display: flex; flex-direction: column; justify-content: center; gap: 4px; background: #060608; }
     .lcars-slider-head { display: flex; justify-content: space-between; font-size: 0.9rem; font-weight: 600; }
     .lcars-toggle { border: 2px solid; border-radius: 999px; background: #060608; display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 16px; cursor: pointer; font-family: inherit; font-weight: 700; }
     .lcars-toggle-state { color: #000; padding: 4px 14px; border-radius: 999px; font-size: 0.85rem; }
     .lcars-panel { border: 2px solid; border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; background: #050507; }
-    .lcars-panel-head { color: #000; font-weight: 700; font-size: 0.9rem; padding: 3px 12px; letter-spacing: 0.08em; }
+    .lcars-panel-head { color: #000; font-weight: 700; font-size: 0.9rem; padding: 3px 12px; letter-spacing: 0.08em; display: flex; align-items: center; justify-content: space-between; }
+    .lcars-acc-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .lcars-acc-trigger { width: 100%; border: none; border-radius: 999px; padding: 5px 14px; color: #000; font-family: inherit; font-weight: 700; font-size: 0.85rem; display: flex; justify-content: space-between; cursor: pointer; }
+    .lcars-acc-body { display: none; padding: 6px 10px; margin: 4px 8px 0; border-left: 3px solid; font-size: 0.8rem; color: #ddd; text-transform: none; line-height: 1.4; }
+    .lcars-acc-item.is-open .lcars-acc-body { display: block; }
     .lcars-readout-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px; }
     .lcars-readout-val, .lcars-clock-time { font-size: 2.1rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
     .lcars-readout-val span { font-size: 1rem; margin-left: 4px; opacity: 0.85; }
@@ -302,10 +489,30 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
     .lcars-status-pill { width: 16px; height: 8px; border-radius: 999px; }
     .lcars-status-name { flex: 1; color: #ddd; }
     .lcars-status-val { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
+    .lcars-bullet-list { list-style: none; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 10px 14px; }
+    .lcars-bullet-row { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; color: #e5e5e5; }
+    .lcars-bullet-oval { width: 18px; height: 9px; border-radius: 999px; flex-shrink: 0; }
     .lcars-cascade { flex: 1; padding: 8px 12px; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; line-height: 1.5; }
+    .lcars-cascade-bullets { display: flex; flex-direction: column; justify-content: center; gap: 5px; }
+    .lcars-cascade-row { display: flex; align-items: center; gap: 10px; }
+    .lcars-cascade-pill { color: #000; font-weight: 700; font-size: 0.68rem; padding: 1px 10px; border-radius: 999px; }
+    .lcars-image-frame { border: 2px solid; border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; background: #000; }
+    .lcars-image-top { height: 22px; display: flex; align-items: center; justify-content: flex-end; padding: 0 18px; }
+    .lcars-image-title { background: #000; padding: 0 8px; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.08em; }
+    .lcars-image-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 10px; overflow: hidden; }
+    .lcars-image-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .lcars-image-base { height: 14px; display: flex; gap: 5px; padding: 2px 8px; }
+    .lcars-emblem { border-left: 8px solid; border-radius: 12px; display: flex; align-items: center; gap: 14px; padding: 10px 16px; background: #050507; }
+    .lcars-emblem-img { height: 76%; max-height: 76px; width: auto; object-fit: contain; }
+    .lcars-emblem-title { font-size: 1.8rem; font-weight: 700; letter-spacing: 0.08em; line-height: 1; }
+    .lcars-emblem-sub { font-size: 0.82rem; letter-spacing: 0.12em; margin-top: 4px; }
     .lcars-heading { display: flex; flex-direction: column; justify-content: center; }
     .lcars-heading .title { font-size: 1.6rem; font-weight: 700; }
     .lcars-heading .sub { font-size: 0.85rem; opacity: 0.75; }
+    .lcars-blockquote { display: flex; gap: 12px; padding: 8px 12px; background: #050507; border-radius: 12px; }
+    .lcars-blockquote-bar { width: 10px; border-radius: 999px; flex-shrink: 0; }
+    .lcars-blockquote-title { font-size: 0.95rem; font-weight: 700; letter-spacing: 0.08em; margin-bottom: 4px; }
+    .lcars-blockquote-content p { font-size: 0.82rem; text-transform: none; line-height: 1.4; }
   </style>
 </head>
 <body>
@@ -320,6 +527,14 @@ ${widgetsHtml}
         btn.style.background = isActive ? btn.dataset.color : btn.dataset.activeColor;
       });
     });
+    document.querySelectorAll('.lcars-flatside').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const isActive = btn.dataset.active === '1';
+        btn.dataset.active = isActive ? '0' : '1';
+        const c = isActive ? btn.dataset.color : btn.dataset.activeColor;
+        btn.querySelectorAll('.lcars-flatside-cap, .lcars-flatside-body').forEach((el) => { el.style.background = c; });
+      });
+    });
     document.querySelectorAll('.lcars-toggle').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.dataset.state !== '1';
@@ -330,6 +545,30 @@ ${widgetsHtml}
         const badge = btn.querySelector('.lcars-toggle-state');
         badge.style.background = c;
         badge.textContent = next ? btn.dataset.on : btn.dataset.off;
+      });
+    });
+    document.querySelectorAll('.lcars-acc-trigger').forEach((trigger) => {
+      trigger.addEventListener('click', () => {
+        const item = trigger.closest('.lcars-acc-item');
+        const isOpen = item.classList.toggle('is-open');
+        trigger.querySelector('.lcars-acc-chevron').textContent = isOpen ? '−' : '+';
+      });
+    });
+    document.querySelectorAll('.lcars-keypad').forEach((pad) => {
+      let buf = '';
+      const readout = pad.querySelector('.lcars-keypad-readout');
+      pad.querySelectorAll('.lcars-key[data-key]').forEach((k) => {
+        k.addEventListener('click', () => {
+          buf = (buf + k.dataset.key).slice(-8);
+          readout.textContent = buf || '----';
+        });
+      });
+      pad.querySelectorAll('.lcars-key-cmd').forEach((cmd) => {
+        cmd.addEventListener('click', () => {
+          const label = (cmd.dataset.cmd || '').toUpperCase();
+          if (label.includes('CLEAR')) { buf = ''; readout.textContent = '----'; }
+          else { readout.textContent = buf ? 'OK:' + buf : label; buf = ''; }
+        });
       });
     });
     function tickClock() {
@@ -367,10 +606,14 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
     const cardType =
       w.type === 'elbow'
         ? 'custom:lcards-elbow'
-        : w.type === 'bar'
+        : w.type === 'bar' || w.type === 'text-bar' || w.type === 'bar-panel'
         ? 'custom:lcards-bar'
-        : w.type === 'button' || w.type === 'button-group'
+        : w.type === 'button' || w.type === 'flatside-button' || w.type === 'button-group'
         ? 'custom:lcards-button'
+        : w.type === 'keypad'
+        ? 'custom:lcards-keypad'
+        : w.type === 'accordion'
+        ? 'custom:lcards-accordion'
         : w.type === 'slider'
         ? 'custom:lcards-slider'
         : w.type === 'toggle'
@@ -383,6 +626,8 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         ? 'custom:lcards-msd'
         : w.type === 'cascade'
         ? 'custom:lcards-cascade'
+        : w.type === 'image-frame' || w.type === 'emblem'
+        ? 'custom:lcards-picture'
         : 'custom:lcards-card';
 
     lines.push(`      - type: ${cardType}`);
@@ -393,11 +638,17 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
     if (w.code) {
       lines.push(`        code: "${w.code}"`);
     }
+    if (w.sound) {
+      lines.push(`        sound: "${w.sound}"`);
+    }
     if (w.corner) {
       lines.push(`        corner: ${w.corner}`);
     }
     if (w.capStyle) {
       lines.push(`        cap_style: ${w.capStyle}`);
+    }
+    if (w.imageUrl) {
+      lines.push(`        image: "${w.imageUrl}"`);
     }
     lines.push(`        color: "${colorHex}"`);
     lines.push(`        view_layout:`);

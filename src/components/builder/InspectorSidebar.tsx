@@ -1,5 +1,5 @@
 import React from 'react';
-import { Copy, Plus, Trash2 } from 'lucide-react';
+import { Copy, Plus, Trash2, Volume2 } from 'lucide-react';
 import { COLOR_TOKENS, LCARS_THEME_LIST, resolveColor } from '../../data/themes';
 import {
   CanvasConfig,
@@ -10,7 +10,9 @@ import {
   LcarsThemePalette,
   LcarsWidget,
   SchematicPreset,
+  SoundPreset,
 } from '../../types/lcars';
+import { playLcarsTone } from '../../utils/sound';
 
 interface InspectorSidebarProps {
   config: CanvasConfig;
@@ -43,6 +45,16 @@ const SCHEMATIC_PRESETS: { value: SchematicPreset; label: string }[] = [
   { value: 'sensors', label: 'Sensor Grid' },
   { value: 'deck-plan', label: 'Habitat Plan' },
 ];
+
+const SOUND_PRESETS: { value: SoundPreset; label: string }[] = [
+  { value: 'beep1', label: 'Beep 1 (TNG Soft)' },
+  { value: 'beep2', label: 'Beep 2 (Command)' },
+  { value: 'beep3', label: 'Beep 3 (Confirm)' },
+  { value: 'beep4', label: 'Beep 4 (Alert)' },
+  { value: 'picard-key', label: 'Picard Keypad' },
+];
+
+const STARFLEET_EMBLEM_URL = '/assets/aistudio/sfcmd_6af63a7a.png';
 
 const ColorPickerRow: React.FC<{
   label: string;
@@ -241,13 +253,41 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   const update = (patch: Partial<LcarsWidget>, recordHistory = true) =>
     onUpdateWidget(w.id, patch, recordHistory);
 
+  const supportsSound =
+    w.type === 'button' ||
+    w.type === 'flatside-button' ||
+    w.type === 'button-group' ||
+    w.type === 'toggle' ||
+    w.type === 'keypad' ||
+    w.type === 'accordion';
+
+  const supportsSecondaryColor =
+    w.type === 'bar' ||
+    w.type === 'text-bar' ||
+    w.type === 'bar-panel' ||
+    w.type === 'button' ||
+    w.type === 'flatside-button' ||
+    w.type === 'keypad' ||
+    w.type === 'accordion' ||
+    w.type === 'slider' ||
+    w.type === 'toggle' ||
+    w.type === 'readout' ||
+    w.type === 'gauge' ||
+    w.type === 'cascade' ||
+    w.type === 'schematic' ||
+    w.type === 'image-frame' ||
+    w.type === 'emblem' ||
+    w.type === 'clock' ||
+    w.type === 'heading' ||
+    w.type === 'blockquote';
+
   return (
     <aside className="w-[288px] shrink-0 bg-[#111318] border-l border-[#222632] flex flex-col h-full overflow-hidden">
       <div className="p-3.5 border-b border-[#222632] flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-xs font-semibold text-neutral-100 truncate">Inspector</h2>
           <p className="text-[11px] text-neutral-500 truncate capitalize">
-            {w.type.replace('-', ' ')} · C{w.col}:R{w.row}
+            {w.type.replace(/-/g, ' ')} · C{w.col}:R{w.row}
           </p>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -316,7 +356,10 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             />
           </div>
 
-          {(w.type === 'elbow' || w.type === 'bar' || w.type === 'button') && (
+          {(w.type === 'elbow' ||
+            w.type === 'bar' ||
+            w.type === 'button' ||
+            w.type === 'flatside-button') && (
             <div>
               <label className="block text-[11px] font-medium text-neutral-400 mb-1">
                 LCARS Code
@@ -332,6 +375,8 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           )}
 
           {(w.type === 'button' ||
+            w.type === 'flatside-button' ||
+            w.type === 'keypad' ||
             w.type === 'slider' ||
             w.type === 'toggle' ||
             w.type === 'readout' ||
@@ -350,7 +395,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           )}
 
-          {(w.type === 'readout' || w.type === 'schematic') && (
+          {(w.type === 'readout' || w.type === 'schematic' || w.type === 'emblem') && (
             <div>
               <label className="block text-[11px] font-medium text-neutral-400 mb-1">
                 Sublabel
@@ -377,6 +422,42 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               />
             </div>
           )}
+
+          {w.type === 'blockquote' && (
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                Callout Body Text
+              </label>
+              <textarea
+                rows={3}
+                value={w.bodyText ?? ''}
+                onChange={(e) => update({ bodyText: e.target.value }, false)}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900] resize-none"
+              />
+            </div>
+          )}
+
+          {(w.type === 'image-frame' || w.type === 'emblem') && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-medium text-neutral-400">Image Asset URL</label>
+                <button
+                  type="button"
+                  onClick={() => update({ imageUrl: STARFLEET_EMBLEM_URL })}
+                  className="text-[10px] text-[#FF9900] hover:underline"
+                >
+                  Starfleet Emblem
+                </button>
+              </div>
+              <input
+                type="text"
+                value={w.imageUrl ?? STARFLEET_EMBLEM_URL}
+                onChange={(e) => update({ imageUrl: e.target.value }, false)}
+                placeholder={STARFLEET_EMBLEM_URL}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs font-code text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+          )}
         </div>
 
         {/* Theme Color Pickers */}
@@ -387,21 +468,47 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           onChange={(token) => update({ color: token })}
         />
 
-        {(w.type === 'bar' ||
-          w.type === 'button' ||
-          w.type === 'slider' ||
-          w.type === 'toggle' ||
-          w.type === 'readout' ||
-          w.type === 'gauge' ||
-          w.type === 'cascade' ||
-          w.type === 'schematic' ||
-          w.type === 'clock') && (
+        {supportsSecondaryColor && (
           <ColorPickerRow
             label="Secondary / Active Color"
             value={w.secondaryColor ?? 'accent'}
             theme={theme}
             onChange={(token) => update({ secondaryColor: token })}
           />
+        )}
+
+        {/* LCARS Sound Preset */}
+        {supportsSound && (
+          <div className="pt-2 border-t border-[#222632]">
+            <label className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              LCARS Audio Effect
+            </label>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={w.sound ?? theme.defaultSound}
+                onChange={(e) => {
+                  const preset = e.target.value as SoundPreset;
+                  update({ sound: preset });
+                  playLcarsTone(preset, true);
+                }}
+                className="flex-1 bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              >
+                {SOUND_PRESETS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                title="Preview LCARS sound"
+                onClick={() => playLcarsTone(w.sound ?? theme.defaultSound, true)}
+                className="p-1.5 rounded-md bg-[#161923] border border-[#252A36] text-neutral-300 hover:text-white hover:border-[#3A4256]"
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Elbow-specific */}
@@ -455,6 +562,31 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           </div>
         )}
 
+        {/* Bar Panel Notch */}
+        {w.type === 'bar-panel' && (
+          <div className="pt-2 border-t border-[#222632]">
+            <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              Cutout Notch Position
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['top', 'bottom'] as const).map((pos) => (
+                <button
+                  key={pos}
+                  type="button"
+                  onClick={() => update({ notchPosition: pos })}
+                  className={`px-2 py-1.5 text-xs capitalize rounded-md border transition-colors ${
+                    (w.notchPosition ?? 'top') === pos
+                      ? 'bg-[#232838] border-[#FF9900] text-white'
+                      : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {pos} Notch
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Cap Style */}
         {(w.type === 'bar' || w.type === 'cap' || w.type === 'button' || w.type === 'button-group') && (
           <div className="pt-2 border-t border-[#222632]">
@@ -481,7 +613,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         )}
 
         {/* Alignment */}
-        {(w.type === 'bar' || w.type === 'heading') && (
+        {(w.type === 'bar' || w.type === 'text-bar' || w.type === 'heading') && (
           <div>
             <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
               Title Alignment
@@ -564,6 +696,42 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           </div>
         )}
 
+        {/* Keypad Footer Command Keys */}
+        {w.type === 'keypad' && (
+          <div className="space-y-2 pt-2 border-t border-[#222632]">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-neutral-400">Command Keys</span>
+              {w.keypadBuffer && (
+                <button
+                  type="button"
+                  onClick={() => update({ keypadBuffer: '' })}
+                  className="text-[10px] text-[#FF9900] hover:underline"
+                >
+                  Clear Code
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[0, 1, 2].map((idx) => {
+                const labels = w.keypadFooterLabels ?? ['CLEAR', 'ENTER', 'LOCK'];
+                return (
+                  <input
+                    key={idx}
+                    type="text"
+                    value={labels[idx] ?? ''}
+                    onChange={(e) => {
+                      const next = [...labels];
+                      next[idx] = e.target.value;
+                      update({ keypadFooterLabels: next }, false);
+                    }}
+                    className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs font-code uppercase"
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Schematic Preset */}
         {w.type === 'schematic' && (
           <div className="pt-2 border-t border-[#222632]">
@@ -614,6 +782,179 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
                 className="accent-[#FF9900]"
               />
             </label>
+            <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+              <span>Voyager Bullet Style</span>
+              <input
+                type="checkbox"
+                checked={Boolean(w.cascadeBullets)}
+                onChange={(e) => update({ cascadeBullets: e.target.checked })}
+                className="accent-[#FF9900]"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* Accordion Items */}
+        {w.type === 'accordion' && (
+          <div className="space-y-2 pt-2 border-t border-[#222632]">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-neutral-400">Accordion Sections</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const items = w.accordionItems ?? [];
+                  update({
+                    accordionItems: [
+                      ...items,
+                      {
+                        id: `acc-${Date.now()}`,
+                        title: `SECTION 0${items.length + 1}`,
+                        content: 'Subspace telemetry details and system notes.',
+                        open: false,
+                      },
+                    ],
+                  });
+                }}
+                className="text-[11px] text-[#FF9900] hover:underline inline-flex items-center gap-0.5"
+              >
+                <Plus className="w-3 h-3" /> Add
+              </button>
+            </div>
+            <div className="space-y-2">
+              {(w.accordionItems ?? []).map((item, idx) => (
+                <div
+                  key={item.id}
+                  className="p-2 rounded-md bg-[#0A0C10] border border-[#252A36] space-y-1.5"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={item.title}
+                      onChange={(e) => {
+                        const next = (w.accordionItems ?? []).map((it, i) =>
+                          i === idx ? { ...it, title: e.target.value } : it
+                        );
+                        update({ accordionItems: next }, false);
+                      }}
+                      className="flex-1 min-w-0 bg-[#111318] border border-[#252A36] rounded px-2 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      title={item.open ? 'Default open' : 'Default closed'}
+                      onClick={() => {
+                        const next = (w.accordionItems ?? []).map((it, i) =>
+                          i === idx ? { ...it, open: !it.open } : it
+                        );
+                        update({ accordionItems: next });
+                      }}
+                      className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                        item.open
+                          ? 'border-[#FF9900] text-[#FF9900]'
+                          : 'border-[#252A36] text-neutral-500'
+                      }`}
+                    >
+                      {item.open ? 'Open' : 'Shut'}
+                    </button>
+                    {(w.accordionItems?.length ?? 0) > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          update({
+                            accordionItems: (w.accordionItems ?? []).filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="p-1 text-neutral-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={item.content}
+                    onChange={(e) => {
+                      const next = (w.accordionItems ?? []).map((it, i) =>
+                        i === idx ? { ...it, content: e.target.value } : it
+                      );
+                      update({ accordionItems: next }, false);
+                    }}
+                    className="w-full bg-[#111318] border border-[#252A36] rounded px-2 py-1 text-[11px] text-neutral-300 resize-none"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Bullet List Items */}
+        {w.type === 'bullet-list' && (
+          <div className="space-y-2 pt-2 border-t border-[#222632]">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-neutral-400">List Items</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const items = w.bulletItems ?? [];
+                  update({
+                    bulletItems: [
+                      ...items,
+                      {
+                        id: `bl-${Date.now()}`,
+                        text: `LOG ENTRY 0${items.length + 1}`,
+                        color: COLOR_TOKENS[items.length % COLOR_TOKENS.length],
+                      },
+                    ],
+                  });
+                }}
+                className="text-[11px] text-[#FF9900] hover:underline inline-flex items-center gap-0.5"
+              >
+                <Plus className="w-3 h-3" /> Add Item
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {(w.bulletItems ?? []).map((item, idx) => (
+                <div key={item.id} className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    title="Cycle bullet color"
+                    onClick={() => {
+                      const nextTok =
+                        COLOR_TOKENS[(COLOR_TOKENS.indexOf(item.color) + 1) % COLOR_TOKENS.length];
+                      const next = (w.bulletItems ?? []).map((it, i) =>
+                        i === idx ? { ...it, color: nextTok } : it
+                      );
+                      update({ bulletItems: next });
+                    }}
+                    className="w-4 h-6 rounded-[3px] shrink-0"
+                    style={{ backgroundColor: resolveColor(theme, item.color) }}
+                  />
+                  <input
+                    type="text"
+                    value={item.text}
+                    onChange={(e) => {
+                      const next = (w.bulletItems ?? []).map((it, i) =>
+                        i === idx ? { ...it, text: e.target.value } : it
+                      );
+                      update({ bulletItems: next }, false);
+                    }}
+                    className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+                  />
+                  {(w.bulletItems?.length ?? 0) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        update({
+                          bulletItems: (w.bulletItems ?? []).filter((_, i) => i !== idx),
+                        })
+                      }
+                      className="p-1 text-neutral-500 hover:text-red-400"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
