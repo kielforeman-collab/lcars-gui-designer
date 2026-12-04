@@ -1,0 +1,182 @@
+import React, { useMemo, useState } from 'react';
+import { Check, Copy, Download, Upload, X } from 'lucide-react';
+import { LayoutDocument } from '../../types/lcars';
+import {
+  exportToLcardsYaml,
+  exportToStandaloneHtml,
+  parseLayoutJson,
+} from '../../utils/exporters';
+
+interface ExportModalProps {
+  document: LayoutDocument;
+  onClose: () => void;
+  onImportDocument: (doc: LayoutDocument) => void;
+}
+
+type ExportTab = 'html' | 'yaml' | 'json';
+
+export const ExportModal: React.FC<ExportModalProps> = ({
+  document,
+  onClose,
+  onImportDocument,
+}) => {
+  const [tab, setTab] = useState<ExportTab>('html');
+  const [copied, setCopied] = useState(false);
+  const [jsonInput, setJsonInput] = useState(() => JSON.stringify(document, null, 2));
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const code = useMemo(() => {
+    if (tab === 'html') return exportToStandaloneHtml(document);
+    if (tab === 'yaml') return exportToLcardsYaml(document);
+    return jsonInput;
+  }, [tab, document, jsonInput]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Fallback ignored
+    }
+  };
+
+  const handleDownload = () => {
+    const ext = tab === 'html' ? 'html' : tab === 'yaml' ? 'yaml' : 'json';
+    const mime =
+      tab === 'html'
+        ? 'text/html'
+        : tab === 'yaml'
+        ? 'text/yaml'
+        : 'application/json';
+    const slug = document.config.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'lcars-layout';
+
+    const blob = new Blob([code], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = window.document.createElement('a');
+    a.href = url;
+    a.download = `${slug}.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportJson = () => {
+    const parsed = parseLayoutJson(jsonInput);
+    if (!parsed) {
+      setImportError('Invalid layout JSON. Ensure it contains "config" and "widgets" array.');
+      return;
+    }
+    setImportError(null);
+    onImportDocument(parsed);
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-3xl bg-[#111318] border border-[#262B38] rounded-xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#222632] flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-neutral-100">Export &amp; Import Layout</h2>
+            <p className="text-xs text-neutral-400 mt-0.5">
+              Download standalone HTML/CSS, LCARdS Home Assistant YAML, or edit raw JSON.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close export modal"
+            className="p-1.5 text-neutral-400 hover:text-white rounded-md hover:bg-[#1E222E]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="px-5 pt-3 border-b border-[#222632] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { id: 'html', label: 'HTML + CSS' },
+                { id: 'yaml', label: 'LCARdS YAML' },
+                { id: 'json', label: 'JSON Save / Import' },
+              ] as { id: ExportTab; label: string }[]
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  if (item.id === 'json') {
+                    setJsonInput(JSON.stringify(document, null, 2));
+                    setImportError(null);
+                  }
+                }}
+                className={`px-3.5 py-2 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                  tab === item.id
+                    ? 'border-[#FF9900] text-white'
+                    : 'border-transparent text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 pb-2">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="px-3 py-1.5 text-xs font-medium text-neutral-200 bg-[#1A1E28] border border-[#2A3040] rounded-md hover:bg-[#232836] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownload}
+              className="px-3 py-1.5 text-xs font-semibold text-black bg-[#FF9900] rounded-md hover:brightness-110 inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 p-4 overflow-hidden flex flex-col">
+          {tab === 'json' ? (
+            <>
+              <textarea
+                value={jsonInput}
+                onChange={(e) => setJsonInput(e.target.value)}
+                spellCheck={false}
+                className="flex-1 w-full bg-[#090B0F] border border-[#232836] rounded-lg p-3.5 font-code text-xs text-neutral-200 resize-none focus:outline-none focus:border-[#FF9900]"
+              />
+              {importError && <p className="text-xs text-red-400 mt-2">{importError}</p>}
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleImportJson}
+                  className="px-4 py-2 text-xs font-semibold text-black bg-[#99CCFF] rounded-md hover:brightness-110 inline-flex items-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Apply JSON to Canvas
+                </button>
+              </div>
+            </>
+          ) : (
+            <pre className="flex-1 overflow-auto bg-[#090B0F] border border-[#232836] rounded-lg p-3.5 font-code text-xs text-neutral-200 leading-relaxed select-all">
+              <code>{code}</code>
+            </pre>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

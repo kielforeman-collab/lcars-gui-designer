@@ -1,0 +1,117 @@
+import React from 'react';
+import { LcarsThemePalette, WidgetType } from '../../types/lcars';
+
+interface WidgetMiniPreviewProps {
+  type: WidgetType;
+  theme: LcarsThemePalette;
+}
+
+export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, theme }) => {
+  const c1 = theme.colors.primary;
+  const c2 = theme.colors.secondary;
+  const c3 = theme.colors.info;
+  const c4 = theme.colors.accent;
+
+  return (
+    <div className="w-10 h-7 rounded-[5px] bg-black border border-[#242834] flex items-center justify-center p-1 shrink-0 overflow-hidden">
+      {type === 'elbow' && (
+        <svg viewBox="0 0 32 20" className="w-full h-full">
+          <path d="M0 10 Q0 0 10 0 L32 0 L32 7 L14 7 Q10 7 10 11 L10 20 L0 20 Z" fill={c1} />
+        </svg>
+      )}
+      {type === 'bar' && (
+        <div className="w-full h-2.5 flex items-center gap-0.5">
+          <div className="flex-1 h-full rounded-l-full" style={{ backgroundColor: c1 }} />
+          <div className="w-2 h-full rounded-r-full" style={{ backgroundColor: c2 }} />
+        </div>
+      )}
+      {type === 'cap' && (
+        <div className="w-6 h-3 rounded-full" style={{ backgroundColor: c2 }} />
+      )}
+      {type === 'button' && (
+        <div className="w-8 h-3.5 rounded-full flex items-center justify-end pr-1" style={{ backgroundColor: c1 }}>
+          <div className="w-2.5 h-1 bg-black/70 rounded-full" />
+        </div>
+      )}
+      {type === 'button-group' && (
+        <div className="w-6 h-full flex flex-col gap-0.5 justify-center">
+          <div className="h-1.5 w-full" style={{ backgroundColor: c1 }} />
+          <div className="h-1.5 w-full" style={{ backgroundColor: c2 }} />
+          <div className="h-1.5 w-full" style={{ backgroundColor: c3 }} />
+        </div>
+      )}
+      {type === 'slider' && (
+        <div className="w-full h-2.5 flex gap-0.5 items-center">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              className="flex-1 h-2 rounded-[1px]"
+              style={{ backgroundColor: i <= 3 ? c3 : '#222' }}
+            />
+          ))}
+        </div>
+      )}
+      {type === 'toggle' && (
+        <div className="w-8 h-3.5 rounded-full border flex items-center justify-end p-0.5" style={{ borderColor: c4 }}>
+          <div className="w-3.5 h-2 rounded-full" style={{ backgroundColor: c4 }} />
+        </div>
+      )}
+      {type === 'readout' && (
+        <div className="w-full h-full border rounded-[3px] flex flex-col overflow-hidden" style={{ borderColor: c4 }}>
+          <div className="h-1.5 w-full" style={{ backgroundColor: c4 }} />
+          <div className="flex-1 flex items-center justify-center">
+            <div className="w-4 h-1.5 rounded-[1px]" style={{ backgroundColor: c1 }} />
+          </div>
+        </div>
+      )}
+      {type === 'bar-graph' && (
+        <div className="w-full h-full flex items-end gap-0.5 px-0.5 pb-0.5">
+          <div className="flex-1 h-[85%]" style={{ backgroundColor: c1 }} />
+          <div className="flex-1 h-[55%]" style={{ backgroundColor: c3 }} />
+          <div className="flex-1 h-[95%]" style={{ backgroundColor: c2 }} />
+          <div className="flex-1 h-[40%]" style={{ backgroundColor: c4 }} />
+        </div>
+      )}
+      {type === 'gauge' && (
+        <svg viewBox="0 0 24 20" className="w-full h-full">
+          <path d="M4 16 A9 9 0 1 1 20 16" fill="none" stroke="#222" strokeWidth="3" />
+          <path d="M4 16 A9 9 0 0 1 17 6" fill="none" stroke={c3} strokeWidth="3" />
+        </svg>
+      )}
+      {type === 'cascade' && (
+        <div className="w-full grid grid-cols-3 gap-0.5 px-0.5">
+          {[c1, c3, c4, c4, c1, c3].map((col, idx) => (
+            <div key={idx} className="h-1 rounded-[1px]" style={{ backgroundColor: col }} />
+          ))}
+        </div>
+      )}
+      {type === 'status-list' && (
+        <div className="w-full flex flex-col gap-1 px-0.5">
+          {[c1, c2, c3].map((col, idx) => (
+            <div key={idx} className="flex items-center gap-1">
+              <div className="w-2 h-1 rounded-full" style={{ backgroundColor: col }} />
+              <div className="flex-1 h-0.5 bg-neutral-600" />
+            </div>
+          ))}
+        </div>
+      )}
+      {type === 'schematic' && (
+        <svg viewBox="0 0 32 20" className="w-full h-full">
+          <ellipse cx="10" cy="8" rx="7" ry="3.5" fill="none" stroke={c3} strokeWidth="1.5" />
+          <path d="M14 11 L26 14" stroke={c1} strokeWidth="2" />
+          <line x1="18" y1="6" x2="29" y2="6" stroke={c2} strokeWidth="2" />
+        </svg>
+      )}
+      {type === 'clock' && (
+        <span className="font-code text-[8px] font-bold" style={{ color: c4 }}>
+          14:20
+        </span>
+      )}
+      {type === 'heading' && (
+        <span className="font-lcars text-[10px] font-bold leading-none" style={{ color: c1 }}>
+          LCARS
+        </span>
+      )}
+    </div>
+  );
+};

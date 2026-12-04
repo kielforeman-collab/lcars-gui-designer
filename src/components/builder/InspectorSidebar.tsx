@@ -1,0 +1,857 @@
+import React from 'react';
+import { Copy, Plus, Trash2 } from 'lucide-react';
+import { COLOR_TOKENS, LCARS_THEME_LIST, resolveColor } from '../../data/themes';
+import {
+  CanvasConfig,
+  CapStyle,
+  ElbowCorner,
+  LcarsColorToken,
+  LcarsThemeId,
+  LcarsThemePalette,
+  LcarsWidget,
+  SchematicPreset,
+} from '../../types/lcars';
+
+interface InspectorSidebarProps {
+  config: CanvasConfig;
+  theme: LcarsThemePalette;
+  selectedWidget: LcarsWidget | null;
+  widgetCount: number;
+  onUpdateConfig: (patch: Partial<CanvasConfig>) => void;
+  onUpdateWidget: (id: string, patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+  onDuplicateWidget: (id: string) => void;
+  onDeleteWidget: (id: string) => void;
+}
+
+const CAP_STYLES: { value: CapStyle; label: string }[] = [
+  { value: 'pill', label: 'Pill' },
+  { value: 'left', label: 'Left Cap' },
+  { value: 'right', label: 'Right Cap' },
+  { value: 'square', label: 'Square' },
+];
+
+const ELBOW_CORNERS: { value: ElbowCorner; label: string }[] = [
+  { value: 'top-left', label: 'Top Left' },
+  { value: 'top-right', label: 'Top Right' },
+  { value: 'bottom-left', label: 'Bottom Left' },
+  { value: 'bottom-right', label: 'Bottom Right' },
+];
+
+const SCHEMATIC_PRESETS: { value: SchematicPreset; label: string }[] = [
+  { value: 'msd', label: 'Starship MSD' },
+  { value: 'warp-core', label: 'Warp Core' },
+  { value: 'sensors', label: 'Sensor Grid' },
+  { value: 'deck-plan', label: 'Habitat Plan' },
+];
+
+const ColorPickerRow: React.FC<{
+  label: string;
+  value: LcarsColorToken;
+  theme: LcarsThemePalette;
+  onChange: (token: LcarsColorToken) => void;
+}> = ({ label, value, theme, onChange }) => (
+  <div>
+    <div className="flex items-center justify-between mb-1.5">
+      <span className="text-[11px] font-medium text-neutral-400">{label}</span>
+      <span className="text-[11px] text-neutral-500">{theme.colorLabels[value]}</span>
+    </div>
+    <div className="grid grid-cols-8 gap-1.5">
+      {COLOR_TOKENS.map((token) => {
+        const hex = resolveColor(theme, token);
+        const active = value === token;
+        return (
+          <button
+            key={token}
+            type="button"
+            title={theme.colorLabels[token]}
+            onClick={() => onChange(token)}
+            className={`h-6 rounded-[4px] transition-transform ${
+              active ? 'ring-2 ring-white scale-105' : 'hover:scale-105 opacity-85 hover:opacity-100'
+            }`}
+            style={{ backgroundColor: hex }}
+          />
+        );
+      })}
+    </div>
+  </div>
+);
+
+export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
+  config,
+  theme,
+  selectedWidget,
+  widgetCount,
+  onUpdateConfig,
+  onUpdateWidget,
+  onDuplicateWidget,
+  onDeleteWidget,
+}) => {
+  if (!selectedWidget) {
+    return (
+      <aside className="w-[288px] shrink-0 bg-[#111318] border-l border-[#222632] flex flex-col h-full overflow-hidden">
+        <div className="p-3.5 border-b border-[#222632]">
+          <h2 className="text-xs font-semibold text-neutral-200 tracking-wide">Canvas Settings</h2>
+          <p className="text-[11px] text-neutral-500 mt-0.5 tabular-nums">
+            {config.columns} columns · {widgetCount} widgets
+          </p>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-5">
+          <div>
+            <label className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              Layout Title
+            </label>
+            <input
+              type="text"
+              value={config.title}
+              onChange={(e) => onUpdateConfig({ title: e.target.value })}
+              className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-neutral-400 mb-2">
+              LCARS Color Theme
+            </label>
+            <div className="space-y-1.5">
+              {LCARS_THEME_LIST.map((t) => {
+                const isSelected = t.id === config.themeId;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onUpdateConfig({ themeId: t.id as LcarsThemeId })}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg border text-left transition-colors ${
+                      isSelected
+                        ? 'bg-[#191D28] border-[#FF9900]'
+                        : 'bg-[#141720] border-[#232836] hover:border-[#373E52]'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-xs font-medium text-neutral-100">{t.name}</div>
+                      <div className="text-[10px] text-neutral-500">{t.era}</div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {(['primary', 'secondary', 'info', 'accent'] as LcarsColorToken[]).map((tok) => (
+                        <span
+                          key={tok}
+                          className="w-3 h-3 rounded-[2px]"
+                          style={{ backgroundColor: t.colors[tok] }}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+                Grid Columns
+              </label>
+              <select
+                value={config.columns}
+                onChange={(e) => onUpdateConfig({ columns: Number(e.target.value) })}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              >
+                <option value={8}>8 Columns</option>
+                <option value={12}>12 Columns</option>
+                <option value={16}>16 Columns</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+                Minimum Rows
+              </label>
+              <input
+                type="number"
+                min={6}
+                max={20}
+                value={config.rows}
+                onChange={(e) =>
+                  onUpdateConfig({ rows: Math.max(6, Math.min(20, Number(e.target.value) || 10)) })
+                }
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 tabular-nums focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+                Row Height (px)
+              </label>
+              <input
+                type="number"
+                min={32}
+                max={96}
+                step={2}
+                value={config.rowHeight}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    rowHeight: Math.max(32, Math.min(96, Number(e.target.value) || 50)),
+                  })
+                }
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 tabular-nums focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+                Gutter Gap (px)
+              </label>
+              <input
+                type="number"
+                min={2}
+                max={18}
+                value={config.gap}
+                onChange={(e) =>
+                  onUpdateConfig({ gap: Math.max(2, Math.min(18, Number(e.target.value) || 6)) })
+                }
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 tabular-nums focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#222632]">
+            <h3 className="text-[11px] font-medium text-neutral-400 mb-2">Shortcuts</h3>
+            <dl className="space-y-1.5 text-[11px]">
+              <div className="flex justify-between">
+                <dt className="text-neutral-500">Nudge widget</dt>
+                <dd className="font-code text-neutral-300">Arrow keys</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-neutral-500">Duplicate</dt>
+                <dd className="font-code text-neutral-300">Ctrl / Cmd + D</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-neutral-500">Undo / Redo</dt>
+                <dd className="font-code text-neutral-300">Ctrl / Cmd + Z</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-neutral-500">Delete selected</dt>
+                <dd className="font-code text-neutral-300">Delete / Backspace</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  const w = selectedWidget;
+  const update = (patch: Partial<LcarsWidget>, recordHistory = true) =>
+    onUpdateWidget(w.id, patch, recordHistory);
+
+  return (
+    <aside className="w-[288px] shrink-0 bg-[#111318] border-l border-[#222632] flex flex-col h-full overflow-hidden">
+      <div className="p-3.5 border-b border-[#222632] flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-xs font-semibold text-neutral-100 truncate">Inspector</h2>
+          <p className="text-[11px] text-neutral-500 truncate capitalize">
+            {w.type.replace('-', ' ')} · C{w.col}:R{w.row}
+          </p>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            title="Duplicate widget"
+            onClick={() => onDuplicateWidget(w.id)}
+            className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-[#1E222E] transition-colors"
+          >
+            <Copy className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Delete widget"
+            onClick={() => onDeleteWidget(w.id)}
+            className="p-1.5 rounded-md text-neutral-400 hover:text-red-400 hover:bg-[#1E222E] transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+        {/* Position & Span */}
+        <div>
+          <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+            Grid Geometry
+          </span>
+          <div className="grid grid-cols-4 gap-1.5">
+            {[
+              { key: 'col', label: 'Col', val: w.col, min: 1, max: config.columns },
+              { key: 'row', label: 'Row', val: w.row, min: 1, max: 20 },
+              { key: 'colSpan', label: 'W', val: w.colSpan, min: 1, max: config.columns },
+              { key: 'rowSpan', label: 'H', val: w.rowSpan, min: 1, max: 14 },
+            ].map((field) => (
+              <label key={field.key} className="block">
+                <span className="block text-[10px] text-neutral-500 mb-0.5">{field.label}</span>
+                <input
+                  type="number"
+                  min={field.min}
+                  max={field.max}
+                  value={field.val}
+                  onChange={(e) => {
+                    const num = Math.max(
+                      field.min,
+                      Math.min(field.max, Number(e.target.value) || field.min)
+                    );
+                    update({ [field.key]: num });
+                  }}
+                  className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs text-neutral-100 tabular-nums focus:outline-none focus:border-[#FF9900]"
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {/* Common Labels */}
+        <div className="space-y-2.5">
+          <div>
+            <label className="block text-[11px] font-medium text-neutral-400 mb-1">Label</label>
+            <input
+              type="text"
+              value={w.label}
+              onChange={(e) => update({ label: e.target.value }, false)}
+              className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+            />
+          </div>
+
+          {(w.type === 'elbow' || w.type === 'bar' || w.type === 'button') && (
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                LCARS Code
+              </label>
+              <input
+                type="text"
+                value={w.code ?? ''}
+                onChange={(e) => update({ code: e.target.value }, false)}
+                placeholder="47-01"
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs font-code text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+          )}
+
+          {(w.type === 'button' ||
+            w.type === 'slider' ||
+            w.type === 'toggle' ||
+            w.type === 'readout' ||
+            w.type === 'gauge') && (
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                Entity ID (YAML Export)
+              </label>
+              <input
+                type="text"
+                value={w.entityId ?? ''}
+                onChange={(e) => update({ entityId: e.target.value }, false)}
+                placeholder="sensor.warp_core"
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs font-code text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+          )}
+
+          {(w.type === 'readout' || w.type === 'schematic') && (
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                Sublabel
+              </label>
+              <input
+                type="text"
+                value={w.sublabel ?? ''}
+                onChange={(e) => update({ sublabel: e.target.value }, false)}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+          )}
+
+          {w.type === 'heading' && (
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                Subtitle Text
+              </label>
+              <input
+                type="text"
+                value={w.bodyText ?? ''}
+                onChange={(e) => update({ bodyText: e.target.value }, false)}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Theme Color Pickers */}
+        <ColorPickerRow
+          label="Primary Color"
+          value={w.color}
+          theme={theme}
+          onChange={(token) => update({ color: token })}
+        />
+
+        {(w.type === 'bar' ||
+          w.type === 'button' ||
+          w.type === 'slider' ||
+          w.type === 'toggle' ||
+          w.type === 'readout' ||
+          w.type === 'gauge' ||
+          w.type === 'cascade' ||
+          w.type === 'schematic' ||
+          w.type === 'clock') && (
+          <ColorPickerRow
+            label="Secondary / Active Color"
+            value={w.secondaryColor ?? 'accent'}
+            theme={theme}
+            onChange={(token) => update({ secondaryColor: token })}
+          />
+        )}
+
+        {/* Elbow-specific */}
+        {w.type === 'elbow' && (
+          <div className="space-y-3 pt-2 border-t border-[#222632]">
+            <div>
+              <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+                Corner Orientation
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {ELBOW_CORNERS.map((c) => (
+                  <button
+                    key={c.value}
+                    type="button"
+                    onClick={() => update({ corner: c.value })}
+                    className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
+                      (w.corner ?? 'top-left') === c.value
+                        ? 'bg-[#232838] border-[#FF9900] text-white'
+                        : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="block text-[11px] text-neutral-400 mb-1">Bar Height (px)</span>
+                <input
+                  type="number"
+                  min={16}
+                  max={64}
+                  value={w.elbowBarSize ?? 28}
+                  onChange={(e) => update({ elbowBarSize: Number(e.target.value) || 28 })}
+                  className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] text-neutral-400 mb-1">Pillar Width (px)</span>
+                <input
+                  type="number"
+                  min={64}
+                  max={220}
+                  value={w.elbowPillarSize ?? 124}
+                  onChange={(e) => update({ elbowPillarSize: Number(e.target.value) || 124 })}
+                  className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* Cap Style */}
+        {(w.type === 'bar' || w.type === 'cap' || w.type === 'button' || w.type === 'button-group') && (
+          <div className="pt-2 border-t border-[#222632]">
+            <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              Endcap Shape
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {CAP_STYLES.map((cap) => (
+                <button
+                  key={cap.value}
+                  type="button"
+                  onClick={() => update({ capStyle: cap.value })}
+                  className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
+                    (w.capStyle ?? 'pill') === cap.value
+                      ? 'bg-[#232838] border-[#FF9900] text-white'
+                      : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {cap.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Alignment */}
+        {(w.type === 'bar' || w.type === 'heading') && (
+          <div>
+            <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              Title Alignment
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['left', 'center', 'right'] as const).map((al) => (
+                <button
+                  key={al}
+                  type="button"
+                  onClick={() => update({ align: al })}
+                  className={`px-2 py-1 text-xs capitalize rounded-md border transition-colors ${
+                    (w.align ?? 'right') === al
+                      ? 'bg-[#232838] border-[#FF9900] text-white'
+                      : 'bg-[#0A0C10] border-[#252A36] text-neutral-400'
+                  }`}
+                >
+                  {al}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Numeric Value / Range */}
+        {(w.type === 'slider' || w.type === 'gauge' || w.type === 'readout') && (
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#222632]">
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">Value</span>
+              <input
+                type="number"
+                value={w.value ?? 0}
+                onChange={(e) => update({ value: Number(e.target.value) })}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">Unit</span>
+              <input
+                type="text"
+                value={w.unit ?? ''}
+                onChange={(e) => update({ unit: e.target.value }, false)}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs"
+              />
+            </label>
+            {w.type !== 'readout' && (
+              <label className="block">
+                <span className="block text-[11px] text-neutral-400 mb-1">Max</span>
+                <input
+                  type="number"
+                  value={w.max ?? 100}
+                  onChange={(e) => update({ max: Number(e.target.value) || 100 })}
+                  className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+                />
+              </label>
+            )}
+          </div>
+        )}
+
+        {/* Toggle labels */}
+        {w.type === 'toggle' && (
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#222632]">
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">Active Text</span>
+              <input
+                type="text"
+                value={w.onLabel ?? 'ONLINE'}
+                onChange={(e) => update({ onLabel: e.target.value }, false)}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">Standby Text</span>
+              <input
+                type="text"
+                value={w.offLabel ?? 'STANDBY'}
+                onChange={(e) => update({ offLabel: e.target.value }, false)}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* Schematic Preset */}
+        {w.type === 'schematic' && (
+          <div className="pt-2 border-t border-[#222632]">
+            <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              Blueprint Preset
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {SCHEMATIC_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  onClick={() => update({ schematicPreset: preset.value })}
+                  className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
+                    (w.schematicPreset ?? 'msd') === preset.value
+                      ? 'bg-[#232838] border-[#FF9900] text-white'
+                      : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Cascade options */}
+        {w.type === 'cascade' && (
+          <div className="space-y-2.5 pt-2 border-t border-[#222632]">
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">
+                Data Columns ({w.cascadeCols ?? 5})
+              </span>
+              <input
+                type="range"
+                min={3}
+                max={10}
+                value={w.cascadeCols ?? 5}
+                onChange={(e) => update({ cascadeCols: Number(e.target.value) })}
+                className="w-full accent-[#FF9900]"
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+              <span>Live Data Stream</span>
+              <input
+                type="checkbox"
+                checked={Boolean(w.animated)}
+                onChange={(e) => update({ animated: e.target.checked })}
+                className="accent-[#FF9900]"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* Button Group Orientation & Items */}
+        {w.type === 'button-group' && (
+          <div className="space-y-3 pt-2 border-t border-[#222632]">
+            <div>
+              <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+                Stack Direction
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(['vertical', 'horizontal'] as const).map((dir) => (
+                  <button
+                    key={dir}
+                    type="button"
+                    onClick={() => update({ orientation: dir })}
+                    className={`px-2 py-1 text-xs capitalize rounded-md border transition-colors ${
+                      (w.orientation ?? 'vertical') === dir
+                        ? 'bg-[#232838] border-[#FF9900] text-white'
+                        : 'bg-[#0A0C10] border-[#252A36] text-neutral-400'
+                    }`}
+                  >
+                    {dir}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-medium text-neutral-400">Buttons</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const items = w.items ?? [];
+                    const nextColor = COLOR_TOKENS[items.length % COLOR_TOKENS.length];
+                    update({
+                      items: [
+                        ...items,
+                        {
+                          id: `btn-${Date.now()}`,
+                          label: `PANEL ${items.length + 1}`,
+                          code: `0${items.length + 1}-47`,
+                          color: nextColor,
+                        },
+                      ],
+                    });
+                  }}
+                  className="text-[11px] text-[#FF9900] hover:underline inline-flex items-center gap-0.5"
+                >
+                  <Plus className="w-3 h-3" /> Add
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {(w.items ?? []).map((item, idx) => (
+                  <div key={item.id} className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      title="Cycle color"
+                      onClick={() => {
+                        const nextTok =
+                          COLOR_TOKENS[(COLOR_TOKENS.indexOf(item.color) + 1) % COLOR_TOKENS.length];
+                        const nextItems = (w.items ?? []).map((it, i) =>
+                          i === idx ? { ...it, color: nextTok } : it
+                        );
+                        update({ items: nextItems });
+                      }}
+                      className="w-4 h-6 rounded-[3px] shrink-0"
+                      style={{ backgroundColor: resolveColor(theme, item.color) }}
+                    />
+                    <input
+                      type="text"
+                      value={item.label}
+                      onChange={(e) => {
+                        const nextItems = (w.items ?? []).map((it, i) =>
+                          i === idx ? { ...it, label: e.target.value } : it
+                        );
+                        update({ items: nextItems }, false);
+                      }}
+                      className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+                    />
+                    {(w.items?.length ?? 0) > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          update({ items: (w.items ?? []).filter((_, i) => i !== idx) })
+                        }
+                        className="p-1 text-neutral-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Bar Graph Channels */}
+        {w.type === 'bar-graph' && (
+          <div className="space-y-2 pt-2 border-t border-[#222632]">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-neutral-400">Channels</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const bars = w.bars ?? [];
+                  update({
+                    bars: [
+                      ...bars,
+                      {
+                        label: `C${bars.length + 1}`,
+                        value: 60,
+                        color: COLOR_TOKENS[bars.length % COLOR_TOKENS.length],
+                      },
+                    ],
+                  });
+                }}
+                className="text-[11px] text-[#FF9900] hover:underline inline-flex items-center gap-0.5"
+              >
+                <Plus className="w-3 h-3" /> Add Bar
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {(w.bars ?? []).map((bar, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={bar.label}
+                    onChange={(e) => {
+                      const next = (w.bars ?? []).map((b, i) =>
+                        i === idx ? { ...b, label: e.target.value } : b
+                      );
+                      update({ bars: next }, false);
+                    }}
+                    className="w-14 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs font-code"
+                  />
+                  <input
+                    type="range"
+                    min={5}
+                    max={100}
+                    value={bar.value}
+                    onChange={(e) => {
+                      const next = (w.bars ?? []).map((b, i) =>
+                        i === idx ? { ...b, value: Number(e.target.value) } : b
+                      );
+                      update({ bars: next }, false);
+                    }}
+                    className="flex-1 accent-[#FF9900]"
+                  />
+                  <span className="font-code text-[10px] text-neutral-400 w-7 text-right tabular-nums">
+                    {bar.value}
+                  </span>
+                  {(w.bars?.length ?? 0) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => update({ bars: (w.bars ?? []).filter((_, i) => i !== idx) })}
+                      className="p-1 text-neutral-500 hover:text-red-400"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Status List Items */}
+        {w.type === 'status-list' && (
+          <div className="space-y-2 pt-2 border-t border-[#222632]">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-neutral-400">Status Rows</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const list = w.statusItems ?? [];
+                  update({
+                    statusItems: [
+                      ...list,
+                      {
+                        id: `st-${Date.now()}`,
+                        label: `SUBSYSTEM ${list.length + 1}`,
+                        value: 'NOMINAL',
+                        status: 'nominal',
+                        color: COLOR_TOKENS[list.length % COLOR_TOKENS.length],
+                      },
+                    ],
+                  });
+                }}
+                className="text-[11px] text-[#FF9900] hover:underline inline-flex items-center gap-0.5"
+              >
+                <Plus className="w-3 h-3" /> Add Row
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {(w.statusItems ?? []).map((item, idx) => (
+                <div key={item.id} className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={item.label}
+                    onChange={(e) => {
+                      const next = (w.statusItems ?? []).map((s, i) =>
+                        i === idx ? { ...s, label: e.target.value } : s
+                      );
+                      update({ statusItems: next }, false);
+                    }}
+                    className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={item.value}
+                    onChange={(e) => {
+                      const next = (w.statusItems ?? []).map((s, i) =>
+                        i === idx ? { ...s, value: e.target.value } : s
+                      );
+                      update({ statusItems: next }, false);
+                    }}
+                    className="w-20 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs font-code"
+                  />
+                  {(w.statusItems?.length ?? 0) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        update({ statusItems: (w.statusItems ?? []).filter((_, i) => i !== idx) })
+                      }
+                      className="p-1 text-neutral-500 hover:text-red-400"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};

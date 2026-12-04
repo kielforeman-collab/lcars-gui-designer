@@ -1,0 +1,587 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Copy, Plus, Trash2 } from 'lucide-react';
+import { getCatalogItem } from '../../data/catalog';
+import {
+  CanvasConfig,
+  LcarsThemePalette,
+  LcarsWidget,
+  WidgetType,
+} from '../../types/lcars';
+import { clampRect, computeRequiredRows, GridRect, rectsOverlap } from '../../utils/grid';
+import { LcarsTone } from '../../utils/sound';
+import { LcarsWidgetRenderer } from '../lcars/LcarsWidgetRenderer';
+
+interface CanvasStageProps {
+  config: CanvasConfig;
+  widgets: LcarsWidget[];
+  theme: LcarsThemePalette;
+  selectedId: string | null;
+  isPreview: boolean;
+  showGrid: boolean;
+  draggingCatalogType: WidgetType | null;
+  onSelectWidget: (id: string | null) => void;
+  onDropNewWidget: (type: WidgetType, col: number, row: number) => void;
+  onUpdateWidget: (id: string, patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+  onDuplicateWidget: (id: string) => void;
+  onDeleteWidget: (id: string) => void;
+  onPlayTone: (tone: LcarsTone) => void;
+  onTriggerRedAlert: () => void;
+  onOpenTemplates: () => void;
+  onClearCatalogDrag: () => void;
+}
+
+type InteractionState =
+  | {
+      kind: 'move';
+      widgetId: string;
+      startX: number;
+      startY: number;
+      orig: GridRect;
+      preview: GridRect;
+      moved: boolean;
+    }
+  | {
+      kind: 'resize';
+      widgetId: string;
+      edge: 'e' | 's' | 'se';
+      startX: number;
+      startY: number;
+      orig: GridRect;
+      preview: GridRect;
+    };
+
+export const CanvasStage: React.FC<CanvasStageProps> = ({
+  config,
+  widgets,
+  theme,
+  selectedId,
+  isPreview,
+  showGrid,
+  draggingCatalogType,
+  onSelectWidget,
+  onDropNewWidget,
+  onUpdateWidget,
+  onDuplicateWidget,
+  onDeleteWidget,
+  onPlayTone,
+  onTriggerRedAlert,
+  onOpenTemplates,
+  onClearCatalogDrag,
+}) => {
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [interaction, setInteraction] = useState<InteractionState | null>(null);
+  const [catalogGhost, setCatalogGhost] = useState<GridRect | null>(null);
+
+  const totalRows = useMemo(() => {
+    const base = computeRequiredRows(widgets, config.rows);
+    if (interaction) {
+      const bottom = interaction.preview.row + interaction.preview.rowSpan - 1;
+      return Math.max(base, bottom + 1);
+    }
+    if (catalogGhost) {
+      const bottom = catalogGhost.row + catalogGhost.rowSpan - 1;
+      return Math.max(base, bottom + 1);
+    }
+    return isPreview ? base : base + 1;
+  }, [widgets, config.rows, interaction, catalogGhost, isPreview]);
+
+  const getCellMetrics = useCallback(() => {
+    const el = gridRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const totalGapX = config.gap * (config.columns - 1);
+    const colWidth = (rect.width - totalGapX) / config.columns;
+    return {
+      rect,
+      colStep: colWidth + config.gap,
+      rowStep: config.rowHeight + config.gap,
+    };
+  }, [config.columns, config.gap, config.rowHeight]);
+
+  // Pointer move/up handling for drag-to-move and drag-to-resize
+  useEffect(() => {
+    if (!interaction) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const metrics = getCellMetrics();
+      if (!metrics) return;
+
+      const dx = e.clientX - interaction.startX;
+      const dy = e.clientY - interaction.startY;
+
+      if (interaction.kind === 'move') {
+        if (!interaction.moved && Math.hypot(dx, dy) < 5) return;
+        const dCols = Math.round(dx / metrics.colStep);
+        const dRows = Math.round(dy / metrics.rowStep);
+        const next = clampRect(
+          {
+            col: interaction.orig.col + dCols,
+            row: interaction.orig.row + dRows,
+            colSpan: interaction.orig.colSpan,
+            rowSpan: interaction.orig.rowSpan,
+          },
+          config
+        );
+        setInteraction((prev) =>
+          prev && prev.kind === 'move' ? { ...prev, preview: next, moved: true } : prev
+        );
+      } else {
+        const dCols =
+          interaction.edge === 'e' || interaction.edge === 'se'
+            ? Math.round(dx / metrics.colStep)
+            : 0;
+        const dRows =
+          interaction.edge === 's' || interaction.edge === 'se'
+            ? Math.round(dy / metrics.rowStep)
+            : 0;
+
+        const maxColSpan = config.columns - interaction.orig.col + 1;
+        const nextColSpan = Math.max(1, Math.min(maxColSpan, interaction.orig.colSpan + dCols));
+        const nextRowSpan = Math.max(1, Math.min(14, interaction.orig.rowSpan + dRows));
+
+        setInteraction((prev) =>
+          prev && prev.kind === 'resize'
+            ? {
+                ...prev,
+                preview: {
+                  ...interaction.orig,
+                  colSpan: nextColSpan,
+                  rowSpan: nextRowSpan,
+                },
+              }
+            : prev
+        );
+      }
+    };
+
+    const handlePointerUp = () => {
+      if (interaction.kind === 'move') {
+        if (
+          interaction.moved &&
+          (interaction.preview.col !== interaction.orig.col ||
+            interaction.preview.row !== interaction.orig.row)
+        ) {
+          onUpdateWidget(
+            interaction.widgetId,
+            {
+              col: interaction.preview.col,
+              row: interaction.preview.row,
+            },
+            true
+          );
+          onPlayTone('drop');
+        }
+      } else {
+        if (
+          interaction.preview.colSpan !== interaction.orig.colSpan ||
+          interaction.preview.rowSpan !== interaction.orig.rowSpan
+        ) {
+          onUpdateWidget(
+            interaction.widgetId,
+            {
+              colSpan: interaction.preview.colSpan,
+              rowSpan: interaction.preview.rowSpan,
+            },
+            true
+          );
+          onPlayTone('tick');
+        }
+      }
+      setInteraction(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [interaction, getCellMetrics, config, onUpdateWidget, onPlayTone]);
+
+  // HTML5 Drag & Drop from Component Palette
+  const handleGridDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (isPreview) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+
+    const type =
+      draggingCatalogType ||
+      (e.dataTransfer.getData('application/x-lcars-widget') as WidgetType | '');
+    if (!type) return;
+
+    const metrics = getCellMetrics();
+    if (!metrics) return;
+
+    const catalogItem = getCatalogItem(type);
+    const relX = e.clientX - metrics.rect.left;
+    const relY = e.clientY - metrics.rect.top;
+
+    const rawCol = Math.floor(relX / metrics.colStep) + 1;
+    const rawRow = Math.floor(relY / metrics.rowStep) + 1;
+
+    const snapped = clampRect(
+      {
+        col: rawCol,
+        row: rawRow,
+        colSpan: catalogItem.defaultColSpan,
+        rowSpan: catalogItem.defaultRowSpan,
+      },
+      config
+    );
+    setCatalogGhost(snapped);
+  };
+
+  const handleGridDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setCatalogGhost(null);
+    }
+  };
+
+  const handleGridDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const type =
+      (e.dataTransfer.getData('application/x-lcars-widget') as WidgetType | '') ||
+      draggingCatalogType;
+    if (!type) {
+      setCatalogGhost(null);
+      return;
+    }
+
+    const metrics = getCellMetrics();
+    if (metrics) {
+      const catalogItem = getCatalogItem(type);
+      const relX = e.clientX - metrics.rect.left;
+      const relY = e.clientY - metrics.rect.top;
+      const rawCol = Math.floor(relX / metrics.colStep) + 1;
+      const rawRow = Math.floor(relY / metrics.rowStep) + 1;
+      const snapped = clampRect(
+        {
+          col: rawCol,
+          row: rawRow,
+          colSpan: catalogItem.defaultColSpan,
+          rowSpan: catalogItem.defaultRowSpan,
+        },
+        config
+      );
+      onDropNewWidget(type, snapped.col, snapped.row);
+    }
+    setCatalogGhost(null);
+    onClearCatalogDrag();
+  };
+
+  const activePreviewRect = interaction?.preview ?? catalogGhost;
+  const hasOverlapWarning = useMemo(() => {
+    if (!activePreviewRect) return false;
+    const ignoreId = interaction?.widgetId;
+    return widgets.some((w) => w.id !== ignoreId && rectsOverlap(activePreviewRect, w));
+  }, [activePreviewRect, interaction, widgets]);
+
+  const gridCells = useMemo(() => {
+    if (!showGrid || isPreview) return [];
+    const total = config.columns * totalRows;
+    return Array.from({ length: total }, (_, idx) => idx);
+  }, [showGrid, isPreview, config.columns, totalRows]);
+
+  return (
+    <div
+      className="flex-1 overflow-auto bg-[#0D0F14] p-5 sm:p-7 flex flex-col items-center"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !isPreview) {
+          onSelectWidget(null);
+        }
+      }}
+    >
+      {/* LCARS Stage Frame */}
+      <div
+        className="w-full max-w-[1280px] rounded-xl p-4 sm:p-5 transition-colors duration-200 border border-[#222632] shadow-2xl"
+        style={{ backgroundColor: theme.background }}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget && !isPreview) {
+            onSelectWidget(null);
+          }
+        }}
+      >
+        <div
+          ref={gridRef}
+          onDragOver={handleGridDragOver}
+          onDragLeave={handleGridDragLeave}
+          onDrop={handleGridDrop}
+          className="relative w-full grid"
+          style={{
+            gridTemplateColumns: `repeat(${config.columns}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${totalRows}, ${config.rowHeight}px)`,
+            gap: `${config.gap}px`,
+            minHeight: `${config.rows * config.rowHeight + (config.rows - 1) * config.gap}px`,
+          }}
+        >
+          {/* Faint Alignment Grid Overlay */}
+          {!isPreview && showGrid && (
+            <div
+              className="absolute inset-0 grid pointer-events-none z-0"
+              style={{
+                gridTemplateColumns: `repeat(${config.columns}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${totalRows}, ${config.rowHeight}px)`,
+                gap: `${config.gap}px`,
+              }}
+              aria-hidden="true"
+            >
+              {gridCells.map((idx) => (
+                <div
+                  key={idx}
+                  className="border border-dashed border-white/[0.06] rounded-[3px]"
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Empty Canvas Prompt */}
+          {widgets.length === 0 && !catalogGhost && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 pointer-events-auto">
+              <div className="max-w-sm">
+                <p className="font-lcars text-2xl tracking-wider mb-1.5" style={{ color: theme.colors.primary }}>
+                  Empty LCARS Grid
+                </p>
+                <p className="text-sm text-neutral-400 mb-5 leading-relaxed">
+                  Drag any elbow, bar, button, slider, or telemetry module from the left palette onto this grid, or load a starter layout.
+                </p>
+                <div className="flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={onOpenTemplates}
+                    className="px-4 py-2 text-xs font-semibold text-black rounded-md transition-opacity hover:opacity-90 whitespace-nowrap"
+                    style={{ backgroundColor: theme.colors.primary }}
+                  >
+                    Load Starter Template
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDropNewWidget('elbow', 1, 1)}
+                    className="px-4 py-2 text-xs font-medium text-neutral-200 bg-[#171A22] border border-[#2C3140] rounded-md hover:bg-[#1F2330] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Elbow Frame
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Snap Preview Ghost for Drag / Resize / Palette Drop */}
+          {!isPreview && activePreviewRect && (
+            <div
+              className="pointer-events-none z-30 rounded-lg border-2 border-dashed flex items-center justify-center transition-all duration-75"
+              style={{
+                gridColumn: `${activePreviewRect.col} / span ${activePreviewRect.colSpan}`,
+                gridRow: `${activePreviewRect.row} / span ${activePreviewRect.rowSpan}`,
+                borderColor: hasOverlapWarning ? '#F59E0B' : theme.colors.ice,
+                backgroundColor: hasOverlapWarning
+                  ? 'rgba(245, 158, 11, 0.14)'
+                  : 'rgba(153, 204, 255, 0.12)',
+              }}
+            >
+              <span className="font-code text-[11px] font-semibold px-2 py-0.5 rounded bg-black/85 text-white tabular-nums">
+                C{activePreviewRect.col}:R{activePreviewRect.row} · {activePreviewRect.colSpan}×
+                {activePreviewRect.rowSpan}
+              </span>
+            </div>
+          )}
+
+          {/* Rendered LCARS Widgets */}
+          {widgets.map((widget) => {
+            const isSelected = !isPreview && selectedId === widget.id;
+            const isBeingMoved =
+              interaction?.kind === 'move' &&
+              interaction.widgetId === widget.id &&
+              interaction.moved;
+            const isBeingResized =
+              interaction?.kind === 'resize' && interaction.widgetId === widget.id;
+
+            const displayRect =
+              isBeingMoved || isBeingResized ? interaction.preview : widget;
+
+            return (
+              <div
+                key={widget.id}
+                onPointerDown={(e) => {
+                  if (isPreview) return;
+                  if ((e.target as HTMLElement).dataset.handle) return;
+                  e.stopPropagation();
+                  onSelectWidget(widget.id);
+                  setInteraction({
+                    kind: 'move',
+                    widgetId: widget.id,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    orig: {
+                      col: widget.col,
+                      row: widget.row,
+                      colSpan: widget.colSpan,
+                      rowSpan: widget.rowSpan,
+                    },
+                    preview: {
+                      col: widget.col,
+                      row: widget.row,
+                      colSpan: widget.colSpan,
+                      rowSpan: widget.rowSpan,
+                    },
+                    moved: false,
+                  });
+                }}
+                className={`relative group min-w-0 min-h-0 ${
+                  isSelected ? 'z-20' : 'z-10'
+                } ${!isPreview ? 'select-none' : ''}`}
+                style={{
+                  gridColumn: `${displayRect.col} / span ${displayRect.colSpan}`,
+                  gridRow: `${displayRect.row} / span ${displayRect.rowSpan}`,
+                  opacity: isBeingMoved ? 0.88 : 1,
+                }}
+              >
+                <LcarsWidgetRenderer
+                  widget={widget}
+                  theme={theme}
+                  isPreview={isPreview}
+                  onUpdateWidget={onUpdateWidget}
+                  onPlayTone={onPlayTone}
+                  onTriggerRedAlert={onTriggerRedAlert}
+                />
+
+                {/* Edit-Mode Selection & Hover Frame */}
+                {!isPreview && (
+                  <div
+                    className={`absolute inset-0 pointer-events-none rounded-[6px] transition-all duration-100 ${
+                      isSelected
+                        ? 'ring-2 ring-white ring-offset-1 ring-offset-black'
+                        : 'group-hover:ring-1 group-hover:ring-white/45'
+                    }`}
+                  />
+                )}
+
+                {/* Quick Actions & Resize Handles for Selected Widget */}
+                {isSelected && (
+                  <>
+                    <div
+                      data-handle="actions"
+                      className="absolute -top-7 right-0 flex items-center gap-1 bg-[#141720] border border-[#2C3242] rounded-md p-0.5 shadow-lg z-40"
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      <span className="font-code text-[10px] text-neutral-400 px-1.5 tabular-nums">
+                        {widget.colSpan}×{widget.rowSpan}
+                      </span>
+                      <button
+                        type="button"
+                        title="Duplicate (Ctrl+D)"
+                        onClick={() => onDuplicateWidget(widget.id)}
+                        className="p-1 text-neutral-300 hover:text-white hover:bg-[#232836] rounded transition-colors"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Delete (Del)"
+                        onClick={() => onDeleteWidget(widget.id)}
+                        className="p-1 text-neutral-300 hover:text-red-400 hover:bg-[#232836] rounded transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    {/* Right Edge Resize Handle */}
+                    <div
+                      data-handle="resize-e"
+                      title="Drag to resize width"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setInteraction({
+                          kind: 'resize',
+                          widgetId: widget.id,
+                          edge: 'e',
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          orig: {
+                            col: widget.col,
+                            row: widget.row,
+                            colSpan: widget.colSpan,
+                            rowSpan: widget.rowSpan,
+                          },
+                          preview: {
+                            col: widget.col,
+                            row: widget.row,
+                            colSpan: widget.colSpan,
+                            rowSpan: widget.rowSpan,
+                          },
+                        });
+                      }}
+                      className="absolute top-2 bottom-2 -right-1.5 w-3 cursor-ew-resize z-30 flex items-center justify-center"
+                    >
+                      <div className="w-1 h-5 rounded-full bg-white shadow" />
+                    </div>
+
+                    {/* Bottom Edge Resize Handle */}
+                    <div
+                      data-handle="resize-s"
+                      title="Drag to resize height"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setInteraction({
+                          kind: 'resize',
+                          widgetId: widget.id,
+                          edge: 's',
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          orig: {
+                            col: widget.col,
+                            row: widget.row,
+                            colSpan: widget.colSpan,
+                            rowSpan: widget.rowSpan,
+                          },
+                          preview: {
+                            col: widget.col,
+                            row: widget.row,
+                            colSpan: widget.colSpan,
+                            rowSpan: widget.rowSpan,
+                          },
+                        });
+                      }}
+                      className="absolute left-2 right-2 -bottom-1.5 h-3 cursor-ns-resize z-30 flex items-center justify-center"
+                    >
+                      <div className="h-1 w-5 rounded-full bg-white shadow" />
+                    </div>
+
+                    {/* Bottom-Right Corner Resize Handle */}
+                    <div
+                      data-handle="resize-se"
+                      title="Drag to resize width and height"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setInteraction({
+                          kind: 'resize',
+                          widgetId: widget.id,
+                          edge: 'se',
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          orig: {
+                            col: widget.col,
+                            row: widget.row,
+                            colSpan: widget.colSpan,
+                            rowSpan: widget.rowSpan,
+                          },
+                          preview: {
+                            col: widget.col,
+                            row: widget.row,
+                            colSpan: widget.colSpan,
+                            rowSpan: widget.rowSpan,
+                          },
+                        });
+                      }}
+                      className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-[3px] bg-white border border-black cursor-nwse-resize z-40 shadow"
+                    />
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};

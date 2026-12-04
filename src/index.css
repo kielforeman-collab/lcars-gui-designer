@@ -1,0 +1,82 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-studio: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-lcars: 'Antonio', 'Arial Narrow', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-studio);
+    background-color: #0a0b0e;
+    color: #e6e9f0;
+    overflow: hidden;
+  }
+}
+
+.font-lcars {
+  font-family: var(--font-lcars);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.font-studio {
+  font-family: var(--font-studio);
+}
+
+.font-code {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom slim studio scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #272c38;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3b4254;
+}
+
+@keyframes lcars-scan {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.35;
+  }
+  80% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translateY(300%);
+    opacity: 0;
+  }
+}
+
+.animate-lcars-scan {
+  animation: lcars-scan 3.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-lcars-scan {
+    animation: none;
+  }
+}

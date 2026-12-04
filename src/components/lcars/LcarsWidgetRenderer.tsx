@@ -1,0 +1,877 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { resolveColor } from '../../data/themes';
+import { CapStyle, LcarsThemePalette, LcarsWidget } from '../../types/lcars';
+import { LcarsTone } from '../../utils/sound';
+
+interface LcarsWidgetRendererProps {
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+  isPreview: boolean;
+  onUpdateWidget: (id: string, patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+  onPlayTone: (tone: LcarsTone) => void;
+  onTriggerRedAlert?: () => void;
+}
+
+function getCapRadiusClass(capStyle: CapStyle = 'pill'): string {
+  switch (capStyle) {
+    case 'pill':
+      return 'rounded-full';
+    case 'left':
+      return 'rounded-l-full rounded-r-none';
+    case 'right':
+      return 'rounded-r-full rounded-l-none';
+    case 'square':
+      return 'rounded-none';
+  }
+}
+
+function computeStardate(date: Date): string {
+  const year = date.getFullYear();
+  const start = new Date(year, 0, 1);
+  const diff = date.getTime() - start.getTime();
+  const oneYear = 365.25 * 24 * 60 * 60 * 1000;
+  const stardate = (year - 1947) * 1000 + (diff / oneYear) * 1000;
+  return stardate.toFixed(1);
+}
+
+const DataCascadeView: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+}> = ({ widget, theme }) => {
+  const cols = Math.max(3, Math.min(10, widget.cascadeCols ?? 5));
+  const primary = resolveColor(theme, widget.color);
+  const secondary = resolveColor(theme, widget.secondaryColor ?? 'info');
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (!widget.animated) return;
+    const timer = window.setInterval(() => {
+      setTick((t) => (t + 1) % 1000);
+    }, 900);
+    return () => window.clearInterval(timer);
+  }, [widget.animated]);
+
+  const rows = useMemo(() => {
+    const out: string[][] = [];
+    for (let r = 0; r < 4; r++) {
+      const rowVals: string[] = [];
+      for (let c = 0; c < cols; c++) {
+        const seed = (r * 37 + c * 91 + tick * 17 + widget.id.charCodeAt(0) * 13) % 90000 + 10000;
+        rowVals.push(String(seed));
+      }
+      out.push(rowVals);
+    }
+    return out;
+  }, [cols, tick, widget.id]);
+
+  const activeCol = tick % cols;
+
+  return (
+    <div
+      className="w-full h-full flex flex-col justify-between px-2.5 py-1.5 overflow-hidden select-none"
+      style={{
+        backgroundColor: theme.background,
+        borderTop: `3px solid ${primary}`,
+        borderBottom: `2px solid ${secondary}`,
+      }}
+    >
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <span className="font-lcars text-[11px] font-bold tracking-wider truncate" style={{ color: primary }}>
+          {widget.label}
+        </span>
+        <span className="font-code text-[10px] opacity-60 tabular-nums" style={{ color: secondary }}>
+          CH-{String((tick % 47) + 10).padStart(2, '0')}
+        </span>
+      </div>
+      <div
+        className="grid gap-x-2 gap-y-0.5 flex-1 items-center font-code text-[11px] leading-tight tabular-nums overflow-hidden"
+        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+      >
+        {rows.map((rowVals, rIdx) =>
+          rowVals.map((num, cIdx) => {
+            const isHighlighted = widget.animated && cIdx === activeCol;
+            return (
+              <span
+                key={`${rIdx}-${cIdx}`}
+                className="truncate text-right transition-colors duration-200"
+                style={{
+                  color: isHighlighted ? '#FFFFFF' : cIdx % 2 === 0 ? primary : secondary,
+                  opacity: isHighlighted ? 1 : rIdx === 0 ? 0.95 : 0.72,
+                }}
+              >
+                {num}
+              </span>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};
+
+const ClockWidgetView: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+}> = ({ widget, theme }) => {
+  const [now, setNow] = useState(() => new Date());
+  const primary = resolveColor(theme, widget.color);
+  const secondary = resolveColor(theme, widget.secondaryColor ?? 'primary');
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const timeStr = now.toTimeString().slice(0, 8);
+  const stardate = computeStardate(now);
+
+  return (
+    <div
+      className="w-full h-full flex flex-col overflow-hidden rounded-[14px]"
+      style={{
+        backgroundColor: '#050507',
+        border: `2px solid ${primary}`,
+      }}
+    >
+      <div
+        className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black"
+        style={{ backgroundColor: primary }}
+      >
+        <span className="truncate">{widget.label}</span>
+        <span className="font-code text-[10px]">UTC</span>
+      </div>
+      <div className="flex-1 flex flex-col items-center justify-center px-2 py-1 min-h-0">
+        <div
+          className="font-lcars text-2xl sm:text-3xl font-bold leading-none tabular-nums tracking-wider"
+          style={{ color: primary }}
+        >
+          {timeStr}
+        </div>
+        <div
+          className="font-code text-[11px] mt-1 tracking-widest tabular-nums"
+          style={{ color: secondary }}
+        >
+          SD {stardate}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const SchematicView: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+}> = ({ widget, theme }) => {
+  const primary = resolveColor(theme, widget.color);
+  const secondary = resolveColor(theme, widget.secondaryColor ?? 'primary');
+  const accent = resolveColor(theme, 'accent');
+  const ice = resolveColor(theme, 'ice');
+  const preset = widget.schematicPreset ?? 'msd';
+
+  return (
+    <div
+      className="w-full h-full flex flex-col overflow-hidden rounded-[16px]"
+      style={{
+        backgroundColor: '#030406',
+        border: `2px solid ${primary}`,
+      }}
+    >
+      <div
+        className="px-3 py-1 flex items-center justify-between gap-2 font-lcars text-xs font-bold text-black shrink-0"
+        style={{ backgroundColor: primary }}
+      >
+        <span className="truncate">{widget.label}</span>
+        <span className="truncate opacity-80 text-[11px]">{widget.sublabel ?? preset.toUpperCase()}</span>
+      </div>
+
+      <div className="flex-1 relative min-h-0 p-2 flex items-center justify-center overflow-hidden">
+        {/* Subtle LCARS coordinate grid lines */}
+        <svg className="absolute inset-0 w-full h-full opacity-15 pointer-events-none" aria-hidden="true">
+          <defs>
+            <pattern id={`grid-${widget.id}`} width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke={primary} strokeWidth="0.7" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill={`url(#grid-${widget.id})`} />
+        </svg>
+
+        {preset === 'msd' && (
+          <svg viewBox="0 0 560 200" className="w-full h-full max-h-full relative z-10" aria-label="Master Systems Display">
+            {/* Saucer Section */}
+            <path
+              d="M 45 78 C 45 48, 255 48, 255 78 C 255 96, 195 102, 150 102 C 105 102, 45 96, 45 78 Z"
+              fill={primary}
+              fillOpacity="0.16"
+              stroke={primary}
+              strokeWidth="2.2"
+            />
+            {/* Bridge Dome */}
+            <path d="M 122 54 Q 150 38 178 54" fill={secondary} fillOpacity="0.4" stroke={secondary} strokeWidth="2" />
+            {/* Deck lines in Saucer */}
+            <line x1="66" y1="74" x2="234" y2="74" stroke={accent} strokeWidth="1" strokeOpacity="0.7" />
+            <line x1="80" y1="84" x2="220" y2="84" stroke={accent} strokeWidth="1" strokeOpacity="0.5" />
+            {/* Neck */}
+            <path d="M 196 98 L 245 142 L 298 142 L 248 92 Z" fill={secondary} fillOpacity="0.22" stroke={secondary} strokeWidth="2" />
+            {/* Engineering / Secondary Hull */}
+            <path
+              d="M 230 142 L 420 132 C 446 132, 454 156, 425 162 L 246 168 C 224 168, 218 152, 230 142 Z"
+              fill={primary}
+              fillOpacity="0.18"
+              stroke={primary}
+              strokeWidth="2.2"
+            />
+            {/* Deflector Dish */}
+            <ellipse cx="229" cy="155" rx="7" ry="12" fill={ice} fillOpacity="0.8" stroke="#FFFFFF" strokeWidth="1.2" />
+            {/* Warp Core internal column */}
+            <rect x="292" y="106" width="12" height="58" rx="3" fill={ice} fillOpacity="0.85" />
+            <line x1="298" y1="106" x2="298" y2="164" stroke="#FFFFFF" strokeWidth="2" strokeDasharray="4 4" />
+            {/* Nacelle Pylon */}
+            <path d="M 358 134 L 402 68 L 424 68 L 384 133 Z" fill={accent} fillOpacity="0.25" stroke={accent} strokeWidth="2" />
+            {/* Warp Nacelle */}
+            <rect x="332" y="42" width="186" height="26" rx="13" fill={secondary} fillOpacity="0.2" stroke={secondary} strokeWidth="2.2" />
+            {/* Bussard Collector */}
+            <path d="M 332 55 A 13 13 0 0 1 345 42 L 354 42 L 354 68 L 345 68 A 13 13 0 0 1 332 55 Z" fill={secondary} />
+            {/* Warp Field Coils */}
+            <rect x="364" y="48" width="136" height="14" rx="4" fill={ice} fillOpacity="0.45" />
+            {/* Callout labels */}
+            <text x="58" y="34" fill={accent} fontSize="11" fontFamily="Antonio, sans-serif" letterSpacing="1">
+              PRIMARY HULL // DECKS 01-16
+            </text>
+            <text x="342" y="32" fill={ice} fontSize="11" fontFamily="Antonio, sans-serif" letterSpacing="1">
+              WARP FIELD NACELLE
+            </text>
+            <text x="278" y="188" fill={primary} fontSize="11" fontFamily="Antonio, sans-serif" letterSpacing="1">
+              M/ARA CORE &amp; DEFLECTOR ARRAY
+            </text>
+            <circle cx="150" cy="49" r="3.5" fill={secondary} />
+            <circle cx="298" cy="136" r="4" fill={ice} />
+            <circle cx="430" cy="55" r="3.5" fill={accent} />
+          </svg>
+        )}
+
+        {preset === 'warp-core' && (
+          <svg viewBox="0 0 240 280" className="w-full h-full max-h-full relative z-10" aria-label="Warp Core Schematic">
+            {/* Upper Matter Injector */}
+            <rect x="86" y="14" width="68" height="22" rx="6" fill={secondary} fillOpacity="0.35" stroke={secondary} strokeWidth="2" />
+            {/* Vertical Core Column */}
+            <rect x="98" y="36" width="44" height="208" rx="8" fill={primary} fillOpacity="0.12" stroke={primary} strokeWidth="2" />
+            {/* Constriction Rings */}
+            {[56, 82, 108, 168, 194, 220].map((y, idx) => (
+              <rect
+                key={y}
+                x="88"
+                y={y}
+                width="64"
+                height="12"
+                rx="6"
+                fill={idx % 2 === 0 ? ice : primary}
+                fillOpacity={0.75}
+              />
+            ))}
+            {/* Reaction Chamber */}
+            <polygon points="82,126 158,126 146,158 94,158" fill={ice} fillOpacity="0.45" stroke="#FFFFFF" strokeWidth="1.5" />
+            {/* Plasma Transfer Conduits */}
+            <rect x="20" y="135" width="64" height="14" rx="4" fill={secondary} fillOpacity="0.7" />
+            <rect x="156" y="135" width="64" height="14" rx="4" fill={secondary} fillOpacity="0.7" />
+            {/* Lower Antimatter Pod */}
+            <rect x="82" y="244" width="76" height="22" rx="6" fill={accent} fillOpacity="0.35" stroke={accent} strokeWidth="2" />
+            <text x="120" y="29" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontFamily="Antonio, sans-serif">
+              MATTER INJECTOR
+            </text>
+            <text x="120" y="259" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontFamily="Antonio, sans-serif">
+              ANTIMATTER POD
+            </text>
+          </svg>
+        )}
+
+        {preset === 'sensors' && (
+          <svg viewBox="0 0 320 200" className="w-full h-full max-h-full relative z-10" aria-label="Sensor Grid">
+            <circle cx="160" cy="100" r="82" fill="none" stroke={primary} strokeWidth="1.5" strokeOpacity="0.7" />
+            <circle cx="160" cy="100" r="56" fill="none" stroke={secondary} strokeWidth="1.2" strokeOpacity="0.6" strokeDasharray="4 4" />
+            <circle cx="160" cy="100" r="30" fill="none" stroke={ice} strokeWidth="1.2" strokeOpacity="0.8" />
+            <line x1="64" y1="100" x2="256" y2="100" stroke={primary} strokeWidth="1" strokeOpacity="0.5" />
+            <line x1="160" y1="12" x2="160" y2="188" stroke={primary} strokeWidth="1" strokeOpacity="0.5" />
+            <path d="M 160 100 L 218 42 A 82 82 0 0 1 242 100 Z" fill={ice} fillOpacity="0.22" />
+            <circle cx="204" cy="72" r="5" fill={secondary} />
+            <circle cx="122" cy="128" r="4" fill={accent} />
+            <circle cx="186" cy="134" r="3.5" fill={ice} />
+            <text x="214" y="70" fill={secondary} fontSize="10" fontFamily="JetBrains Mono, monospace">
+              TRK-01
+            </text>
+            <text x="82" y="142" fill={accent} fontSize="10" fontFamily="JetBrains Mono, monospace">
+              OBJ-47
+            </text>
+          </svg>
+        )}
+
+        {preset === 'deck-plan' && (
+          <svg viewBox="0 0 420 200" className="w-full h-full max-h-full relative z-10" aria-label="Habitat Floor Plan">
+            <rect x="24" y="20" width="150" height="82" rx="6" fill={primary} fillOpacity="0.14" stroke={primary} strokeWidth="2" />
+            <rect x="174" y="20" width="110" height="82" rx="6" fill={secondary} fillOpacity="0.14" stroke={secondary} strokeWidth="2" />
+            <rect x="284" y="20" width="112" height="160" rx="6" fill={ice} fillOpacity="0.14" stroke={ice} strokeWidth="2" />
+            <rect x="24" y="102" width="260" height="78" rx="6" fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="2" />
+            <text x="40" y="44" fill={primary} fontSize="12" fontFamily="Antonio, sans-serif">
+              LIVING DECK // 21.5°C
+            </text>
+            <text x="188" y="44" fill={secondary} fontSize="12" fontFamily="Antonio, sans-serif">
+              GALLEY
+            </text>
+            <text x="298" y="44" fill={ice} fontSize="12" fontFamily="Antonio, sans-serif">
+              QUARTERS
+            </text>
+            <text x="40" y="126" fill={accent} fontSize="12" fontFamily="Antonio, sans-serif">
+              MAIN CORRIDOR &amp; OFFICE BAY
+            </text>
+            <circle cx="154" cy="84" r="4.5" fill={ice} />
+            <circle cx="264" cy="156" r="4.5" fill={primary} />
+            <circle cx="372" cy="156" r="4.5" fill={secondary} />
+          </svg>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
+  widget,
+  theme,
+  isPreview,
+  onUpdateWidget,
+  onPlayTone,
+  onTriggerRedAlert,
+}) => {
+  const primary = resolveColor(theme, widget.color);
+  const secondary = resolveColor(theme, widget.secondaryColor ?? 'accent');
+
+  switch (widget.type) {
+    case 'elbow': {
+      const corner = widget.corner ?? 'top-left';
+      const isTop = corner.startsWith('top');
+      const isLeft = corner.endsWith('left');
+      const barH = Math.max(16, Math.min(64, widget.elbowBarSize ?? 28));
+      const pilW = Math.max(64, Math.min(220, widget.elbowPillarSize ?? 124));
+
+      const outerRadius =
+        corner === 'top-left'
+          ? '44px 0 0 0'
+          : corner === 'top-right'
+          ? '0 44px 0 0'
+          : corner === 'bottom-left'
+          ? '0 0 0 44px'
+          : '0 0 44px 0';
+
+      const innerRadius =
+        corner === 'top-left'
+          ? '26px 0 0 0'
+          : corner === 'top-right'
+          ? '0 26px 0 0'
+          : corner === 'bottom-left'
+          ? '0 0 0 26px'
+          : '0 0 26px 0';
+
+      return (
+        <div
+          className="w-full h-full relative overflow-hidden select-none"
+          style={{
+            backgroundColor: primary,
+            borderRadius: outerRadius,
+          }}
+        >
+          <div
+            className="absolute"
+            style={{
+              backgroundColor: theme.background,
+              borderRadius: innerRadius,
+              top: isTop ? `${barH}px` : 0,
+              bottom: isTop ? 0 : `${barH}px`,
+              left: isLeft ? `${pilW}px` : 0,
+              right: isLeft ? 0 : `${pilW}px`,
+            }}
+          />
+          <div
+            className="absolute flex flex-col justify-end px-2.5 py-1.5 text-black pointer-events-none"
+            style={{
+              width: `${pilW}px`,
+              left: isLeft ? 0 : undefined,
+              right: isLeft ? undefined : 0,
+              top: isTop ? `${barH}px` : 0,
+              bottom: isTop ? 0 : `${barH}px`,
+              alignItems: isLeft ? 'flex-end' : 'flex-start',
+            }}
+          >
+            {widget.code && (
+              <span className="font-code text-[10px] font-semibold opacity-75 leading-none mb-0.5">
+                {widget.code}
+              </span>
+            )}
+            <span className="font-lcars text-sm font-bold leading-none tracking-wider truncate max-w-full">
+              {widget.label}
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    case 'bar': {
+      const capClass = getCapRadiusClass(widget.capStyle ?? 'right');
+      const align = widget.align ?? 'right';
+      return (
+        <div className="w-full h-full flex items-center gap-2 select-none overflow-hidden">
+          {align !== 'left' && (
+            <div
+              className={`h-full flex-1 min-w-[24px] flex items-center px-3 ${
+                widget.capStyle === 'left' || widget.capStyle === 'pill' ? 'rounded-l-full' : ''
+              }`}
+              style={{ backgroundColor: primary }}
+            >
+              {widget.code && (
+                <span className="font-code text-[11px] font-semibold text-black/80">{widget.code}</span>
+              )}
+            </div>
+          )}
+
+          {widget.label && (
+            <div
+              className="font-lcars text-xl sm:text-2xl font-bold leading-none tracking-wider whitespace-nowrap shrink-0 px-1"
+              style={{ color: primary }}
+            >
+              {widget.label}
+            </div>
+          )}
+
+          {align === 'left' && (
+            <div className="h-full flex-1 min-w-[24px]" style={{ backgroundColor: primary }} />
+          )}
+
+          <div className={`h-full w-8 sm:w-12 shrink-0 ${capClass}`} style={{ backgroundColor: secondary }} />
+        </div>
+      );
+    }
+
+    case 'cap': {
+      const capClass = getCapRadiusClass(widget.capStyle ?? 'pill');
+      return (
+        <div
+          className={`w-full h-full flex items-end justify-end px-3 py-1.5 select-none ${capClass}`}
+          style={{ backgroundColor: primary }}
+        >
+          <span className="font-lcars text-sm font-bold text-black leading-none truncate">
+            {widget.label}
+          </span>
+        </div>
+      );
+    }
+
+    case 'button': {
+      const capClass = getCapRadiusClass(widget.capStyle ?? 'pill');
+      const bgColor = widget.active ? secondary : primary;
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            if (!isPreview) return;
+            if (widget.color === 'alert' && onTriggerRedAlert) {
+              onPlayTone('alert');
+              onTriggerRedAlert();
+            } else {
+              onPlayTone('beep');
+            }
+            onUpdateWidget(widget.id, { active: !widget.active }, false);
+          }}
+          className={`w-full h-full flex items-end justify-between px-3.5 py-2 text-black transition-all duration-150 ${capClass} ${
+            isPreview ? 'cursor-pointer hover:brightness-115 active:scale-[0.98]' : 'cursor-grab'
+          }`}
+          style={{ backgroundColor: bgColor }}
+        >
+          <span className="font-code text-[11px] font-semibold opacity-75 leading-none">
+            {widget.code ?? ''}
+          </span>
+          <span className="font-lcars text-sm sm:text-base font-bold leading-none tracking-wider truncate ml-2">
+            {widget.label}
+          </span>
+        </button>
+      );
+    }
+
+    case 'button-group': {
+      const isVertical = (widget.orientation ?? 'vertical') === 'vertical';
+      const capClass = getCapRadiusClass(widget.capStyle ?? 'square');
+      const items = widget.items ?? [];
+
+      return (
+        <div
+          className={`w-full h-full flex gap-1.5 ${isVertical ? 'flex-col' : 'flex-row'}`}
+        >
+          {items.map((item) => {
+            const itemColor = resolveColor(theme, item.color);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (!isPreview) return;
+                  onPlayTone('confirm');
+                  const nextItems = items.map((it) => ({
+                    ...it,
+                    active: it.id === item.id,
+                  }));
+                  onUpdateWidget(widget.id, { items: nextItems }, false);
+                }}
+                className={`flex-1 min-h-[24px] min-w-[24px] flex items-end justify-between px-3 py-1.5 text-black transition-all duration-150 ${capClass} ${
+                  isPreview ? 'cursor-pointer hover:brightness-115 active:scale-[0.99]' : 'cursor-grab'
+                }`}
+                style={{
+                  backgroundColor: item.active ? '#FFFFFF' : itemColor,
+                }}
+              >
+                <span className="font-code text-[10px] font-semibold opacity-75 leading-none truncate">
+                  {item.code}
+                </span>
+                <span className="font-lcars text-sm font-bold leading-none tracking-wider truncate ml-1.5">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
+    case 'slider': {
+      const min = widget.min ?? 0;
+      const max = widget.max ?? 100;
+      const value = widget.value ?? 50;
+      const pct = Math.max(0, Math.min(100, ((value - min) / (max - min || 1)) * 100));
+      const segments = 20;
+      const filledSegments = Math.round((pct / 100) * segments);
+
+      const handlePointerValue = (e: React.MouseEvent<HTMLDivElement>) => {
+        if (!isPreview) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const nextVal = Math.round(min + ratio * (max - min));
+        if (nextVal !== value) {
+          onPlayTone('tick');
+          onUpdateWidget(widget.id, { value: nextVal }, false);
+        }
+      };
+
+      return (
+        <div
+          className="w-full h-full flex items-center gap-3 px-3 py-1.5 rounded-full select-none"
+          style={{
+            backgroundColor: '#060608',
+            border: `2px solid ${primary}`,
+          }}
+        >
+          <span
+            className="font-lcars text-xs sm:text-sm font-bold tracking-wider whitespace-nowrap shrink-0"
+            style={{ color: primary }}
+          >
+            {widget.label}
+          </span>
+
+          <div
+            className={`flex-1 h-5 flex items-center gap-1 ${isPreview ? 'cursor-ew-resize' : ''}`}
+            onClick={handlePointerValue}
+            onMouseMove={(e) => {
+              if (e.buttons === 1) handlePointerValue(e);
+            }}
+          >
+            {Array.from({ length: segments }).map((_, idx) => {
+              const isFilled = idx < filledSegments;
+              return (
+                <div
+                  key={idx}
+                  className="flex-1 h-full rounded-[2px] transition-colors duration-75"
+                  style={{
+                    backgroundColor: isFilled
+                      ? idx > segments * 0.8
+                        ? secondary
+                        : primary
+                      : '#1A1C22',
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          <span
+            className="font-code text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap shrink-0 min-w-[42px] text-right"
+            style={{ color: secondary }}
+          >
+            {value}
+            {widget.unit ?? '%'}
+          </span>
+        </div>
+      );
+    }
+
+    case 'toggle': {
+      const active = Boolean(widget.active);
+      const activeColor = active ? secondary : primary;
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            if (!isPreview) return;
+            onPlayTone('confirm');
+            onUpdateWidget(widget.id, { active: !active }, false);
+          }}
+          className={`w-full h-full flex items-center justify-between gap-2 pl-4 pr-1.5 py-1 rounded-full transition-colors duration-150 ${
+            isPreview ? 'cursor-pointer hover:brightness-110' : 'cursor-grab'
+          }`}
+          style={{
+            backgroundColor: '#060608',
+            border: `2px solid ${activeColor}`,
+          }}
+        >
+          <span
+            className="font-lcars text-xs sm:text-sm font-bold tracking-wider truncate"
+            style={{ color: activeColor }}
+          >
+            {widget.label}
+          </span>
+          <span
+            className="font-lcars text-xs font-bold text-black px-3 py-1 rounded-full whitespace-nowrap shrink-0 transition-colors"
+            style={{ backgroundColor: activeColor }}
+          >
+            {active ? widget.onLabel ?? 'ONLINE' : widget.offLabel ?? 'STANDBY'}
+          </span>
+        </button>
+      );
+    }
+
+    case 'readout': {
+      return (
+        <div
+          className="w-full h-full flex flex-col overflow-hidden rounded-[14px] select-none"
+          style={{
+            backgroundColor: '#050507',
+            border: `2px solid ${primary}`,
+          }}
+        >
+          <div
+            className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black shrink-0"
+            style={{ backgroundColor: primary }}
+          >
+            <span className="truncate">{widget.label}</span>
+          </div>
+          <div className="flex-1 flex flex-col items-center justify-center px-2 py-1 min-h-0">
+            <div
+              className="font-lcars text-3xl font-bold leading-none tabular-nums"
+              style={{ color: secondary }}
+            >
+              {widget.value ?? 0}
+              {widget.unit && (
+                <span className="text-base ml-1 opacity-80">{widget.unit}</span>
+              )}
+            </div>
+            {(widget.sublabel || widget.entityId) && (
+              <div className="font-code text-[10px] text-neutral-400 mt-1 truncate max-w-full">
+                {widget.sublabel || widget.entityId}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    case 'bar-graph': {
+      const bars = widget.bars ?? [];
+      return (
+        <div
+          className="w-full h-full flex flex-col overflow-hidden rounded-[14px] select-none"
+          style={{
+            backgroundColor: '#050507',
+            border: `2px solid ${primary}`,
+          }}
+        >
+          <div
+            className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black shrink-0"
+            style={{ backgroundColor: primary }}
+          >
+            <span className="truncate">{widget.label}</span>
+            <span className="font-code text-[10px]">{bars.length} CH</span>
+          </div>
+          <div className="flex-1 flex items-end gap-2 px-3 pt-2.5 pb-1.5 min-h-0">
+            {bars.map((bar, idx) => {
+              const barColor = resolveColor(theme, bar.color);
+              const clamped = Math.max(5, Math.min(100, bar.value));
+              return (
+                <div key={`${bar.label}-${idx}`} className="flex-1 h-full flex flex-col items-center gap-1 min-w-0">
+                  <span className="font-code text-[9px] tabular-nums text-neutral-400">{clamped}</span>
+                  <div className="flex-1 w-full bg-[#13151B] rounded-t-[4px] flex items-end overflow-hidden p-[2px]">
+                    <div
+                      className="w-full rounded-t-[2px] transition-all duration-300"
+                      style={{
+                        height: `${clamped}%`,
+                        backgroundColor: barColor,
+                      }}
+                    />
+                  </div>
+                  <span className="font-lcars text-[11px] font-bold truncate" style={{ color: barColor }}>
+                    {bar.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    case 'gauge': {
+      const min = widget.min ?? 0;
+      const max = widget.max ?? 100;
+      const value = widget.value ?? 50;
+      const pct = Math.max(0, Math.min(1, (value - min) / (max - min || 1)));
+      const radius = 42;
+      const circumference = 2 * Math.PI * radius;
+      const arcSpan = circumference * 0.72;
+      const dashOffset = arcSpan * (1 - pct);
+
+      return (
+        <div
+          className="w-full h-full flex flex-col overflow-hidden rounded-[14px] select-none"
+          style={{
+            backgroundColor: '#050507',
+            border: `2px solid ${primary}`,
+          }}
+        >
+          <div
+            className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black shrink-0"
+            style={{ backgroundColor: primary }}
+          >
+            <span className="truncate">{widget.label}</span>
+          </div>
+          <div className="flex-1 flex items-center justify-center p-1.5 min-h-0 relative">
+            <svg viewBox="0 0 110 100" className="w-full h-full max-w-[140px] max-h-[120px]">
+              <circle
+                cx="55"
+                cy="56"
+                r={radius}
+                fill="none"
+                stroke="#1A1D24"
+                strokeWidth="10"
+                strokeDasharray={`${arcSpan} ${circumference}`}
+                strokeLinecap="butt"
+                transform="rotate(140 55 56)"
+              />
+              <circle
+                cx="55"
+                cy="56"
+                r={radius}
+                fill="none"
+                stroke={pct > 0.85 ? primary : secondary}
+                strokeWidth="10"
+                strokeDasharray={`${arcSpan} ${circumference}`}
+                strokeDashoffset={dashOffset}
+                strokeLinecap="butt"
+                transform="rotate(140 55 56)"
+                className="transition-all duration-300"
+              />
+              <text
+                x="55"
+                y="58"
+                textAnchor="middle"
+                fill={primary}
+                fontSize="22"
+                fontWeight="700"
+                fontFamily="Antonio, sans-serif"
+              >
+                {value}
+                {widget.unit ?? '%'}
+              </text>
+              <text
+                x="55"
+                y="74"
+                textAnchor="middle"
+                fill="#888"
+                fontSize="8"
+                fontFamily="JetBrains Mono, monospace"
+              >
+                {min}–{max}
+              </text>
+            </svg>
+          </div>
+        </div>
+      );
+    }
+
+    case 'cascade':
+      return <DataCascadeView widget={widget} theme={theme} />;
+
+    case 'status-list': {
+      const items = widget.statusItems ?? [];
+      return (
+        <div
+          className="w-full h-full flex flex-col overflow-hidden rounded-[14px] select-none"
+          style={{
+            backgroundColor: '#050507',
+            border: `2px solid ${primary}`,
+          }}
+        >
+          <div
+            className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black shrink-0"
+            style={{ backgroundColor: primary }}
+          >
+            <span className="truncate">{widget.label}</span>
+          </div>
+          <div className="flex-1 flex flex-col justify-center gap-1.5 px-3 py-1.5 overflow-hidden">
+            {items.map((item) => {
+              const rowColor = resolveColor(theme, item.color);
+              return (
+                <div key={item.id} className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-4 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: rowColor }}
+                  />
+                  <span className="font-lcars text-xs tracking-wide text-neutral-200 truncate flex-1">
+                    {item.label}
+                  </span>
+                  <span
+                    className="font-code text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0"
+                    style={{ color: rowColor }}
+                  >
+                    {item.value}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    case 'schematic':
+      return <SchematicView widget={widget} theme={theme} />;
+
+    case 'clock':
+      return <ClockWidgetView widget={widget} theme={theme} />;
+
+    case 'heading': {
+      const alignClass =
+        widget.align === 'center'
+          ? 'items-center text-center'
+          : widget.align === 'right'
+          ? 'items-end text-right'
+          : 'items-start text-left';
+      return (
+        <div className={`w-full h-full flex flex-col justify-center px-2 select-none ${alignClass}`}>
+          <div
+            className="font-lcars text-2xl sm:text-3xl font-bold leading-none tracking-wider truncate max-w-full"
+            style={{ color: primary }}
+          >
+            {widget.label}
+          </div>
+          {widget.bodyText && (
+            <div className="font-lcars text-xs tracking-widest opacity-75 mt-1 truncate max-w-full" style={{ color: secondary }}>
+              {widget.bodyText}
+            </div>
+          )}
+        </div>
+      );
+    }
+  }
+};

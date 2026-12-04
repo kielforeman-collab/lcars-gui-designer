@@ -1,0 +1,6 @@
+{
+  "name": "LCARdS Studio — Visual LCARS Layout Builder",
+  "description": "Drag-and-drop web GUI builder for creating authentic Star Trek LCARS and LCARdS dashboard layouts with live preview and HTML/CSS, YAML, and JSON export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
