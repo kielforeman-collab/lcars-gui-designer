@@ -55,7 +55,10 @@ export type WidgetType =
   | 'emblem'
   | 'clock'
   | 'heading'
-  | 'blockquote';
+  | 'blockquote'
+  | 'power-flow'
+  | 'hero-readout'
+  | 'status-strip';
 
 /**
  * Elbow variant (Phase 2, §3.2). The `corner` field holds the full LCARdS
@@ -120,6 +123,60 @@ export interface BulletItem {
   color: LcarsColorToken;
 }
 
+/**
+ * Power-Flow Schematic node (Phase 3, §3.1). Positions are relative (0–1)
+ * so the diagram scales with the widget's grid span. `binding` is a
+ * free-text data-source path for now (the structured binding model of §5.1
+ * lands in Phase 6); unbound nodes show their demo values.
+ */
+export type PowerFlowNodeKind =
+  | 'solar'
+  | 'battery'
+  | 'inverter'
+  | 'generator'
+  | 'load'
+  | 'grid';
+
+export type PowerFlowNodeState = 'active' | 'idle' | 'standby' | 'fault';
+
+export interface PowerFlowNode {
+  id: string;
+  label: string;
+  sublabel?: string;
+  kind: PowerFlowNodeKind;
+  /** Live power in watts (demo value when unbound). The renderer formats
+   *  it with formatPower() ("4.82 kW" / "0 W"); `unit` is the unit the
+   *  value is stored in (always 'W' today — the binding layer of §5.1
+   *  may report in kW later). */
+  value: number;
+  unit?: string;
+  /** Secondary value (e.g. today's kWh, or SoC % for a battery). */
+  secondaryValue?: number;
+  secondaryUnit?: string;
+  state: PowerFlowNodeState;
+  binding?: string;
+  /** Relative position in the widget, 0–1 (node centre). */
+  x: number;
+  y: number;
+}
+
+export interface PowerFlowEdge {
+  from: string; // node id
+  to: string; // node id
+  label?: string;
+  animated?: boolean;
+}
+
+/** Power-flow diagram presets (§3.1). */
+export type PowerFlowPreset = 'solar-home' | 'solar-battery' | 'grid-tied';
+
+/**
+ * Status Strip item (Phase 3, §3.4). Reuses the StatusListItem shape:
+ * label + value + severity status + colour token. The strip shows at most
+ * 4 items and never becomes an alarm list (see §5.3).
+ */
+export type StatusStripItem = StatusListItem;
+
 export interface LcarsWidget {
   id: string;
   type: WidgetType;
@@ -174,6 +231,18 @@ export interface LcarsWidget {
   cascadeBullets?: boolean;
   bodyText?: string;
   imageUrl?: string;
+
+  // Power-flow schematic (Phase 3, §3.1). Node/edge model; positions are
+  // relative (0–1). `powerFlowPreset` records which preset the widget was
+  // created from; applying a preset replaces nodes/edges wholesale.
+  powerFlowPreset?: PowerFlowPreset;
+  nodes?: PowerFlowNode[];
+  edges?: PowerFlowEdge[];
+
+  // Status strip (Phase 3, §3.4). At most 4 items; `showClock` adds a live
+  // clock as the last strip cell. Reuses the StatusListItem shape.
+  stripItems?: StatusStripItem[];
+  showClock?: boolean;
 
   // Typography options (Phase 1, §4.1). All optional: unset falls back to
   // the widget's current hardcoded sizes, so existing layouts don't change.

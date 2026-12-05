@@ -181,6 +181,50 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
           </div>
         </div>
       )}
+      {/* Phase 3 (§3.1): simplified power-flow — two nodes, one dashed edge. */}
+      {type === 'power-flow' && (
+        <svg viewBox="0 0 40 28" className="w-full h-full">
+          <path
+            d="M 12 8 L 20 8 L 20 20 L 28 20"
+            fill="none"
+            stroke={c1}
+            strokeWidth="3"
+            strokeDasharray="4 3"
+            className="animate-flow-dash"
+          />
+          <rect x="2" y="3" width="16" height="10" rx="2" fill="#050507" stroke={c1} strokeWidth="1.2" />
+          <rect x="22" y="15" width="16" height="10" rx="2" fill="#050507" stroke={c2} strokeWidth="1.2" />
+          <text x="10" y="10" textAnchor="middle" fill={c1} fontSize="5" fontWeight="700">
+            SOLAR
+          </text>
+          <text x="30" y="22" textAnchor="middle" fill={c2} fontSize="5" fontWeight="700">
+            LOAD
+          </text>
+        </svg>
+      )}
+      {/* Phase 3 (§3.3): hero readout — one giant number, unit beside it. */}
+      {type === 'hero-readout' && (
+        <div className="w-full h-full flex flex-col items-center justify-center">
+          <div className="text-[5px] font-bold tracking-widest" style={{ color: c3 }}>
+            BATTERY
+          </div>
+          <div className="text-[20px] leading-none font-bold" style={{ color: c1 }}>
+            84<span className="text-[10px]">%</span>
+          </div>
+        </div>
+      )}
+      {/* Phase 3 (§3.4): status strip — two cells + clock. */}
+      {type === 'status-strip' && (
+        <div className="w-full h-full flex items-center gap-1 px-0.5">
+          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: c3 }} />
+          <span className="text-[6px] font-bold tracking-wider" style={{ color: c1 }}>
+            NORMAL
+          </span>
+          <span className="ml-auto text-[6px] font-mono" style={{ color: c2 }}>
+            12:00
+          </span>
+        </div>
+      )}
     </div>
   );
 };

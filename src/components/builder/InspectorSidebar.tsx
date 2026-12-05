@@ -9,11 +9,22 @@ import {
   LcarsThemeId,
   LcarsThemePalette,
   LcarsWidget,
+  PowerFlowNodeKind,
+  PowerFlowNodeState,
+  PowerFlowPreset,
   SchematicPreset,
   SoundPreset,
   TypeScale,
 } from '../../types/lcars';
 import { playLcarsTone } from '../../utils/sound';
+import {
+  POWER_FLOW_KIND_LABELS,
+  POWER_FLOW_NODE_STATES,
+  POWER_FLOW_PRESETS,
+  STATUS_STRIP_MAX_ITEMS,
+  powerFlowPresetEdges,
+  powerFlowPresetNodes,
+} from '../../utils/powerFlow';
 import {
   CANVAS_PRESETS,
   CUSTOM_PRESET_ID,
@@ -568,6 +579,423 @@ const ElbowSection: React.FC<{
   );
 };
 
+/** Power-flow section (Phase 3, §3.1): preset picker, node editor, edge editor. */
+const PowerFlowSection: React.FC<{
+  w: LcarsWidget;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+}> = ({ w, update }) => {
+  const nodes = w.nodes ?? [];
+  const edges = w.edges ?? [];
+  const [activeNodeId, setActiveNodeId] = React.useState<string | null>(
+    nodes[0]?.id ?? null,
+  );
+  const activeNode = nodes.find((n) => n.id === activeNodeId) ?? nodes[0];
+  const patchNode = (id: string, patch: Partial<(typeof nodes)[number]>) =>
+    update({ nodes: nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }, false);
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-[#222632]">
+      <span className="block text-[11px] font-medium text-neutral-400">
+        Power-Flow Diagram
+      </span>
+
+      <div>
+        <span className="block text-[11px] text-neutral-400 mb-1.5">Preset</span>
+        <div className="grid grid-cols-3 gap-1.5">
+          {POWER_FLOW_PRESETS.map((preset) => (
+            <button
+              key={preset.value}
+              type="button"
+              onClick={() =>
+                update({
+                  powerFlowPreset: preset.value,
+                  nodes: powerFlowPresetNodes(preset.value),
+                  edges: powerFlowPresetEdges(preset.value),
+                })
+              }
+              className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
+                (w.powerFlowPreset ?? 'solar-home') === preset.value
+                  ? 'bg-[#232838] border-[#FF9900] text-white'
+                  : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] text-neutral-500 mt-1 leading-relaxed">
+          Applying a preset replaces all nodes and edges.
+        </p>
+      </div>
+
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Animate flow lines</span>
+        <input
+          type="checkbox"
+          checked={Boolean(w.animated)}
+          onChange={(e) => update({ animated: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+
+      {activeNode && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-neutral-400">Nodes</span>
+            <button
+              type="button"
+              onClick={() => {
+                const id = `node-${Date.now()}`;
+                update({
+                  nodes: [
+                    ...nodes,
+                    {
+                      id,
+                      label: 'NEW NODE',
+                      kind: 'load' as PowerFlowNodeKind,
+                      value: 0,
+                      unit: 'W',
+                      state: 'idle' as PowerFlowNodeState,
+                      x: 0.5,
+                      y: 0.5,
+                    },
+                  ],
+                });
+                setActiveNodeId(id);
+              }}
+              className="text-[11px] text-[#FF9900] hover:underline inline-flex items-center gap-0.5"
+            >
+              <Plus className="w-3 h-3" /> Add Node
+            </button>
+          </div>
+          <select
+            value={activeNode.id}
+            onChange={(e) => setActiveNodeId(e.target.value)}
+            className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+          >
+            {nodes.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.label} ({POWER_FLOW_KIND_LABELS[n.kind]})
+              </option>
+            ))}
+          </select>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">Label</span>
+              <input
+                type="text"
+                value={activeNode.label}
+                onChange={(e) => patchNode(activeNode.id, { label: e.target.value })}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">Kind</span>
+              <select
+                value={activeNode.kind}
+                onChange={(e) =>
+                  patchNode(activeNode.id, { kind: e.target.value as PowerFlowNodeKind })
+                }
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              >
+                {(Object.keys(POWER_FLOW_KIND_LABELS) as PowerFlowNodeKind[]).map((k) => (
+                  <option key={k} value={k}>
+                    {POWER_FLOW_KIND_LABELS[k]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">Power (W)</span>
+              <input
+                type="number"
+                value={activeNode.value}
+                onChange={(e) => patchNode(activeNode.id, { value: Number(e.target.value) || 0 })}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs tabular-nums"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">State</span>
+              <select
+                value={activeNode.state}
+                onChange={(e) =>
+                  patchNode(activeNode.id, { state: e.target.value as PowerFlowNodeState })
+                }
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              >
+                {POWER_FLOW_NODE_STATES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block col-span-2">
+              <span className="block text-[11px] text-neutral-400 mb-1">Sublabel</span>
+              <input
+                type="text"
+                value={activeNode.sublabel ?? ''}
+                onChange={(e) => patchNode(activeNode.id, { sublabel: e.target.value })}
+                placeholder="e.g. 4 STRINGS · RX-12K"
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">Secondary value</span>
+              <input
+                type="number"
+                value={activeNode.secondaryValue ?? ''}
+                placeholder="—"
+                onChange={(e) => {
+                  const num = Number(e.target.value);
+                  patchNode(activeNode.id, {
+                    secondaryValue: e.target.value === '' || !Number.isFinite(num) ? undefined : num,
+                  });
+                }}
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs tabular-nums"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] text-neutral-400 mb-1">Secondary unit</span>
+              <input
+                type="text"
+                value={activeNode.secondaryUnit ?? ''}
+                onChange={(e) => patchNode(activeNode.id, { secondaryUnit: e.target.value })}
+                placeholder="kWh today / % SoC"
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+              />
+            </label>
+            <label className="block col-span-2">
+              <span className="block text-[11px] text-neutral-400 mb-1">
+                Binding (data source path — Phase 6)
+              </span>
+              <input
+                type="text"
+                value={activeNode.binding ?? ''}
+                onChange={(e) => patchNode(activeNode.id, { binding: e.target.value || undefined })}
+                placeholder="sensor.solar_power"
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs font-code"
+              />
+            </label>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-neutral-500 tabular-nums">
+              Position {Math.round(activeNode.x * 100)}% × {Math.round(activeNode.y * 100)}%
+            </span>
+            {nodes.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = nodes.filter((n) => n.id !== activeNode.id);
+                  update({ nodes: next, edges: edges.filter((e) => e.from !== activeNode.id && e.to !== activeNode.id) });
+                  setActiveNodeId(next[0]?.id ?? null);
+                }}
+                className="text-[11px] text-red-400 hover:underline"
+              >
+                Delete node
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium text-neutral-400">Edges</span>
+          <button
+            type="button"
+            disabled={nodes.length < 2}
+            onClick={() =>
+              update({
+                edges: [
+                  ...edges,
+                  { from: nodes[0].id, to: nodes[1].id, animated: true },
+                ],
+              })
+            }
+            className="text-[11px] text-[#FF9900] hover:underline inline-flex items-center gap-0.5 disabled:opacity-40"
+          >
+            <Plus className="w-3 h-3" /> Add Edge
+          </button>
+        </div>
+        {edges.map((edge, idx) => (
+          <div key={idx} className="flex items-center gap-1.5">
+            <select
+              value={edge.from}
+              aria-label="Edge source node"
+              onChange={(e) => {
+                const next = edges.map((ed, i) => (i === idx ? { ...ed, from: e.target.value } : ed));
+                update({ edges: next });
+              }}
+              className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+            >
+              {nodes.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.label}
+                </option>
+              ))}
+            </select>
+            <span className="text-neutral-500 text-xs">→</span>
+            <select
+              value={edge.to}
+              aria-label="Edge target node"
+              onChange={(e) => {
+                const next = edges.map((ed, i) => (i === idx ? { ...ed, to: e.target.value } : ed));
+                update({ edges: next });
+              }}
+              className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+            >
+              {nodes.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={edge.label ?? ''}
+              aria-label="Edge label"
+              placeholder="DC"
+              onChange={(e) => {
+                const next = edges.map((ed, i) =>
+                  i === idx ? { ...ed, label: e.target.value || undefined } : ed,
+                );
+                update({ edges: next }, false);
+              }}
+              className="w-12 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => update({ edges: edges.filter((_, i) => i !== idx) })}
+              className="p-1 text-neutral-500 hover:text-red-400"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
+        ))}
+        <p className="text-[11px] text-neutral-500 leading-relaxed">
+          Flow thickness and speed follow the source node's power; edges below
+          50 W dim and stop. Zero flow shows 0 W with the node's state word.
+        </p>
+      </div>
+    </div>
+  );
+};
+
+/** Status-strip section (Phase 3, §3.4): up to 4 items + clock toggle. */
+const StatusStripSection: React.FC<{
+  w: LcarsWidget;
+  theme: LcarsThemePalette;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+}> = ({ w, theme, update }) => {
+  const items = w.stripItems ?? [];
+  return (
+    <div className="space-y-2 pt-2 border-t border-[#222632]">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-medium text-neutral-400">
+          Strip Items (max {STATUS_STRIP_MAX_ITEMS})
+        </span>
+        <button
+          type="button"
+          disabled={items.length >= STATUS_STRIP_MAX_ITEMS}
+          onClick={() => {
+            update({
+              stripItems: [
+                ...items,
+                {
+                  id: `st-${Date.now()}`,
+                  label: 'STATE',
+                  value: 'NORMAL',
+                  status: 'nominal' as const,
+                  color: COLOR_TOKENS[items.length % COLOR_TOKENS.length],
+                },
+              ],
+            });
+          }}
+          className="text-[11px] text-[#FF9900] hover:underline inline-flex items-center gap-0.5 disabled:opacity-40"
+        >
+          <Plus className="w-3 h-3" /> Add
+        </button>
+      </div>
+      {items.map((item, idx) => (
+        <div key={item.id} className="flex items-center gap-1.5">
+          <button
+            type="button"
+            title="Cycle item color"
+            onClick={() => {
+              const nextTok =
+                COLOR_TOKENS[(COLOR_TOKENS.indexOf(item.color) + 1) % COLOR_TOKENS.length];
+              const next = items.map((it, i) => (i === idx ? { ...it, color: nextTok } : it));
+              update({ stripItems: next });
+            }}
+            className="w-4 h-6 rounded-[3px] shrink-0"
+            style={{ backgroundColor: resolveColor(theme, item.color) }}
+          />
+          <input
+            type="text"
+            value={item.label}
+            aria-label="Strip item label"
+            onChange={(e) => {
+              const next = items.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it));
+              update({ stripItems: next }, false);
+            }}
+            className="w-16 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs"
+          />
+          <input
+            type="text"
+            value={item.value}
+            aria-label="Strip item value"
+            onChange={(e) => {
+              const next = items.map((it, i) => (i === idx ? { ...it, value: e.target.value } : it));
+              update({ stripItems: next }, false);
+            }}
+            className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs font-code"
+          />
+          <select
+            value={item.status}
+            aria-label="Strip item status"
+            onChange={(e) => {
+              const next = items.map((it, i) =>
+                i === idx
+                  ? { ...it, status: e.target.value as 'nominal' | 'caution' | 'alert' }
+                  : it,
+              );
+              update({ stripItems: next });
+            }}
+            className="bg-[#0A0C10] border border-[#252A36] rounded px-1 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+          >
+            <option value="nominal">nominal</option>
+            <option value="caution">caution</option>
+            <option value="alert">alert</option>
+          </select>
+          {items.length > 1 && (
+            <button
+              type="button"
+              onClick={() => update({ stripItems: items.filter((_, i) => i !== idx) })}
+              className="p-1 text-neutral-500 hover:text-red-400"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      ))}
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Show clock</span>
+        <input
+          type="checkbox"
+          checked={Boolean(w.showClock)}
+          onChange={(e) => update({ showClock: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+      <p className="text-[11px] text-neutral-500 leading-relaxed">
+        The strip shows the worst active alarm only — it never becomes an
+        alarm list.
+      </p>
+    </div>
+  );
+};
+
 export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   config,
   theme,
@@ -855,6 +1283,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
     w.type === 'toggle' ||
     w.type === 'readout' ||
     w.type === 'gauge' ||
+    w.type === 'hero-readout' ||
     w.type === 'cascade' ||
     w.type === 'schematic' ||
     w.type === 'image-frame' ||
@@ -962,6 +1391,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             w.type === 'slider' ||
             w.type === 'toggle' ||
             w.type === 'readout' ||
+            w.type === 'hero-readout' ||
             w.type === 'gauge') && (
             <div>
               <label className="block text-[11px] font-medium text-neutral-400 mb-1">
@@ -977,10 +1407,10 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           )}
 
-          {(w.type === 'readout' || w.type === 'schematic' || w.type === 'emblem') && (
+          {(w.type === 'readout' || w.type === 'hero-readout' || w.type === 'schematic' || w.type === 'emblem') && (
             <div>
               <label className="block text-[11px] font-medium text-neutral-400 mb-1">
-                Sublabel
+                Sublabel{w.type === 'hero-readout' ? ' (direction word)' : ''}
               </label>
               <input
                 type="text"
@@ -1106,6 +1536,16 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           <ElbowSection w={w} update={update} />
         )}
 
+        {/* Power-flow diagram */}
+        {w.type === 'power-flow' && (
+          <PowerFlowSection w={w} update={update} />
+        )}
+
+        {/* Status strip */}
+        {w.type === 'status-strip' && (
+          <StatusStripSection w={w} theme={theme} update={update} />
+        )}
+
         {/* Bar Panel Notch */}
         {w.type === 'bar-panel' && (
           <div className="pt-2 border-t border-[#222632]">
@@ -1182,7 +1622,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         )}
 
         {/* Numeric Value / Range */}
-        {(w.type === 'slider' || w.type === 'gauge' || w.type === 'readout') && (
+        {(w.type === 'slider' || w.type === 'gauge' || w.type === 'readout' || w.type === 'hero-readout') && (
           <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#222632]">
             <label className="block">
               <span className="block text-[11px] text-neutral-400 mb-1">Value</span>
@@ -1202,7 +1642,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
                 className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs"
               />
             </label>
-            {w.type !== 'readout' && (
+            {w.type !== 'readout' && w.type !== 'hero-readout' && (
               <label className="block">
                 <span className="block text-[11px] text-neutral-400 mb-1">Max</span>
                 <input

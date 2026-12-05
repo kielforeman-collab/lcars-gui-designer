@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { LAYOUT_TEMPLATES } from '../data/templates';
+import { exportToLcardsYaml, exportToStandaloneHtml } from './exporters';
+import { parseLayoutJson } from './layoutSchema';
+import type { LayoutDocument } from '../types/lcars';
+
+/**
+ * Phase 3 export + schema checks: the new widgets must survive a
+ * save → export round trip without silently dropping their fields, and
+ * the Power Flow Dashboard template must validate as a v2 document.
+ */
+function phase3Doc(): LayoutDocument {
+  const tpl = LAYOUT_TEMPLATES.find((t) => t.id === 'power-flow-dashboard');
+  if (!tpl) throw new Error('power-flow-dashboard template missing');
+  return JSON.parse(JSON.stringify(tpl.document)) as LayoutDocument;
+}
+
+describe('Phase 3 schema', () => {
+  it('parses the Power Flow Dashboard template as a valid v2 document', () => {
+    const doc = parseLayoutJson(JSON.stringify(phase3Doc()));
+    expect(doc.version).toBe(2);
+    expect(doc.widgets.map((w) => w.type)).toContain('power-flow');
+    expect(doc.widgets.map((w) => w.type)).toContain('hero-readout');
+    expect(doc.widgets.map((w) => w.type)).toContain('status-strip');
+  });
+
+  it('rejects a power-flow node positioned outside 0–1', () => {
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    pf!.nodes![0].x = 1.5;
+    expect(() => parseLayoutJson(JSON.stringify(doc))).toThrow();
+  });
+
+  it('rejects a status strip with more than 4 items', () => {
+    const doc = phase3Doc();
+    const strip = doc.widgets.find((w) => w.type === 'status-strip');
+    strip!.stripItems = Array.from({ length: 5 }, (_, i) => ({
+      id: `s${i}`,
+      label: 'X',
+      value: 'Y',
+      status: 'nominal' as const,
+      color: 'ice' as const,
+    }));
+    expect(() => parseLayoutJson(JSON.stringify(doc))).toThrow();
+  });
+
+  it('rejects an unknown power-flow node kind', () => {
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    (pf!.nodes![0] as unknown as Record<string, unknown>).kind = 'warp-core';
+    expect(() => parseLayoutJson(JSON.stringify(doc))).toThrow();
+  });
+});
+
+describe('Phase 3 HTML export', () => {
+  it('renders the power-flow diagram as SVG with nodes, edges and values', () => {
+    const html = exportToStandaloneHtml(phase3Doc());
+    expect(html).toContain('lcars-power-flow');
+    expect(html).toContain('SOLAR ARRAY');
+    expect(html).toContain('BATTERY BANK');
+    expect(html).toContain('GENERATOR');
+    expect(html).toContain('4.82 kW');
+    expect(html).toContain('0 W');
+    expect(html).toContain('STANDBY');
+    expect(html).toContain('lcars-flow-dash');
+    // No silent drops: node data must appear, not "undefined".
+    expect(html).not.toContain('undefined');
+  });
+
+  it('renders the hero readout at 64 px with its unit and direction', () => {
+    const html = exportToStandaloneHtml(phase3Doc());
+    expect(html).toContain('lcars-hero-val');
+    expect(html).toContain('CHARGING');
+  });
+
+  it('renders the status strip with its items and a live clock hook', () => {
+    const html = exportToStandaloneHtml(phase3Doc());
+    expect(html).toContain('lcars-status-strip');
+    expect(html).toContain('SYSTEM');
+    expect(html).toContain('lcars-clock-time');
+  });
+});
+
+describe('Phase 3 YAML export', () => {
+  it('emits the power-flow nodes/edges and strip items explicitly', () => {
+    const yaml = exportToLcardsYaml(phase3Doc());
+    expect(yaml).toContain('custom:lcards-power-flow');
+    expect(yaml).toContain('power_flow:');
+    expect(yaml).toContain('kind: solar');
+    expect(yaml).toContain('kind: generator');
+    expect(yaml).toContain('from: solar');
+    expect(yaml).toContain('to: inverter');
+    expect(yaml).toContain('strip:');
+    expect(yaml).toContain('show_clock: true');
+    expect(yaml).not.toContain('undefined');
+  });
+});

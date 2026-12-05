@@ -8,6 +8,15 @@ import {
   elbowPillarSide,
 } from '../../utils/elbowGeometry';
 import {
+  POWER_FLOW_KIND_COLORS,
+  fitStateLine,
+  formatPower,
+  formatSecondary,
+  layoutPowerFlow,
+  powerFlowReferencesValid,
+  truncateText,
+} from '../../utils/powerFlow';
+import {
   ResolvedTypography,
   resolveTypography,
   zoneFillFontSize,
@@ -595,6 +604,355 @@ const SchematicView: React.FC<{
           </svg>
         )}
       </div>
+    </div>
+  );
+};
+
+/**
+ * Power-Flow Schematic (Phase 3, §3.1). Node-and-edge diagram rendered
+ * as one SVG at 1:1 pixel coordinates (measured with ResizeObserver, like
+ * the elbow). Node positions are relative (0–1); edges are orthogonal
+ * L-shaped flow lines with arrowheads, 8 px pipes / 6 px dashes, animated
+ * dash offset for direction. Flow thickness/speed scale sub-linearly with
+ * power and are capped; idle edges (< 50 W) dim and stop; zero flow shows
+ * "0 W" with the node's state word (IDLE/STANDBY), never a frozen number.
+ * One fixed colour per node kind, everywhere.
+ */
+const PowerFlowWidget: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+  typo: ResolvedTypography;
+}> = ({ widget, theme, typo }) => {
+  const { ref, width, height } = useElementSize();
+  const nodes = widget.nodes ?? [];
+  const edges = widget.edges ?? [];
+  const { valid } = powerFlowReferencesValid(nodes, edges);
+
+  // Shared layout math (also used by the HTML export): node boxes scale
+  // with the widget, edges are orthogonal L-shaped routes between the
+  // facing sides of the two boxes.
+  const layout =
+    width > 0 && height > 0
+      ? layoutPowerFlow(width, height, nodes, edges, typo.value, typo.sublabel)
+      : { nodes: [] as never[], edges: [] as never[] };
+  const boxW = layout.nodes[0]?.boxW ?? 180;
+  const boxH = layout.nodes[0]?.boxH ?? 110;
+
+  return (
+    <div ref={ref} className="w-full h-full relative overflow-hidden select-none">
+      {width > 0 && height > 0 && (
+        <svg
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          className="block"
+          role="img"
+          aria-label={widget.label || 'Power flow diagram'}
+        >
+          <defs>
+            {nodes.map((n) => {
+              const kindColor = resolveColor(theme, POWER_FLOW_KIND_COLORS[n.kind]);
+              return (
+                <marker
+                  key={`arrow-${n.id}`}
+                  id={`pf-arrow-${widget.id}-${n.id}`}
+                  viewBox="0 0 14 14"
+                  refX="11"
+                  refY="7"
+                  markerWidth="14"
+                  markerHeight="14"
+                  markerUnits="userSpaceOnUse"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 0 L 14 7 L 0 14 z" fill={kindColor} />
+                </marker>
+              );
+            })}
+          </defs>
+
+          {/* Edges under the nodes */}
+          {layout.edges.map((laid, idx) => {
+            const { edge, d, watts, idle, width: edgeW, duration } = laid;
+            const fromNode = nodes.find((n) => n.id === edge.from);
+            const edgeColor = resolveColor(
+              theme,
+              fromNode ? POWER_FLOW_KIND_COLORS[fromNode.kind] : 'primary',
+            );
+            const animate = widget.animated && edge.animated !== false && duration != null;
+            return (
+              <g key={`${edge.from}-${edge.to}-${idx}`} opacity={idle ? 0.35 : 1}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={edgeColor}
+                  strokeWidth={edgeW}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  strokeDasharray={animate ? '6 6' : undefined}
+                  markerEnd={`url(#pf-arrow-${widget.id}-${edge.from})`}
+                >
+                  {animate && (
+                    <animate
+                      attributeName="stroke-dashoffset"
+                      from="0"
+                      to="-12"
+                      dur={`${duration}s`}
+                      repeatCount="indefinite"
+                    />
+                  )}
+                </path>
+              </g>
+            );
+          })}
+
+          {/* Nodes */}
+          {layout.nodes.map(({ node, x0, y0 }) => {
+            const kindColor = resolveColor(theme, POWER_FLOW_KIND_COLORS[node.kind]);
+            const fault = node.state === 'fault';
+            const border = fault ? resolveColor(theme, 'alert') : kindColor;
+            const headerH = 24;
+            const valueY = y0 + headerH + typo.value * 0.95;
+            const secondary = formatSecondary(node.secondaryValue, node.secondaryUnit);
+            return (
+              <g key={node.id} opacity={node.state === 'idle' ? 0.7 : 1}>
+                <rect
+                  x={x0}
+                  y={y0}
+                  width={boxW}
+                  height={boxH}
+                  rx="10"
+                  fill="#050507"
+                  stroke={border}
+                  strokeWidth="2"
+                />
+                <rect
+                  x={x0}
+                  y={y0}
+                  width={boxW}
+                  height={headerH}
+                  rx="10"
+                  fill={border}
+                />
+                <rect
+                  x={x0}
+                  y={y0 + headerH - 10}
+                  width={boxW}
+                  height="10"
+                  fill={border}
+                />
+                <text
+                  x={x0 + 8}
+                  y={y0 + headerH / 2 + typo.label * 0.35}
+                  fill={theme.textOnBlock}
+                  fontSize={typo.label}
+                  fontWeight="700"
+                  fontFamily="Antonio, sans-serif"
+                  letterSpacing="1"
+                >
+                  {truncateText(node.label, boxW - 16, typo.label)}
+                </text>
+                <text
+                  x={x0 + boxW / 2}
+                  y={valueY}
+                  textAnchor="middle"
+                  fill={fault ? resolveColor(theme, 'alert') : kindColor}
+                  fontSize={typo.value}
+                  fontWeight="700"
+                  fontFamily="Antonio, sans-serif"
+                >
+                  {formatPower(node.value)}
+                </text>
+                {secondary && (
+                  <text
+                    x={x0 + boxW / 2}
+                    y={valueY + typo.sublabel * 1.5}
+                    textAnchor="middle"
+                    fill={theme.textOnDark}
+                    fontSize={typo.sublabel}
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {secondary}
+                  </text>
+                )}
+                <text
+                  x={x0 + boxW / 2}
+                  y={y0 + boxH - 8}
+                  textAnchor="middle"
+                  fill={fault ? resolveColor(theme, 'alert') : theme.textOnDark}
+                  fontSize={Math.max(9, typo.sublabel - 2)}
+                  fontFamily="Antonio, sans-serif"
+                  letterSpacing="1.5"
+                >
+                  {fitStateLine(node.sublabel, node.state, boxW - 16, Math.max(9, typo.sublabel - 2))}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Edge labels on top, so a label near a node box stays readable */}
+          {layout.edges.map((laid, idx) =>
+            laid.edge.label ? (
+              <text
+                key={`label-${laid.edge.from}-${laid.edge.to}-${idx}`}
+                x={laid.labelX}
+                y={laid.labelY}
+                textAnchor={laid.labelAnchor}
+                fill={theme.textOnDark}
+                fontSize={Math.max(9, typo.sublabel)}
+                fontFamily="JetBrains Mono, monospace"
+                letterSpacing="1"
+                stroke={theme.background}
+                strokeWidth="3"
+                paintOrder="stroke"
+              >
+                {laid.edge.label}
+              </text>
+            ) : null,
+          )}
+        </svg>
+      )}
+      {(!valid || nodes.length === 0) && (
+        <div className="absolute inset-0 flex items-center justify-center px-4">
+          <span className="font-code text-neutral-500 text-center" style={textStyle(typo.sublabel, typo)}>
+            {nodes.length === 0
+              ? 'No nodes — pick a preset in the Inspector'
+              : 'Edges reference unknown nodes — check the Inspector'}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
+ * Big Number / Hero Readout (Phase 3, §3.3). The value is the largest type
+ * on the screen by design: its default is 64 px (the 56–72 px hero range
+ * at 1024×600) and the Inspector's typography controls scale it. Label
+ * above, unit beside the value, sublabel + direction word below. The value
+ * scales down to fit the widget width rather than clipping.
+ */
+const HeroReadoutWidget: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+  typo: ResolvedTypography;
+}> = ({ widget, theme, typo }) => {
+  const primary = resolveColor(theme, widget.color);
+  const secondary = resolveColor(theme, widget.secondaryColor ?? 'primary');
+  const { ref, width } = useElementSize();
+  const valueText = String(widget.value ?? 0);
+  const unitText = widget.unit ?? '';
+  // Rough Antonio advance (~0.55 em per char): shrink the value to fit
+  // rather than clipping it, never growing past the configured size.
+  const approxWidth = (valueText.length + unitText.length * 0.55) * typo.value * 0.55;
+  const fittedValue =
+    width > 0 && approxWidth > width - 24
+      ? Math.max(16, Math.floor((typo.value * (width - 24)) / approxWidth))
+      : typo.value;
+
+  return (
+    <div
+      ref={ref}
+      className="w-full h-full flex flex-col overflow-hidden rounded-[14px] select-none"
+      style={{ backgroundColor: '#050507', border: `2px solid ${primary}` }}
+    >
+      <div
+        className="px-3 py-0.5 flex items-center justify-between font-lcars font-bold shrink-0"
+        style={{ backgroundColor: primary, color: theme.textOnBlock, ...textStyle(typo.label, typo) }}
+      >
+        <span className="truncate">{widget.label}</span>
+      </div>
+      <div className="flex-1 flex flex-col items-center justify-center px-2 py-1 min-h-0">
+        <div
+          className="font-lcars font-bold leading-none tabular-nums whitespace-nowrap"
+          style={{ color: secondary, ...textStyle(fittedValue, typo) }}
+        >
+          {valueText}
+          {unitText && (
+            <span className="ml-1 opacity-80" style={{ fontSize: Math.max(12, Math.round(fittedValue * 0.5)) }}>
+              {unitText}
+            </span>
+          )}
+        </div>
+        {widget.sublabel && (
+          <div
+            className="font-lcars tracking-widest mt-1 truncate max-w-full"
+            style={{ color: theme.textOnDark, ...textStyle(typo.sublabel, typo) }}
+          >
+            {widget.sublabel}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Status Strip (Phase 3, §3.4). A slim always-visible strip: state word,
+ * worst active alarm only, data-freshness indicator, clock. Maximum 4
+ * items, severity filtered — it never becomes an alarm list (§5.3).
+ */
+const StatusStripWidget: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+  typo: ResolvedTypography;
+}> = ({ widget, theme, typo }) => {
+  const primary = resolveColor(theme, widget.color);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+  const items = (widget.stripItems ?? []).slice(0, 4);
+
+  return (
+    <div
+      className="w-full h-full flex items-stretch overflow-hidden rounded-[10px] select-none"
+      style={{ backgroundColor: '#050507', border: `2px solid ${primary}` }}
+    >
+      {items.map((item, idx) => {
+        const itemColor = resolveColor(theme, item.color);
+        return (
+          <div
+            key={item.id}
+            className="flex-1 flex items-center gap-2 px-3 min-w-0"
+            style={{ borderRight: idx < items.length - 1 || widget.showClock ? `2px solid ${primary}` : undefined }}
+          >
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: itemColor }}
+            />
+            <span
+              className="font-lcars font-bold tracking-wider whitespace-nowrap shrink-0"
+              style={{ color: theme.textOnDark, ...textStyle(typo.sublabel, typo) }}
+            >
+              {item.label}
+            </span>
+            <span
+              className="font-lcars font-bold tracking-wider truncate"
+              style={{ color: itemColor, ...textStyle(typo.value, typo) }}
+            >
+              {item.value}
+            </span>
+          </div>
+        );
+      })}
+      {widget.showClock && (
+        <div className="flex items-center px-3 shrink-0">
+          <span
+            className="font-code tabular-nums"
+            style={{ color: primary, ...textStyle(typo.value, typo) }}
+          >
+            {now.toTimeString().slice(0, 8)}
+          </span>
+        </div>
+      )}
+      {items.length === 0 && !widget.showClock && (
+        <div className="flex-1 flex items-center justify-center">
+          <span className="font-code text-neutral-500" style={textStyle(typo.sublabel, typo)}>
+            No strip items — add up to 4 in the Inspector
+          </span>
+        </div>
+      )}
     </div>
   );
 };
@@ -1546,6 +1904,18 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           </div>
         </div>
       );
+    }
+
+    case 'power-flow': {
+      return <PowerFlowWidget widget={widget} theme={theme} typo={typo} />;
+    }
+
+    case 'hero-readout': {
+      return <HeroReadoutWidget widget={widget} theme={theme} typo={typo} />;
+    }
+
+    case 'status-strip': {
+      return <StatusStripWidget widget={widget} theme={theme} typo={typo} />;
     }
   }
 };

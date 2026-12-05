@@ -78,6 +78,9 @@ const widgetTypeSchema = z.enum([
   'clock',
   'heading',
   'blockquote',
+  'power-flow',
+  'hero-readout',
+  'status-strip',
 ]);
 
 const elbowCornerSchema = z.enum([
@@ -134,6 +137,48 @@ const bulletItemSchema = z.object({
   color: colorTokenSchema,
 });
 
+// Power-flow schematic (Phase 3, §3.1). Node positions are relative (0–1);
+// values are watts; `unit` is the stored unit ('W' today). Edges carry no
+// power of their own — flow is the source node's value.
+const powerFlowNodeKindSchema = z.enum([
+  'solar',
+  'battery',
+  'inverter',
+  'generator',
+  'load',
+  'grid',
+]);
+const powerFlowNodeStateSchema = z.enum(['active', 'idle', 'standby', 'fault']);
+
+const powerFlowNodeSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+  sublabel: z.string().optional(),
+  kind: powerFlowNodeKindSchema,
+  value: z.number(),
+  unit: z.string().optional(),
+  secondaryValue: z.number().optional(),
+  secondaryUnit: z.string().optional(),
+  state: powerFlowNodeStateSchema,
+  binding: z.string().optional(),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+});
+
+const powerFlowEdgeSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  label: z.string().optional(),
+  animated: z.boolean().optional(),
+});
+
+const powerFlowPresetSchema = z.enum(['solar-home', 'solar-battery', 'grid-tied']);
+
+// Status strip (Phase 3, §3.4): at most 4 items, reusing the status-list
+// row shape; showClock adds a live clock as the last strip cell.
+const statusStripItemSchema = statusListItemSchema;
+const STATUS_STRIP_MAX_ITEMS = 4;
+
 const widgetSchema = z.object({
   id: z.string().min(1),
   type: widgetTypeSchema,
@@ -189,6 +234,15 @@ const widgetSchema = z.object({
   cascadeBullets: z.boolean().optional(),
   bodyText: z.string().optional(),
   imageUrl: z.string().optional(),
+
+  // Power-flow schematic (Phase 3, §3.1)
+  powerFlowPreset: powerFlowPresetSchema.optional(),
+  nodes: z.array(powerFlowNodeSchema).optional(),
+  edges: z.array(powerFlowEdgeSchema).optional(),
+
+  // Status strip (Phase 3, §3.4)
+  stripItems: z.array(statusStripItemSchema).max(STATUS_STRIP_MAX_ITEMS).optional(),
+  showClock: z.boolean().optional(),
 
   // Typography options (Phase 1, §4.1). Positive numbers only — no hard
   // readability minimum is enforced; warnings live in the editor instead.
