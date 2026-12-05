@@ -12,6 +12,7 @@ import {
   Eye,
   Grid3X3,
   LayoutTemplate,
+  Link2,
   Magnet,
   Pencil,
   Redo2,
@@ -40,13 +41,24 @@ import {
 } from './types/lcars';
 import { alignRects, clampRect, createWidgetId, distributeRects, duplicateOffsetSlot, findOpenSlot } from './utils/grid';
 import {
+  hasExternalChange,
+  isFileSyncSupported,
+  pickLayoutFile,
+  readLinkedFile,
+  serializeLayout,
+  writeLinkedFile,
+  type LinkedFileHandle,
+} from './utils/fileSync';
+import {
   createLayout,
   deleteLayout,
   duplicateLayout,
   loadLayoutStore,
+  parseLayoutFileText,
   renameLayout,
   saveLayoutStore,
 } from './utils/layoutStore';
+import { LayoutImportError } from './utils/layoutSchema';
 import { LcarsTone, playLcarsTone } from './utils/sound';
 import type { AlignMode, DistributeAxis } from './utils/grid';
 
@@ -75,6 +87,20 @@ export default function App() {
   const [showExport, setShowExport] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showLayouts, setShowLayouts] = useState(false);
+
+  // Linked file (§7.3, Phase 5): a `.lcars.json` opened with the File
+  // System Access API, watched for external changes (the MCP server
+  // writing it) and written back on explicit Save. Null when no file is
+  // linked, or the browser has no File System Access API.
+  const [linkedFile, setLinkedFile] = useState<{
+    handle: LinkedFileHandle;
+    name: string;
+    lastModified: number;
+  } | null>(null);
+  const [linkedFileChanged, setLinkedFileChanged] = useState(false);
+  const [linkedFileDirty, setLinkedFileDirty] = useState(false);
+  const [linkedFileError, setLinkedFileError] = useState<string | null>(null);
+  const lastSavedJsonRef = useRef<string | null>(null);
   const [draggingCatalogType, setDraggingCatalogType] = useState<WidgetType | null>(null);
   const [previousThemeBeforeAlert, setPreviousThemeBeforeAlert] = useState<LcarsThemeId>('classic');
 
@@ -500,6 +526,126 @@ export default function App() {
     setFuture([]);
   }, []);
 
+  // --- Linked file (§7.3, Phase 5) -----------------------------------------
+  // The link belongs to the active layout: switching layouts drops it
+  // (the file itself is untouched on disk).
+
+  useEffect(() => {
+    setLinkedFile(null);
+    setLinkedFileChanged(false);
+    setLinkedFileDirty(false);
+    setLinkedFileError(null);
+    lastSavedJsonRef.current = null;
+  }, [store.activeName]);
+
+  // Dirty tracking: the document differs from what the linked file holds.
+  useEffect(() => {
+    if (!linkedFile || lastSavedJsonRef.current === null) {
+      setLinkedFileDirty(false);
+      return;
+    }
+    setLinkedFileDirty(serializeLayout(doc) !== lastSavedJsonRef.current);
+  }, [doc, linkedFile]);
+
+  // Watch polling: ~1 s while the tab is focused. `FileSystemObserver`
+  // is still experimental, so polling `getFile().lastModified` is the
+  // mechanism the plan specifies. Never auto-reloads — the user may have
+  // unsaved edits, so an external change only raises the banner.
+  useEffect(() => {
+    if (!linkedFile) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void linkedFile.handle
+        .getFile()
+        .then((file) => {
+          if (hasExternalChange(linkedFile.lastModified, file.lastModified)) {
+            setLinkedFileChanged(true);
+          }
+        })
+        .catch(() => {
+          setLinkedFileError(
+            `Could not read the linked file "${linkedFile.name}" — it may have been moved or deleted.`,
+          );
+          setLinkedFile(null);
+        });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [linkedFile]);
+
+  const handleLinkFile = useCallback(async () => {
+    try {
+      const picked = await pickLayoutFile();
+      if (!picked) return; // picker unavailable or user cancelled
+      const text = await picked.file.text();
+      const loaded = parseLayoutFileText(text);
+      commitDocument(loaded);
+      setSelectedIds([]);
+      lastSavedJsonRef.current = text;
+      setLinkedFile({
+        handle: picked.handle,
+        name: picked.handle.name,
+        lastModified: picked.file.lastModified,
+      });
+      setLinkedFileChanged(false);
+      setLinkedFileError(null);
+      triggerTone('confirm');
+    } catch (err) {
+      if (err instanceof LayoutImportError) {
+        setLinkedFileError(
+          `Invalid layout file: ${err.issues.slice(0, 3).join('; ')}`,
+        );
+      } else {
+        setLinkedFileError('Could not open that file as a layout.');
+      }
+    }
+  }, [commitDocument, triggerTone]);
+
+  const handleSaveLinkedFile = useCallback(async () => {
+    if (!linkedFile) return;
+    try {
+      const text = serializeLayout(doc);
+      const lastModified = await writeLinkedFile(linkedFile.handle, text);
+      lastSavedJsonRef.current = text;
+      setLinkedFile({ ...linkedFile, lastModified });
+      setLinkedFileDirty(false);
+      setLinkedFileError(null);
+      triggerTone('confirm');
+    } catch {
+      setLinkedFileError(`Could not write to "${linkedFile.name}".`);
+    }
+  }, [linkedFile, doc, triggerTone]);
+
+  const handleReloadLinkedFile = useCallback(async () => {
+    if (!linkedFile) return;
+    try {
+      const { text, lastModified } = await readLinkedFile(linkedFile.handle);
+      const loaded = parseLayoutFileText(text);
+      commitDocument(loaded);
+      setSelectedIds([]);
+      lastSavedJsonRef.current = text;
+      setLinkedFile({ ...linkedFile, lastModified });
+      setLinkedFileChanged(false);
+      setLinkedFileError(null);
+      triggerTone('confirm');
+    } catch (err) {
+      if (err instanceof LayoutImportError) {
+        setLinkedFileError(
+          `The file on disk is no longer a valid layout: ${err.issues.slice(0, 3).join('; ')}`,
+        );
+      } else {
+        setLinkedFileError(`Could not read "${linkedFile.name}".`);
+      }
+    }
+  }, [linkedFile, commitDocument, triggerTone]);
+
+  const handleUnlinkFile = useCallback(() => {
+    setLinkedFile(null);
+    setLinkedFileChanged(false);
+    setLinkedFileDirty(false);
+    setLinkedFileError(null);
+    lastSavedJsonRef.current = null;
+  }, []);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -669,6 +815,43 @@ export default function App() {
         )}
 
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+          {/* Linked-file banner (§7.3, Phase 5): the file changed on disk
+              (the MCP server wrote it) or the link broke. Never auto-reloads. */}
+          {linkedFileChanged && linkedFile && (
+            <div className="shrink-0 px-4 py-2 bg-[#2A2113] border-b border-[#FF9900]/40 flex items-center gap-3 text-xs" role="alert">
+              <span className="text-neutral-100">
+                <span className="font-semibold">“{linkedFile.name}” changed on disk</span>
+                {' '}— the MCP server may have edited it. Reload to see the changes, or keep editing (your unsaved edits will be lost on reload).
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleReloadLinkedFile()}
+                className="ml-auto px-2.5 py-1 text-xs font-semibold text-black bg-[#FF9900] rounded-md hover:brightness-110 whitespace-nowrap"
+              >
+                Reload file
+              </button>
+              <button
+                type="button"
+                onClick={() => setLinkedFileChanged(false)}
+                className="px-2.5 py-1 text-xs text-neutral-300 hover:text-white whitespace-nowrap"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {linkedFileError && (
+            <div className="shrink-0 px-4 py-2 bg-[#2A1414] border-b border-red-500/40 flex items-center gap-3 text-xs" role="alert">
+              <span className="text-red-200">{linkedFileError}</span>
+              <button
+                type="button"
+                onClick={() => setLinkedFileError(null)}
+                className="ml-auto px-2.5 py-1 text-xs text-neutral-300 hover:text-white whitespace-nowrap"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {/* Contextual Workspace Toolbar */}
           <div className="h-11 shrink-0 px-4 bg-[#111318] border-b border-[#222632] flex items-center justify-between gap-4 overflow-x-auto">
             <div className="flex items-center gap-2 shrink-0">
@@ -681,6 +864,31 @@ export default function App() {
               <span className="text-xs text-neutral-400 tabular-nums whitespace-nowrap">
                 {doc.widgets.length} widgets
               </span>
+              {linkedFile && (
+                <>
+                  <span className="text-neutral-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span
+                    className="text-xs text-neutral-400 truncate max-w-[180px] whitespace-nowrap inline-flex items-center gap-1"
+                    title={`Linked file: ${linkedFile.name}${linkedFileDirty ? ' — unsaved changes' : ''}`}
+                  >
+                    <Link2 className="w-3 h-3 shrink-0" />
+                    {linkedFile.name}
+                    {linkedFileDirty ? ' •' : ''}
+                  </span>
+                  {linkedFileDirty && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveLinkedFile()}
+                      title="Write the current layout back to the linked file"
+                      className="px-2 py-0.5 text-xs font-semibold text-black bg-[#FF9900] rounded-md hover:brightness-110 whitespace-nowrap"
+                    >
+                      Save to file
+                    </button>
+                  )}
+                </>
+              )}
               {selectedIds.length > 1 && (
                 <>
                   <span className="text-neutral-600" aria-hidden="true">
@@ -937,6 +1145,14 @@ export default function App() {
           onDeleteLayout={handleDeleteLayout}
           onLoadLayoutDocument={handleLoadLayoutDocument}
           onPlayTone={triggerTone}
+          linkedFile={linkedFile}
+          fileSyncSupported={isFileSyncSupported()}
+          linkedFileDirty={linkedFileDirty}
+          linkedFileChanged={linkedFileChanged}
+          onLinkFile={() => void handleLinkFile()}
+          onSaveLinkedFile={() => void handleSaveLinkedFile()}
+          onReloadLinkedFile={() => void handleReloadLinkedFile()}
+          onUnlinkFile={handleUnlinkFile}
         />
       )}
     </div>

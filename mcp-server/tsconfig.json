@@ -1,0 +1,21 @@
+{
+  // Typecheck config only — the build is tsup, which bundles to a single
+  // Node ESM file, so runtime module resolution does not apply here.
+  // `bundler` + DOM lib match the root app's config, because the server
+  // reuses the Studio's own sources (extensionless imports, `window`
+  // guards in layoutStore). NodeNext would reject those same files.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "resolveJsonModule": true
+  },
+  "include": ["src", "test"]
+}

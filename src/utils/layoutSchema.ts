@@ -364,7 +364,10 @@ export function migrateLayoutDocument(
 ): LayoutDocument {
   const { version: _version, ...rest } = doc;
   void _version;
-  return { ...rest, version: LAYOUT_VERSION };
+  // version first: keeps a parse→serialize round-trip text-stable, so the
+  // Studio's file-sync dirty check (serialized-text comparison) and the
+  // MCP server's on-disk writes don't re-order the document on first save.
+  return { version: LAYOUT_VERSION, ...rest };
 }
 
 /** Parse a JSON string into a migrated v2 layout document. */
