@@ -3,6 +3,11 @@ import { resolveColor } from '../../data/themes';
 import { CapStyle, LcarsThemePalette, LcarsWidget } from '../../types/lcars';
 import { LcarsTone } from '../../utils/sound';
 import {
+  buildElbowPaths,
+  elbowBarSide,
+  elbowPillarSide,
+} from '../../utils/elbowGeometry';
+import {
   ResolvedTypography,
   resolveTypography,
   zoneFillFontSize,
@@ -99,6 +104,147 @@ function getCapRadiusClass(capStyle: CapStyle = 'pill'): string {
       return 'rounded-none';
   }
 }
+
+/** Measure an element's box with ResizeObserver (1:1 pixel geometry).
+ * Uses borderBoxSize / offsetWidth (layout px, unaffected by the editor's
+ * CSS zoom transform) — getBoundingClientRect would return the scaled
+ * screen size and break the 1:1 path geometry under zoom. */
+function useElementSize() {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const apply = (width: number, height: number) => {
+      setSize((prev) =>
+        prev.width === width && prev.height === height
+          ? prev
+          : { width, height },
+      );
+    };
+    const update = (entry?: ResizeObserverEntry) => {
+      const box = entry?.borderBoxSize?.[0];
+      if (box) {
+        apply(box.inlineSize, box.blockSize);
+      } else {
+        apply(el.offsetWidth, el.offsetHeight);
+      }
+    };
+    update();
+    const ro = new ResizeObserver((entries) => update(entries[0]));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return { ref, width: size.width, height: size.height };
+}
+
+/**
+ * True two-arc elbow (Phase 2, §3.2). The widget box is measured with
+ * ResizeObserver and the SVG path is generated at 1:1 pixel coordinates —
+ * a static viewBox with preserveAspectRatio="none" would stretch circular
+ * arcs into ellipses on arbitrary grid spans. The old border-radius div
+ * approximation is gone; there is no fallback rendering.
+ */
+const ElbowWidget: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+  typo: ResolvedTypography;
+}> = ({ widget, theme, typo }) => {
+  const primary = resolveColor(theme, widget.color);
+  const secondary = resolveColor(theme, widget.secondaryColor ?? 'accent');
+  const onBlock = theme.textOnBlock;
+  const { ref, width, height } = useElementSize();
+  const corner = widget.corner ?? 'top-left';
+  const barH = Math.max(16, Math.min(64, widget.elbowBarSize ?? 28));
+  const pilW = Math.max(64, Math.min(220, widget.elbowPillarSize ?? 124));
+  const paths =
+    width > 0 && height > 0
+      ? buildElbowPaths({
+          variant: corner,
+          width,
+          height,
+          barH,
+          pillarW: pilW,
+          outerCurve: widget.elbowOuterCurve,
+          innerCurve: widget.elbowInnerCurve,
+          diagonalAngle: widget.elbowDiagonalAngle,
+          style: widget.elbowStyle,
+          gap: widget.elbowGap,
+        })
+      : null;
+  const pillarSide = elbowPillarSide(corner);
+  const isTop = elbowBarSide(corner) === 'top';
+  const isLeft = pillarSide !== 'right';
+
+  return (
+    <div ref={ref} className="w-full h-full relative overflow-hidden select-none">
+      {paths && (
+        <svg
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          className="block"
+          aria-hidden="true"
+        >
+          <g transform={paths.mirror}>
+            <path d={paths.outer} fill={primary} />
+            {paths.inner && paths.innerOffset && (
+              <g transform={`translate(${paths.innerOffset.x} ${paths.innerOffset.y})`}>
+                <path d={paths.inner} fill={secondary} />
+              </g>
+            )}
+          </g>
+        </svg>
+      )}
+      {pillarSide ? (
+        <div
+          className="absolute flex flex-col justify-end px-2.5 py-1.5 pointer-events-none"
+          style={{
+            width: `${pilW}px`,
+            left: isLeft ? 0 : undefined,
+            right: isLeft ? undefined : 0,
+            top: isTop ? `${barH}px` : 0,
+            bottom: isTop ? 0 : `${barH}px`,
+            alignItems: isLeft ? 'flex-end' : 'flex-start',
+            color: onBlock,
+          }}
+        >
+          {widget.code && (
+            <span className="font-code font-semibold opacity-75 leading-none mb-0.5" style={textStyle(typo.sublabel, typo)}>
+              {widget.code}
+            </span>
+          )}
+          <span className="font-lcars font-bold leading-none tracking-wider truncate max-w-full" style={textStyle(typo.label, typo)}>
+            {widget.label}
+          </span>
+        </div>
+      ) : (
+        <div
+          className="absolute flex items-center justify-end gap-2 px-3 pointer-events-none"
+          style={{
+            left: 0,
+            right: 0,
+            top: isTop ? 0 : undefined,
+            bottom: isTop ? undefined : 0,
+            height: `${barH}px`,
+            color: onBlock,
+          }}
+        >
+          {widget.code && (
+            <span className="font-code font-semibold opacity-75 leading-none" style={textStyle(typo.sublabel, typo)}>
+              {widget.code}
+            </span>
+          )}
+          <span className="font-lcars font-bold leading-none tracking-wider truncate" style={textStyle(typo.label, typo)}>
+            {widget.label}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};
 
 function computeStardate(date: Date): string {
   const year = date.getFullYear();
@@ -476,72 +622,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
 
   switch (widget.type) {
     case 'elbow': {
-      const corner = widget.corner ?? 'top-left';
-      const isTop = corner.startsWith('top');
-      const isLeft = corner.endsWith('left');
-      const barH = Math.max(16, Math.min(64, widget.elbowBarSize ?? 28));
-      const pilW = Math.max(64, Math.min(220, widget.elbowPillarSize ?? 124));
-
-      const outerRadius =
-        corner === 'top-left'
-          ? '44px 0 0 0'
-          : corner === 'top-right'
-          ? '0 44px 0 0'
-          : corner === 'bottom-left'
-          ? '0 0 0 44px'
-          : '0 0 44px 0';
-
-      const innerRadius =
-        corner === 'top-left'
-          ? '26px 0 0 0'
-          : corner === 'top-right'
-          ? '0 26px 0 0'
-          : corner === 'bottom-left'
-          ? '0 0 0 26px'
-          : '0 0 26px 0';
-
-      return (
-        <div
-          className="w-full h-full relative overflow-hidden select-none"
-          style={{
-            backgroundColor: primary,
-            borderRadius: outerRadius,
-          }}
-        >
-          <div
-            className="absolute"
-            style={{
-              backgroundColor: theme.background,
-              borderRadius: innerRadius,
-              top: isTop ? `${barH}px` : 0,
-              bottom: isTop ? 0 : `${barH}px`,
-              left: isLeft ? `${pilW}px` : 0,
-              right: isLeft ? 0 : `${pilW}px`,
-            }}
-          />
-          <div
-            className="absolute flex flex-col justify-end px-2.5 py-1.5 pointer-events-none"
-            style={{
-              width: `${pilW}px`,
-              left: isLeft ? 0 : undefined,
-              right: isLeft ? undefined : 0,
-              top: isTop ? `${barH}px` : 0,
-              bottom: isTop ? 0 : `${barH}px`,
-              alignItems: isLeft ? 'flex-end' : 'flex-start',
-              color: onBlock,
-            }}
-          >
-            {widget.code && (
-              <span className="font-code font-semibold opacity-75 leading-none mb-0.5" style={textStyle(typo.sublabel, typo)}>
-                {widget.code}
-              </span>
-            )}
-            <span className="font-lcars font-bold leading-none tracking-wider truncate max-w-full" style={textStyle(typo.label, typo)}>
-              {widget.label}
-            </span>
-          </div>
-        </div>
-      );
+      return <ElbowWidget widget={widget} theme={theme} typo={typo} />;
     }
 
     case 'bar': {

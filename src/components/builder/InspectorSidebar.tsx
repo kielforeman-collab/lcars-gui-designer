@@ -33,6 +33,11 @@ import {
   resolveTypography,
   zoneFillFontSize,
 } from '../../utils/typography';
+import {
+  elbowIsDiagonalCap,
+  elbowSupportsSegmented,
+  resolveElbowRadii,
+} from '../../utils/elbowGeometry';
 
 interface InspectorSidebarProps {
   config: CanvasConfig;
@@ -52,11 +57,39 @@ const CAP_STYLES: { value: CapStyle; label: string }[] = [
   { value: 'square', label: 'Square' },
 ];
 
-const ELBOW_CORNERS: { value: ElbowCorner; label: string }[] = [
-  { value: 'top-left', label: 'Top Left' },
-  { value: 'top-right', label: 'Top Right' },
-  { value: 'bottom-left', label: 'Bottom Left' },
-  { value: 'bottom-right', label: 'Bottom Right' },
+const ELBOW_VARIANT_GROUPS: { label: string; items: { value: ElbowCorner; label: string }[] }[] = [
+  {
+    label: 'Corner',
+    items: [
+      { value: 'top-left', label: 'Top Left' },
+      { value: 'top-right', label: 'Top Right' },
+      { value: 'bottom-left', label: 'Bottom Left' },
+      { value: 'bottom-right', label: 'Bottom Right' },
+    ],
+  },
+  {
+    label: 'Contained — bar with elbows at both ends',
+    items: [
+      { value: 'header-contained', label: 'Header' },
+      { value: 'footer-contained', label: 'Footer' },
+    ],
+  },
+  {
+    label: 'Open — plain bar, no arms',
+    items: [
+      { value: 'header-open', label: 'Header' },
+      { value: 'footer-open', label: 'Footer' },
+    ],
+  },
+  {
+    label: 'Diagonal cap — straight cut, not curved',
+    items: [
+      { value: 'diagonal-cap-left', label: 'Top Left' },
+      { value: 'diagonal-cap-right', label: 'Top Right' },
+      { value: 'diagonal-cap-footer-left', label: 'Bottom Left' },
+      { value: 'diagonal-cap-footer-right', label: 'Bottom Right' },
+    ],
+  },
 ];
 
 const SCHEMATIC_PRESETS: { value: SchematicPreset; label: string }[] = [
@@ -344,6 +377,197 @@ const TypographySection: React.FC<{
   );
 };
 
+/** Elbow section (Phase 2, §3.2/§4.6): variant, bar sizes, true two-arc curve controls. */
+const ElbowSection: React.FC<{
+  w: LcarsWidget;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+}> = ({ w, update }) => {
+  const variant = w.corner ?? 'top-left';
+  const barH = Math.max(16, Math.min(64, w.elbowBarSize ?? 28));
+  const pilW = Math.max(64, Math.min(220, w.elbowPillarSize ?? 124));
+  const classic = resolveElbowRadii(pilW, barH);
+  const outer = w.elbowOuterCurve ?? classic.outer;
+  const inner = w.elbowInnerCurve ?? classic.inner;
+  const segmented = w.elbowStyle === 'segmented';
+  const canSegment = elbowSupportsSegmented(variant);
+  const isDiagonal = elbowIsDiagonalCap(variant);
+
+  const sliderRow = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    isAuto: boolean,
+    onChange: (v: number) => void,
+    onAuto: () => void,
+    showAuto = true,
+  ) => (
+    <div>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[11px] text-neutral-400">{label}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="text-[11px] text-neutral-300 tabular-nums">
+            {value} px{isAuto ? ' (auto)' : ''}
+          </span>
+          {showAuto && !isAuto && (
+            <button
+              type="button"
+              onClick={onAuto}
+              className="text-[10px] text-[#FF9900] hover:underline"
+            >
+              Auto
+            </button>
+          )}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-[#FF9900]"
+      />
+    </div>
+  );
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-[#222632]">
+      <div>
+        <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+          Variant
+        </span>
+        {ELBOW_VARIANT_GROUPS.map((group) => (
+          <div key={group.label} className="mb-2 last:mb-0">
+            <span className="block text-[10px] text-neutral-500 mb-1">{group.label}</span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {group.items.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  onClick={() => update({ corner: c.value })}
+                  className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
+                    variant === c.value
+                      ? 'bg-[#232838] border-[#FF9900] text-white'
+                      : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="block text-[11px] text-neutral-400 mb-1">Bar Height (px)</span>
+          <input
+            type="number"
+            min={16}
+            max={64}
+            value={w.elbowBarSize ?? 28}
+            onChange={(e) => update({ elbowBarSize: Number(e.target.value) || 28 })}
+            className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+          />
+        </label>
+        <label className="block">
+          <span className="block text-[11px] text-neutral-400 mb-1">Pillar Width (px)</span>
+          <input
+            type="number"
+            min={64}
+            max={220}
+            value={w.elbowPillarSize ?? 124}
+            onChange={(e) => update({ elbowPillarSize: Number(e.target.value) || 124 })}
+            className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+          />
+        </label>
+      </div>
+      <div className="space-y-2.5">
+        {sliderRow(
+          'Outer Curve',
+          outer,
+          0,
+          120,
+          w.elbowOuterCurve == null,
+          (v) => update({ elbowOuterCurve: v }, false),
+          () => update({ elbowOuterCurve: undefined }),
+        )}
+        {sliderRow(
+          'Inner Curve',
+          inner,
+          0,
+          60,
+          w.elbowInnerCurve == null,
+          (v) => update({ elbowInnerCurve: v }, false),
+          () => update({ elbowInnerCurve: undefined }),
+        )}
+        <p className="text-[11px] text-neutral-500 leading-relaxed">
+          Classic rule: outer = half the pillar ({classic.outer} px), inner = half the
+          outer ({classic.inner} px). Auto follows the bars; drag to override.
+        </p>
+      </div>
+      <div>
+        <button
+          type="button"
+          disabled={!canSegment}
+          onClick={() => update({ elbowStyle: segmented ? 'simple' : 'segmented' })}
+          className={`w-full px-2 py-1.5 text-xs rounded-md border transition-colors ${
+            segmented
+              ? 'bg-[#232838] border-[#FF9900] text-white'
+              : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+          } disabled:opacity-40 disabled:cursor-not-allowed`}
+        >
+          Segmented (double elbow){segmented ? ' — on' : ' — off'}
+        </button>
+        {!canSegment && (
+          <p className="text-[11px] text-neutral-500 leading-relaxed mt-1">
+            Segmented applies to corner and diagonal-cap variants only (LCARdS).
+          </p>
+        )}
+        {segmented && canSegment && (
+          <div className="mt-2.5">
+            {sliderRow(
+              'Gap',
+              w.elbowGap ?? 4,
+              0,
+              50,
+              false,
+              (v) => update({ elbowGap: v }, false),
+              () => update({ elbowGap: undefined }),
+              false,
+            )}
+            <p className="text-[11px] text-neutral-500 leading-relaxed mt-1">
+              Inner elbow colour is the Secondary colour.
+            </p>
+          </div>
+        )}
+      </div>
+      {isDiagonal && (
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] text-neutral-400">Diagonal Angle</span>
+            <span className="text-[11px] text-neutral-300 tabular-nums">
+              {w.elbowDiagonalAngle ?? 45}°
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={90}
+            value={w.elbowDiagonalAngle ?? 45}
+            onChange={(e) => update({ elbowDiagonalAngle: Number(e.target.value) }, false)}
+            className="w-full accent-[#FF9900]"
+          />
+          <p className="text-[11px] text-neutral-500 leading-relaxed mt-1">
+            45° cuts evenly; a smaller angle runs the cut further along the bar.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   config,
   theme,
@@ -619,6 +843,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
     w.type === 'accordion';
 
   const supportsSecondaryColor =
+    w.type === 'elbow' ||
     w.type === 'bar' ||
     w.type === 'text-bar' ||
     w.type === 'bar-panel' ||
@@ -878,53 +1103,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
 
         {/* Elbow-specific */}
         {w.type === 'elbow' && (
-          <div className="space-y-3 pt-2 border-t border-[#222632]">
-            <div>
-              <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
-                Corner Orientation
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {ELBOW_CORNERS.map((c) => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    onClick={() => update({ corner: c.value })}
-                    className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
-                      (w.corner ?? 'top-left') === c.value
-                        ? 'bg-[#232838] border-[#FF9900] text-white'
-                        : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className="block text-[11px] text-neutral-400 mb-1">Bar Height (px)</span>
-                <input
-                  type="number"
-                  min={16}
-                  max={64}
-                  value={w.elbowBarSize ?? 28}
-                  onChange={(e) => update({ elbowBarSize: Number(e.target.value) || 28 })}
-                  className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
-                />
-              </label>
-              <label className="block">
-                <span className="block text-[11px] text-neutral-400 mb-1">Pillar Width (px)</span>
-                <input
-                  type="number"
-                  min={64}
-                  max={220}
-                  value={w.elbowPillarSize ?? 124}
-                  onChange={(e) => update({ elbowPillarSize: Number(e.target.value) || 124 })}
-                  className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
-                />
-              </label>
-            </div>
-          </div>
+          <ElbowSection w={w} update={update} />
         )}
 
         {/* Bar Panel Notch */}

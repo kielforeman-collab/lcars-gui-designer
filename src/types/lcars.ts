@@ -57,7 +57,30 @@ export type WidgetType =
   | 'heading'
   | 'blockquote';
 
-export type ElbowCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+/**
+ * Elbow variant (Phase 2, §3.2). The `corner` field holds the full LCARdS
+ * elbow type set: the four corners, the two contained bars (mirrored
+ * elbows at both ends), the two open bars (plain horizontal bar, no arms)
+ * and the four diagonal caps (straight cuts instead of curves).
+ * Names match LCARdS `elbow.type` exactly, so they round-trip to the
+ * Home Assistant YAML export unchanged.
+ */
+export type ElbowCorner =
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right'
+  | 'header-contained'
+  | 'footer-contained'
+  | 'header-open'
+  | 'footer-open'
+  | 'diagonal-cap-left'
+  | 'diagonal-cap-right'
+  | 'diagonal-cap-footer-left'
+  | 'diagonal-cap-footer-right';
+
+/** Elbow style (Phase 2, §3.2): one elbow, or two concentric elbows with a gap (LCARdS `elbow.style`). */
+export type ElbowStyle = 'simple' | 'segmented';
 export type CapStyle = 'pill' | 'left' | 'right' | 'square';
 export type SchematicPreset = 'msd' | 'warp-core' | 'sensors' | 'deck-plan';
 export type SoundPreset = 'beep1' | 'beep2' | 'beep3' | 'beep4' | 'picard-key';
@@ -116,6 +139,13 @@ export interface LcarsWidget {
   corner?: ElbowCorner;
   elbowBarSize?: number; // px thickness of horizontal arm
   elbowPillarSize?: number; // px width of vertical arm
+  // True two-arc elbow options (Phase 2, §3.2). All optional: unset falls
+  // back to the classic LCARS proportions, so existing layouts don't change.
+  elbowStyle?: ElbowStyle; // 'simple' (default) or 'segmented' (double elbow)
+  elbowOuterCurve?: number; // px outer corner radius; unset = half the pillar width
+  elbowInnerCurve?: number; // px inner corner radius; unset = half the outer (or outer minus bar, see elbowGeometry)
+  elbowGap?: number; // px gap between the two elbows when segmented; default 4
+  elbowDiagonalAngle?: number; // degrees, 0–90; cut angle for diagonal-cap variants; default 45
   capStyle?: CapStyle;
   orientation?: 'horizontal' | 'vertical';
   align?: 'left' | 'center' | 'right';
