@@ -40,8 +40,11 @@ repo-relative.
 - State lives in React state in `src/App.tsx` and is autosaved to one localStorage key,
   `lcards_studio_layout_v1`. There is no file save, no multi-layout library, no URL
   state, no sync of any kind — one layout per browser, per origin.
-- Fonts are loaded from Google Fonts in `index.html`: Antonio (LCARS face), JetBrains
-  Mono (data), Plus Jakarta Sans (studio chrome).
+- Fonts are loaded from Google Fonts in `index.html` (and in standalone HTML exports in
+  `src/utils/exporters.ts`): Antonio (LCARS face), JetBrains Mono (data), Plus Jakarta Sans
+  (studio chrome). Nothing is self-hosted yet, and audio/image assets under
+  `public/assets/aistudio/` are referenced via hardcoded root-relative paths — both must be
+  addressed before offline `/designer` embedding (§6.3).
 - Themes are exact values taken from the TheLCARS.com v26 CSS files
   (`src/data/themes.ts`).
 - There is no README in the repo. `.env.example` only carries a Gemini API key left over
@@ -119,10 +122,11 @@ Verified in code, not inferred:
 4. **No live data binding.** `entityId` is a free-text string on some widgets. Nothing
    polls Home Assistant or any other source; the app has no network client at all.
    Values shown are the static defaults from `src/data/catalog.ts`.
-5. **Canvas has no device presets.** Columns (6–20), rows (6–20), row height (32–96 px)
-   and gap (2–18 px) are free numbers in the Inspector (`InspectorSidebar.tsx`).
-   There is no 1024×600, 1280×800 or 1920×1080 preset, and no readout of the
-   resulting pixel size, so a layout's real-world size is guesswork.
+5. **Canvas has no device presets.** Columns is a fixed `<select>` (8, 12, or 16), while
+   rows (6–20), row height (32–96 px), and gap (2–18 px) are free numbers in the
+   Inspector (`InspectorSidebar.tsx`). Columns use `1fr` inside `max-w-[1280px]` with no
+   fixed pixel width, there is no 1024×600, 1280×800 or 1920×1080 preset, and there is no
+   readout of the resulting pixel size, so a layout's real-world size is guesswork.
 6. **Labels that don't render.** The 5-Segment Runner's `label` is stored but never
    rendered as text — it shows only as a notched divider bar.
 7. **Single layout, browser-local only.** One layout in localStorage; no named
@@ -201,6 +205,12 @@ The missing piece. A node-and-edge diagram widget, not a static picture.
   the LCARdS segment model — `outerCurve` and `innerCurve` as new optional fields
   (defaults: outer = half the pillar width, inner = half the outer, per the classic
   rule). Keep the existing `elbowBarSize` / `elbowPillarSize` controls.
+- Because elbow grid spans have arbitrary aspect ratios while bar/pillar/curve
+  sizes are in pixels, a static `viewBox` with `preserveAspectRatio="none"` would
+  distort circular arcs into ellipses. Measure the rendered widget box via
+  `ResizeObserver` and generate the SVG path at 1:1 pixel coordinates; in standalone
+  HTML export (`exporters.ts`), emit pixel dimensions derived from the canvas preset
+  (or a minimal inline resize helper).
 - Add a `segmented` style option (double elbow, TNG/Picard style) with a `gap`
   field (default 4 px), matching LCARdS `elbow.style: segmented`.
 - Add the missing elbow variants as `corner` values or a `variant` field:
@@ -303,8 +313,10 @@ control at all (§1.4.1).
 - **Readability guardrails in the editor.** Warn (don't block) when a text role is
   below its floor: label/value below 16 px, sublabel below 14 px, anything
   essential below 12 px. Show the warning inline in the Inspector and as a
-  layout-level "readability report" in the Export modal. Add a WCAG contrast
-  check for text-on-block colours per theme and flag failures.
+  layout-level "readability report" in the Export modal. Replace hardcoded
+  `text-black` classes in `LcarsWidgetRenderer.tsx` with `theme.textOnBlock` so
+  rendered text matches the theme palette, then add a WCAG contrast check for
+  text-on-block colours per theme and flag failures.
 - **Line height, weight, letter spacing.** Add `lineHeight?`, `fontWeight?`
   (400/600/700 only), `letterSpacing?` as optional per-widget fields, exposed in
   the same Typography section. Keep the palette to two weights by default.
@@ -314,13 +326,18 @@ control at all (§1.4.1).
 ### 4.2 Canvas presets and sizing — S, P0
 
 - Add canvas presets to the Canvas Settings section: **Pi 10" 1024×600**,
-  **Pi 10.1" 1280×800**, **Desktop 1920×1080**, **Custom**. A preset sets
-  columns/rows/rowHeight/gap to values that produce that pixel size and records
-  `targetWidth`/`targetHeight` on the config.
-- Show the computed canvas pixel size live (`columns × rowHeight + gaps`) next to
-  the settings, and a "does this fit 1024×600?" indicator.
+  **Pi 10.1" 1280×800**, **Desktop 1920×1080**, **Custom**. Because columns use
+  `1fr` with no intrinsic pixel width, a preset must record `targetWidth` and
+  `targetHeight` on `CanvasConfig`, set `columns`/`rows`/`rowHeight`/`gap` to fit
+  that height, and lock the `CanvasStage.tsx` stage frame width to `targetWidth`
+  (accounting for stage padding/border).
+- Show the computed canvas pixel size live (`targetWidth` × `rows × rowHeight +
+  (rows - 1) × gap`) next to the settings, and a "does this fit 1024×600?"
+  indicator.
 - Add a canvas zoom control (50–150%) for editing large canvases on small screens.
-  Zoom is editor-only and never affects the layout document.
+  Zoom is editor-only and never affects the layout document; pointer/drag-and-drop
+  coordinate math in `CanvasStage.tsx` (`getCellMetrics`) must divide deltas by
+  the active zoom factor.
 
 ### 4.3 Grid and editing options — S/M, P1
 
@@ -389,6 +406,13 @@ control at all (§1.4.1).
 - OpenSolarPi first: its API is local, unauthenticated on the LAN by design, and
   it is the incorporation target. Home Assistant second, reusing the existing
   `entityId` convention and the HA YAML export.
+- **Browser security constraint:** when the Studio is opened on Vercel over
+  HTTPS, browsers block `fetch()` / `ws://` calls to a LAN HTTP daemon (mixed
+  content + Chrome Private Network Access). Live preview against a LAN HTTP
+  OpenSolarPi or Home Assistant instance therefore requires running the Studio
+  locally (or embedded under OpenSolarPi's origin), or enabling TLS + CORS
+  (`Access-Control-Allow-Private-Network: true`) on the daemon. Surface a clear
+  in-UI hint when a mixed-content/CORS failure occurs.
 
 ### 5.3 Alarm discipline
 
@@ -407,12 +431,16 @@ control at all (§1.4.1).
   unchanged (defaults fill the new optional fields). A zod schema
   (`src/utils/layoutSchema.ts`) validates on import and on export; invalid
   documents are rejected with a named error, not silently accepted (§1.4.8).
-- v2 adds: typography fields (§4.1), binding objects (§5.1), canvas
-  `targetWidth`/`targetHeight`, custom theme embedding (§4.5), and the new
-  widgets (§3). The standalone HTML and HA YAML exporters must handle every v2
-  field or explicitly ignore it — no silent drops.
-- The JSON export gets a stable, documented shape so other renderers can rely on
-  it. Document it in `docs/layout-schema.md` in this repo.
+- **Incremental schema growth:** Phase 0 introduces `version: 2`, zod validation,
+  and v1→v2 migration for the *existing* fields rather than speculatively
+  freezing unbuilt widget/binding shapes up front. Each subsequent phase extends
+  the zod schema as its fields land: typography (§4.1), canvas
+  `targetWidth`/`targetHeight` (§4.2), elbow curves (§3.2), new widgets (§3),
+  custom theme embedding (§4.5), and bindings (§5.1). The standalone HTML and HA
+  YAML exporters must handle every field added in that phase or explicitly ignore
+  it — no silent drops.
+- Once Phases 1–6 stabilize, finalize and document the stable v2 JSON shape in
+  `docs/layout-schema.md` so other renderers can rely on it.
 
 ### 6.2 OpenSolarPi export target — M, P1
 
@@ -437,6 +465,12 @@ control at all (§1.4.1).
   built bundle under a route (e.g. `/designer`) and the PWA links to it from
   Settings. No iframe of the Vercel deployment — the point of OpenSolarPi is
   local-first, and the designer must work with no internet.
+- **Offline & subpath bundling prerequisites:** before serving under `/designer`
+  offline, self-host Antonio, JetBrains Mono, and Plus Jakarta Sans (`.woff2` /
+  `@fontsource/*`) instead of relying solely on Google Fonts, configure Vite
+  `base: './'` (or configurable `VITE_BASE`), and route all `/assets/aistudio/...`
+  audio/image references through `import.meta.env.BASE_URL` so subpath hosting
+  does not 404.
 - Layouts designed in the embedded Studio are saved to the daemon (file store),
   and the PWA/native apps load them from there. The Studio's localStorage remains
   the draft store; "Publish to OpenSolarPi" is an explicit action, not autosave.
@@ -465,7 +499,7 @@ automation, which is slow, fragile, and cannot see the layout document directly.
 | `lcars_get_layout` | The whole `LayoutDocument` (optionally a summary: counts, canvas size). |
 | `lcars_add_widget` | Add a widget by type with position/size/label/props; returns id. Validates against the catalog and the v2 schema. |
 | `lcars_update_widget` | Patch any widget field by id (including typography and binding fields once §4.1/§5.1 exist). |
-| `lcars_move_widget` / `lcars_resize_widget` | Grid move/resize with collision clamping (reuse `src/utils/grid.ts`). |
+| `lcars_move_widget` / `lcars_resize_widget` | Grid move/resize with bounds clamping (`clampRect` in `src/utils/grid.ts`) and overlap detection (`rectsOverlap`); `clampRect` currently allows overlaps with a warning, so decide whether MCP moves reject overlaps or return a warning. |
 | `lcars_remove_widget` | Delete by id. |
 | `lcars_duplicate_widget` | Duplicate with offset. |
 | `lcars_set_theme` | Set theme by id, or apply a custom theme object. |
@@ -495,8 +529,11 @@ the first and leaves the second as an extension.
 - The Studio gains a **file sync** affordance: open a layout from a file, and
   "watch" it — when the file changes on disk (because the MCP server wrote it),
   the Studio offers to reload; when the user edits in the Studio, it writes the
-  file back (or on explicit Save). In a browser this needs the File System Access
-  API (Chromium) with a graceful fallback to manual download/upload.
+  file back (or on explicit Save). In a browser this uses the File System Access
+  API (Chromium-only; Safari/Firefox fall back to manual download/upload). Because
+  `FileSystemObserver` is still experimental, file watching should poll
+  `fileHandle.getFile()` (`lastModified`) on a ~1 s interval while the tab is
+  focused.
 - This keeps the Studio static and local-first, needs no backend, and works with
   every MCP client that supports stdio (Claude Code, Cursor, VS Code Copilot,
   Gemini CLI, Codex). The precedent is Figma's local MCP server: a stdio server
@@ -557,11 +594,14 @@ the first and leaves the second as an extension.
 
 ### 7.6 Effort
 
-- **M, ~3–5 days:** Node package (`mcp-server/` in this repo) with the stdio
-  transport, the tool surface in §7.2 (minus screenshot), zod validation reusing
-  the §6.1 schema, file-backed layout store, README with client configs for
-  Claude Code / Cursor / VS Code. Plus the Studio-side file open/save/watch in
-  §4.4, without which the server has nothing to sync with — the two land together.
+- **M, ~3–5 days:** Separate Node package (`mcp-server/` with its own
+  `package.json` and `tsup`/`tsc` build script so root Vercel builds stay fast
+  and isolated from MCP SDK dependencies and bundler-mode TS settings) with the
+  stdio transport, the tool surface in §7.2 (minus screenshot), zod validation
+  reusing the §6.1 schema, file-backed layout store, README with client configs
+  for Claude Code / Cursor / VS Code. Plus the Studio-side file open/save/watch
+  in §4.4, without which the server has nothing to sync with — the two land
+  together.
 - The WebSocket bridge, if needed later, is a further **S/M, ~2–3 days**.
 
 ---
@@ -574,15 +614,15 @@ sign-off, which happens at the end of every phase.
 
 | Phase | Contents | Effort |
 |---|---|---|
-| **0 — Foundations** | Layout JSON v2 + zod schema + import validation (§6.1); fix the 5-Segment Runner label (§4.1); README for the repo (there is none). | S (~1–2 days) |
-| **1 — Readability** | Typography system: per-widget font sizes, global type scale, zone-fill sizing, readability warnings + contrast check (§4.1). | M (~3–4 days) |
-| **2 — True elbows** | SVG two-arc elbow, outer/inner curve controls, segmented variant, extra corner variants (§3.2, §4.6). | S/M (~2–3 days) |
+| **0 — Foundations** | Layout JSON `version: 2` + zod schema for existing fields + v1→v2 migration + import validation (§6.1); fix the 5-Segment Runner label (§4.1); README for the repo (there is none). | S (~1–2 days) |
+| **1 — Readability & viewport** | Typography system: per-widget font sizes, global type scale, zone-fill sizing, `theme.textOnBlock` cleanup, readability warnings + contrast check (§4.1); Canvas presets (`1024×600` / `1280×800` / `1920×1080`), fixed-width stage frame, live pixel-size readout + zoom (§4.2). | M (~4–5 days) |
+| **2 — True elbows** | SVG two-arc elbow (`ResizeObserver` pixel-space geometry), outer/inner curve controls, segmented variant, extra corner variants (§3.2, §4.6). | S/M (~2–3 days) |
 | **3 — Power flow** | Power-Flow Schematic widget with presets (§3.1); Hero Readout (§3.3); Status Strip (§3.4). | M (~4–5 days) |
-| **4 — Canvas & editing** | Canvas presets + pixel-size readout + zoom (§4.2); multi-select, align/distribute, lock/hide, z-order (§4.3); named layouts + file save/load (§4.4); custom themes (§4.5). | M/L (~1 week) |
-| **5 — MCP server** | stdio MCP server + tool surface (§7.2–§7.4); Studio file open/save/watch (needs §4.4). | M (~3–5 days) |
+| **4 — Editing & themes** | Multi-select, align/distribute, lock/hide, z-order (§4.3); named layouts + file save/load (§4.4); custom themes (§4.5). | M (~4–5 days) |
+| **5 — MCP server** | Isolated `mcp-server/` stdio package + tool surface (§7.2–§7.4); Studio file open/save/watch polling (needs §4.4). | M (~3–5 days) |
 | **6 — Data binding** | Binding model + Inspector section (§5.1); live preview modes, OpenSolarPi first (§5.2). | M (~4–5 days) |
 | **7 — Charts & breadth** | Line/Area Chart, Donut Gauge, Segmented Control, Alert Banner (§3.5–§3.8); P2 items if wanted. | M (~4–5 days) |
-| **8 — OpenSolarPi export** | OpenSolarPi export tab + render hints (§6.2); `docs/layout-schema.md`; embedded-Studio handover notes (§6.3). | S/M (~2–3 days) |
+| **8 — OpenSolarPi export** | OpenSolarPi export tab + render hints (§6.2); finalize `docs/layout-schema.md`; self-hosted fonts + `base: './'` / `BASE_URL` asset paths for offline `/designer` bundle + handover notes (§6.3). | S/M (~2–3 days) |
 
 **Suggested order of proof:** after Phase 3, rebuild the Dec 2026 Power Flow mockup
 in the Studio and check it against the original brief — SoC the largest number,
@@ -607,8 +647,10 @@ add the P2 widgets before the P0/P1 ones are proven on a real screen.
    else hangs off.
 2. **Elbow fidelity target.** True two-arc SVG (§3.2) is the plan; confirm the
    reference is thelcars.com v26 and LCARdS, not a looser "looks curved" bar.
-3. **MCP transport.** Confirm stdio + file sync (§7.3) as the starting point, and
-   that a localhost WebSocket bridge is acceptable later if needed.
+3. **MCP transport & overlap policy.** Confirm stdio + file sync (§7.3) as the
+   starting point, that a localhost WebSocket bridge is acceptable later if
+   needed, and whether `lcars_move_widget`/`lcars_resize_widget` should reject
+   overlaps or allow them with a warning.
 4. **OpenSolarPi binding paths.** The binding model (§5.1) needs the real
    OpenSolarPi API field names (e.g. the metrics endpoints) before Phase 6; those
    come from the OpenSolarPi repo, not this one.
@@ -624,21 +666,24 @@ All paths repo-relative, as audited December 2026.
 
 | Path | What it is | Touched by |
 |---|---|---|
-| `src/types/lcars.ts` | `LcarsWidget`, `LayoutDocument`, `CanvasConfig`, all enums | Phases 0, 1, 3, 5, 6 |
-| `src/data/catalog.ts` | 24-widget catalog + defaults | Phases 1, 3, 7 |
+| `src/types/lcars.ts` | `LcarsWidget`, `LayoutDocument`, `CanvasConfig`, all enums | Phases 0, 1, 2, 3, 4, 6, 7 |
+| `src/data/catalog.ts` | 24-widget catalog + defaults | Phases 1, 3, 7, 8 |
 | `src/data/themes.ts` | 7 v26 themes, 8 colour tokens | Phase 4 |
-| `src/data/templates.ts` | 7 layout templates | Phases 3, 4 |
-| `src/components/lcars/LcarsWidgetRenderer.tsx` | All widget rendering; hardcoded type sizes; border-radius elbow | Phases 1, 2, 3, 7 |
-| `src/components/builder/InspectorSidebar.tsx` | Canvas settings + per-widget inspector | Phases 1, 2, 3, 4, 5, 6 |
-| `src/components/builder/CanvasStage.tsx` | Grid drag/resize, preview | Phases 4, 5 |
-| `src/components/builder/ExportModal.tsx` | HTML / YAML / JSON export tabs | Phases 0, 6, 8 |
+| `src/data/templates.ts` | 7 layout templates | Phases 3, 4, 8 |
+| `src/components/lcars/LcarsWidgetRenderer.tsx` | All widget rendering; hardcoded type sizes; border-radius elbow | Phases 1, 2, 3, 7, 8 |
+| `src/components/lcars/WidgetMiniPreview.tsx` | Palette thumbnail previews for each widget type | Phases 3, 7, 8 |
+| `src/components/builder/InspectorSidebar.tsx` | Canvas settings + per-widget inspector | Phases 1, 2, 3, 4, 5, 6, 8 |
+| `src/components/builder/CanvasStage.tsx` | Grid drag/resize, preview, stage sizing & zoom | Phases 1, 4, 5 |
+| `src/components/builder/ExportModal.tsx` | HTML / YAML / JSON export tabs | Phases 0, 1, 6, 8 |
 | `src/components/builder/PaletteSidebar.tsx` | Widget palette | Phases 3, 7 |
-| `src/utils/exporters.ts` | Standalone HTML + HA YAML + JSON parse | Phases 0, 6, 8 |
-| `src/utils/grid.ts` | Overlap/clamp/slot math | Phases 5, 7 |
-| `src/utils/layoutSchema.ts` | **New.** zod v2 schema + validation | Phase 0 |
-| `src/App.tsx` | State, localStorage autosave, header/toolbar | Phases 0, 4, 5 |
-| `mcp-server/` | **New.** stdio MCP server package | Phase 5 |
-| `docs/layout-schema.md` | **New.** v2 JSON schema documentation | Phases 0, 8 |
+| `src/utils/exporters.ts` | Standalone HTML + HA YAML + JSON parse | Phases 0, 1, 2, 3, 6, 7, 8 |
+| `src/utils/grid.ts` | Overlap/clamp/slot math | Phases 4, 5, 7 |
+| `src/utils/sound.ts` | Audio playback with `/assets/aistudio/` paths | Phase 8 |
+| `src/utils/layoutSchema.ts` | **New.** zod v2 schema + validation (grows incrementally) | Phases 0–7 |
+| `src/App.tsx` | State, localStorage autosave, header/toolbar | Phases 0, 1, 4, 5, 6 |
+| `vite.config.ts` / `index.html` | Vite `base` config, self-hosted fonts for offline `/designer` | Phase 8 |
+| `mcp-server/` | **New.** Isolated stdio MCP server package | Phase 5 |
+| `docs/layout-schema.md` | **New.** v2 JSON schema documentation | Phase 8 |
 | `README.md` | **New.** Repo has none today | Phase 0 |
 
 ## Appendix B — References
