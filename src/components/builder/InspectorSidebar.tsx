@@ -1,5 +1,5 @@
 import React from 'react';
-import { Copy, Plus, Trash2, Volume2 } from 'lucide-react';
+import { AlertTriangle, Copy, Plus, Trash2, Volume2 } from 'lucide-react';
 import { COLOR_TOKENS, LCARS_THEME_LIST, resolveColor } from '../../data/themes';
 import {
   CanvasConfig,
@@ -11,8 +11,28 @@ import {
   LcarsWidget,
   SchematicPreset,
   SoundPreset,
+  TypeScale,
 } from '../../types/lcars';
 import { playLcarsTone } from '../../utils/sound';
+import {
+  CANVAS_PRESETS,
+  CUSTOM_PRESET_ID,
+  TYPE_STEP_NAMES,
+  TypeStepName,
+  TypographyRole,
+  WIDGET_TYPOGRAPHY_ROLES,
+  ZONE_FILL_TYPES,
+  applyCanvasPreset,
+  computeCanvasPixelSize,
+  detectCanvasPreset,
+  fitsViewport,
+  getThemeContrastIssues,
+  getTypeScale,
+  getTypeSteps,
+  getWidgetReadabilityIssues,
+  resolveTypography,
+  zoneFillFontSize,
+} from '../../utils/typography';
 
 interface InspectorSidebarProps {
   config: CanvasConfig;
@@ -88,6 +108,242 @@ const ColorPickerRow: React.FC<{
   </div>
 );
 
+const ROLE_FIELD: Record<TypographyRole, 'fontSize' | 'labelSize' | 'sublabelSize'> = {
+  value: 'fontSize',
+  label: 'labelSize',
+  sublabel: 'sublabelSize',
+};
+
+const ROLE_LABEL: Record<TypographyRole, string> = {
+  value: 'Value',
+  label: 'Label',
+  sublabel: 'Sublabel / code',
+};
+
+const TypographySection: React.FC<{
+  widget: LcarsWidget;
+  config: CanvasConfig;
+  theme: LcarsThemePalette;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+}> = ({ widget: w, config, theme, update }) => {
+  const roles = WIDGET_TYPOGRAPHY_ROLES[w.type];
+  const steps = getTypeSteps(getTypeScale(config));
+  const typo = resolveTypography(w);
+  const issues = getWidgetReadabilityIssues(w);
+  const issueFor = (role: TypographyRole) => issues.find((i) => i.role === role);
+  const supportsZoneFill = ZONE_FILL_TYPES.includes(w.type);
+  const zoneHeight =
+    w.type === 'text-bar'
+      ? 34
+      : w.rowSpan * config.rowHeight + (w.rowSpan - 1) * config.gap;
+  const contrastIssue = getThemeContrastIssues(theme).find((i) => i.token === w.color);
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-[#222632]">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-medium text-neutral-400">Typography</span>
+        <span className="text-[10px] text-neutral-500">Label default 16px</span>
+      </div>
+
+      {roles.map((role) => {
+        const field = ROLE_FIELD[role];
+        const explicit = w[field];
+        const effective = typo[role];
+        const issue = issueFor(role);
+        return (
+          <div key={role}>
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[11px] text-neutral-400">
+                {ROLE_LABEL[role]} · {effective}px
+              </span>
+              {explicit != null && (
+                <button
+                  type="button"
+                  onClick={() => update({ [field]: undefined })}
+                  className="text-[10px] text-[#FF9900] hover:underline"
+                >
+                  Reset to default
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-1">
+              <div className="flex-1 grid grid-cols-7 gap-1">
+                {TYPE_STEP_NAMES.map((step: TypeStepName) => {
+                  const px = steps[step];
+                  const active = effective === px;
+                  return (
+                    <button
+                      key={step}
+                      type="button"
+                      title={`${step} · ${px}px`}
+                      onClick={() => update({ [field]: px })}
+                      className={`py-1 text-[11px] rounded border tabular-nums transition-colors ${
+                        active
+                          ? 'bg-[#232838] border-[#FF9900] text-white'
+                          : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                      }`}
+                    >
+                      {px}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={effective}
+                aria-label={`${ROLE_LABEL[role]} size in px`}
+                onChange={(e) => {
+                  const num = Number(e.target.value);
+                  if (Number.isFinite(num) && num >= 1 && num <= 500) {
+                    update({ [field]: Math.round(num) }, false);
+                  }
+                }}
+                className="w-14 bg-[#0A0C10] border border-[#252A36] rounded-md px-1.5 py-1 text-xs text-neutral-100 tabular-nums focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+            {issue && (
+              <p
+                className={`text-[11px] mt-1 leading-relaxed ${
+                  issue.severity === 'below-minimum' ? 'text-red-400' : 'text-amber-400'
+                }`}
+              >
+                <AlertTriangle className="w-3 h-3 inline mr-1 -mt-0.5" />
+                {issue.message}
+              </p>
+            )}
+          </div>
+        );
+      })}
+
+      {supportsZoneFill && (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className="block text-[11px] text-neutral-400 mb-1">
+              Fill height (% of zone)
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={w.fontSizePercent ?? ''}
+              placeholder="—"
+              onChange={(e) => {
+                const num = Number(e.target.value);
+                update(
+                  { fontSizePercent: num >= 1 && num <= 100 ? Math.round(num) : undefined },
+                  false
+                );
+              }}
+              className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+            />
+          </label>
+          <label className="block">
+            <span className="block text-[11px] text-neutral-400 mb-1">
+              Stretch width (% of zone)
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={w.stretch ?? ''}
+              placeholder="—"
+              onChange={(e) => {
+                const num = Number(e.target.value);
+                update(
+                  { stretch: num >= 1 && num <= 100 ? Math.round(num) : undefined },
+                  false
+                );
+              }}
+              className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+            />
+          </label>
+          {w.fontSizePercent != null && (
+            <p className="col-span-2 text-[11px] text-neutral-500 tabular-nums">
+              Zone-fill label ≈ {Math.round(zoneFillFontSize(zoneHeight, w.fontSizePercent))}px
+              in a {zoneHeight}px zone
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-3 gap-2">
+        <label className="block">
+          <span className="block text-[11px] text-neutral-400 mb-1">Line height</span>
+          <input
+            type="number"
+            min={0.5}
+            max={3}
+            step={0.05}
+            value={w.lineHeight ?? ''}
+            placeholder="—"
+            onChange={(e) => {
+              const num = Number(e.target.value);
+              update(
+                { lineHeight: num >= 0.5 && num <= 3 ? num : undefined },
+                false
+              );
+            }}
+            className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+          />
+        </label>
+        <label className="block">
+          <span className="block text-[11px] text-neutral-400 mb-1">Weight</span>
+          <select
+            value={w.fontWeight ?? ''}
+            onChange={(e) =>
+              update({
+                fontWeight:
+                  e.target.value === ''
+                    ? undefined
+                    : (Number(e.target.value) as 400 | 600 | 700),
+              })
+            }
+            className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+          >
+            <option value="">Default</option>
+            <option value={400}>400</option>
+            <option value={600}>600</option>
+            <option value={700}>700</option>
+          </select>
+        </label>
+        <label className="block">
+          <span className="block text-[11px] text-neutral-400 mb-1">Tracking (px)</span>
+          <input
+            type="number"
+            min={-5}
+            max={50}
+            step={0.5}
+            value={w.letterSpacing ?? ''}
+            placeholder="—"
+            onChange={(e) => {
+              const num = Number(e.target.value);
+              update(
+                { letterSpacing: num >= -5 && num <= 50 ? num : undefined },
+                false
+              );
+            }}
+            className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+          />
+        </label>
+      </div>
+
+      {contrastIssue && (
+        <p className="text-[11px] text-amber-400 leading-relaxed">
+          <AlertTriangle className="w-3 h-3 inline mr-1 -mt-0.5" />
+          Primary colour {contrastIssue.token} ({contrastIssue.tokenHex}) vs text-on-block:{' '}
+          {contrastIssue.ratio.toFixed(2)}:1 — below WCAG AA 4.5:1.
+        </p>
+      )}
+      <p className="text-[11px] text-neutral-500 leading-relaxed">
+        Sizes are freely adjustable — warnings below 16px (readability) and below 12px
+        (accessibility) never block.
+      </p>
+    </div>
+  );
+};
+
 export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   config,
   theme,
@@ -98,7 +354,14 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   onDuplicateWidget,
   onDeleteWidget,
 }) => {
+  const typeScale = getTypeScale(config);
+  const typeSteps = getTypeSteps(typeScale);
+  const contrastIssues = getThemeContrastIssues(theme);
+
   if (!selectedWidget) {
+    const presetId = detectCanvasPreset(config);
+    const pixelSize = computeCanvasPixelSize(config);
+    const fit = fitsViewport(config);
     return (
       <aside className="w-[288px] shrink-0 bg-[#111318] border-l border-[#222632] flex flex-col h-full overflow-hidden">
         <div className="p-3.5 border-b border-[#222632]">
@@ -120,6 +383,100 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
             />
           </div>
+
+          <div>
+            <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              Canvas Preset
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {CANVAS_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onUpdateConfig(applyCanvasPreset(preset))}
+                  className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
+                    presetId === preset.id
+                      ? 'bg-[#232838] border-[#FF9900] text-white'
+                      : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {preset.name}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateConfig({ targetWidth: undefined, targetHeight: undefined })
+                }
+                className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
+                  presetId === CUSTOM_PRESET_ID
+                    ? 'bg-[#232838] border-[#FF9900] text-white'
+                    : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                Custom
+              </button>
+            </div>
+            <p className="text-[11px] text-neutral-500 mt-1.5 tabular-nums">
+              Canvas:{' '}
+              {pixelSize.width != null ? `${pixelSize.width} × ` : 'fluid × '}
+              {pixelSize.height} px
+            </p>
+            <p
+              className={`text-[11px] mt-0.5 ${
+                fit.fits ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            >
+              {fit.fits
+                ? 'Fits 1024×600'
+                : `Exceeds 1024×600${fit.overflowX > 0 ? ` by ${fit.overflowX}px wide` : ''}${
+                    fit.overflowY > 0 ? ` by ${fit.overflowY}px tall` : ''
+                  }`}
+            </p>
+          </div>
+
+          <div>
+            <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              Type Scale
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { ratio: 1.25 as const, label: '1.25 · Major third' },
+                  { ratio: 1.2 as const, label: '1.2 · Minor third (dense)' },
+                ] as { ratio: TypeScale['ratio']; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.ratio}
+                  type="button"
+                  onClick={() =>
+                    onUpdateConfig({ typeScale: { base: typeScale.base, ratio: opt.ratio } })
+                  }
+                  className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
+                    typeScale.ratio === opt.ratio
+                      ? 'bg-[#232838] border-[#FF9900] text-white'
+                      : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-neutral-500 mt-1.5 tabular-nums leading-relaxed">
+              {TYPE_STEP_NAMES.map((step) => `${step} ${typeSteps[step]}`).join(' · ')} px
+            </p>
+          </div>
+
+          {contrastIssues.length > 0 && (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
+              <p className="text-[11px] text-amber-300 leading-relaxed">
+                <AlertTriangle className="w-3 h-3 inline mr-1 -mt-0.5" />
+                {contrastIssues.length} theme colour
+                {contrastIssues.length === 1 ? '' : 's'} fail WCAG AA contrast for
+                text-on-block (see Export → Readability report).
+              </p>
+            </div>
+          )}
 
           <div>
             <label className="block text-[11px] font-medium text-neutral-400 mb-2">
@@ -459,6 +816,14 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           )}
         </div>
+
+        {/* Typography */}
+        <TypographySection
+          widget={w}
+          config={config}
+          theme={theme}
+          update={update}
+        />
 
         {/* Theme Color Pickers */}
         <ColorPickerRow

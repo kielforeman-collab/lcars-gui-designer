@@ -1,5 +1,10 @@
 import { LCARS_THEMES, resolveColor } from '../data/themes';
 import { LcarsWidget, LayoutDocument } from '../types/lcars';
+import {
+  ResolvedTypography,
+  resolveTypography,
+  zoneFillFontSize,
+} from './typography';
 
 function escapeHtml(str: string): string {
   return str
@@ -9,11 +14,33 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['themeId']): string {
+/** Inline typography CSS for an exported text element. */
+function typoCss(t: ResolvedTypography, size: number): string {
+  let s = `font-size:${size}px;`;
+  if (t.lineHeight != null) s += `line-height:${t.lineHeight};`;
+  if (t.fontWeight != null) s += `font-weight:${t.fontWeight};`;
+  if (t.letterSpacing != null) s += `letter-spacing:${t.letterSpacing}px;`;
+  return s;
+}
+
+function renderWidgetHtml(w: LcarsWidget, doc: LayoutDocument): string {
+  const themeId = doc.config.themeId;
   const theme = LCARS_THEMES[themeId];
   const color = resolveColor(theme, w.color);
   const secColor = resolveColor(theme, w.secondaryColor ?? 'accent');
   const posStyle = `grid-column:${w.col} / span ${w.colSpan};grid-row:${w.row} / span ${w.rowSpan};`;
+  const t = resolveTypography(w);
+  // Zone-fill label size (bar/text-bar/heading): capitals fill
+  // fontSizePercent% of the widget's pixel height in the export grid.
+  const zoneHeightPx =
+    w.rowSpan * doc.config.rowHeight + (w.rowSpan - 1) * doc.config.gap;
+  const zoneLabelSize =
+    w.fontSizePercent != null
+      ? zoneFillFontSize(zoneHeightPx, w.fontSizePercent)
+      : t.label;
+  // The text-bar's label zone is its fixed 34px bar, not the widget height.
+  const textBarLabelSize =
+    w.fontSizePercent != null ? zoneFillFontSize(34, w.fontSizePercent) : t.label;
 
   switch (w.type) {
     case 'elbow': {
@@ -46,7 +73,7 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
       <div class="lcars-elbow-cutout" style="${cutoutPos}${cutoutRad}"></div>
       <div class="lcars-elbow-label" style="${isLeft ? 'left:12px;text-align:right;' : 'right:12px;text-align:left;'}${
         isTop ? 'bottom:8px;' : 'top:8px;'
-      }width:${Math.max(60, pilW - 24)}px;">${escapeHtml(w.label)}</div>
+      }width:${Math.max(60, pilW - 24)}px;${typoCss(t, t.label)}">${escapeHtml(w.label)}</div>
     </div>`;
     }
 
@@ -61,7 +88,7 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
           : 'border-radius:0;';
       return `    <div class="lcars-bar" style="${posStyle}">
       <div class="lcars-bar-fill" style="background:${color};${rad}"></div>
-      <span class="lcars-bar-title" style="color:${color};">${escapeHtml(w.label)}</span>
+      <span class="lcars-bar-title" style="color:${color};${typoCss(t, zoneLabelSize)}">${escapeHtml(w.label)}</span>
       <div class="lcars-bar-cap" style="background:${secColor};${rad}"></div>
     </div>`;
     }
@@ -71,7 +98,7 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
       const justify =
         align === 'left' ? 'flex-start' : align === 'center' ? 'center' : 'flex-end';
       return `    <div class="lcars-text-bar" style="${posStyle}background:${color};justify-content:${justify};">
-      <span class="lcars-text-bar-label" style="color:${secColor};">${escapeHtml(w.label)}</span>
+      <span class="lcars-text-bar-label" style="color:${secColor};${typoCss(t, textBarLabelSize)}">${escapeHtml(w.label)}</span>
     </div>`;
     }
 
@@ -85,7 +112,7 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
       <div class="bp-seg" style="flex:1.4;background:${c3};"></div>
       <div class="bp-seg bp-notch-${notch}" style="flex:2.2;background:${c4};"></div>
       <div class="bp-seg" style="flex:0.9;background:${color};border-radius:0 999px 999px 0;"></div>
-      ${w.label ? `<span class="bp-label" style="color:${color};">${escapeHtml(w.label)}</span>` : ''}
+      ${w.label ? `<span class="bp-label" style="color:${color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>` : ''}
     </div>`;
     }
 
@@ -98,7 +125,7 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
           : w.capStyle === 'right'
           ? 'border-radius:0 999px 999px 0;'
           : 'border-radius:0;';
-      return `    <div class="lcars-cap" style="${posStyle}background:${color};${rad}">${escapeHtml(w.label)}</div>`;
+      return `    <div class="lcars-cap" style="${posStyle}background:${color};${rad}${typoCss(t, t.label)}">${escapeHtml(w.label)}</div>`;
     }
 
     case 'button': {
@@ -113,8 +140,8 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
       return `    <button type="button" class="lcars-btn" data-color="${color}" data-active-color="${secColor}" style="${posStyle}background:${
         w.active ? secColor : color
       };${rad}">
-      <span class="code">${escapeHtml(w.code ?? '')}</span>
-      <span>${escapeHtml(w.label)}</span>
+      <span class="code" style="${typoCss(t, t.sublabel)}">${escapeHtml(w.code ?? '')}</span>
+      <span style="${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>
     </button>`;
     }
 
@@ -122,8 +149,8 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
       return `    <button type="button" class="lcars-flatside" data-color="${color}" data-active-color="${secColor}" style="${posStyle}">
       <span class="lcars-flatside-cap" style="background:${w.active ? secColor : color};"></span>
       <span class="lcars-flatside-body" style="background:${w.active ? secColor : color};">
-        <span class="code">${escapeHtml(w.code ?? '')}</span>
-        <span>${escapeHtml(w.label)}</span>
+        <span class="code" style="${typoCss(t, t.sublabel)}">${escapeHtml(w.code ?? '')}</span>
+        <span style="${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>
       </span>
     </button>`;
     }
@@ -134,8 +161,8 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
         .map((item) => {
           const c = resolveColor(theme, item.color);
           return `      <button type="button" class="lcars-btn" style="background:${c};flex:1;">
-        <span class="code">${escapeHtml(item.code)}</span>
-        <span>${escapeHtml(item.label)}</span>
+        <span class="code" style="${typoCss(t, t.sublabel)}">${escapeHtml(item.code)}</span>
+        <span style="${typoCss(t, t.label)}">${escapeHtml(item.label)}</span>
       </button>`;
         })
         .join('\n');
@@ -164,8 +191,8 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
         .join('\n');
       return `    <div class="lcars-panel lcars-keypad" style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">
-        <span>${escapeHtml(w.label)}</span>
-        <span class="lcars-keypad-readout" style="font-family:'JetBrains Mono',monospace;">----</span>
+        <span style="${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>
+        <span class="lcars-keypad-readout" style="font-family:'JetBrains Mono',monospace;${typoCss(t, t.value)}">----</span>
       </div>
       <div class="lcars-keypad-wrap">
         <div class="lcars-keypad-rail" style="background:${secColor};"></div>
@@ -186,8 +213,8 @@ ${footerHtml}
       const safeUnit = escapeHtml(w.unit ?? '%');
       return `    <div class="lcars-slider-box" style="${posStyle}border-color:${color};">
       <div class="lcars-slider-head">
-        <span style="color:${color};">${escapeHtml(w.label)}</span>
-        <span class="lcars-slider-val" style="color:${secColor};">${val}${safeUnit}</span>
+        <span style="color:${color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>
+        <span class="lcars-slider-val" style="color:${secColor};${typoCss(t, t.value)}">${val}${safeUnit}</span>
       </div>
       <input type="range" min="${min}" max="${max}" value="${val}" style="accent-color:${color};" oninput="this.previousElementSibling.querySelector('.lcars-slider-val').textContent=this.value+'${safeUnit}'" />
     </div>`;
@@ -200,8 +227,8 @@ ${footerHtml}
       )}" data-off="${escapeHtml(w.offLabel ?? 'STANDBY')}" data-color="${color}" data-active-color="${secColor}" data-state="${
         active ? '1' : '0'
       }" style="${posStyle}border-color:${active ? secColor : color};">
-      <span class="lcars-toggle-label" style="color:${active ? secColor : color};">${escapeHtml(w.label)}</span>
-      <span class="lcars-toggle-state" style="background:${active ? secColor : color};">${escapeHtml(
+      <span class="lcars-toggle-label" style="color:${active ? secColor : color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>
+      <span class="lcars-toggle-state" style="background:${active ? secColor : color};${typoCss(t, t.sublabel)}">${escapeHtml(
         active ? w.onLabel ?? 'ONLINE' : w.offLabel ?? 'STANDBY'
       )}</span>
     </button>`;
@@ -212,10 +239,10 @@ ${footerHtml}
         .map(
           (item) => `        <div class="lcars-acc-item${item.open ? ' is-open' : ''}">
           <button type="button" class="lcars-acc-trigger" style="background:${color};">
-            <span>${escapeHtml(item.title)}</span>
+            <span style="${typoCss(t, t.label)}">${escapeHtml(item.title)}</span>
             <span class="lcars-acc-chevron">${item.open ? '−' : '+'}</span>
           </button>
-          <div class="lcars-acc-body" style="border-left-color:${secColor};">${escapeHtml(item.content)}</div>
+          <div class="lcars-acc-body" style="border-left-color:${secColor};${typoCss(t, t.sublabel)}">${escapeHtml(item.content)}</div>
         </div>`
         )
         .join('\n');
@@ -229,8 +256,8 @@ ${footerHtml}
       return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
       <div class="lcars-readout-body">
-        <div class="lcars-readout-val" style="color:${secColor};">${w.value ?? 0}<span>${escapeHtml(w.unit ?? '')}</span></div>
-        <div class="lcars-readout-sub">${escapeHtml(w.sublabel ?? w.entityId ?? '')}</div>
+        <div class="lcars-readout-val" style="color:${secColor};${typoCss(t, t.value)}">${w.value ?? 0}<span>${escapeHtml(w.unit ?? '')}</span></div>
+        <div class="lcars-readout-sub" style="${typoCss(t, t.sublabel)}">${escapeHtml(w.sublabel ?? w.entityId ?? '')}</div>
       </div>
     </div>`;
     }
@@ -244,7 +271,7 @@ ${footerHtml}
             100,
             Math.max(4, b.value)
           )}%;background:${bc};"></div></div>
-          <span>${escapeHtml(b.label)}</span>
+          <span style="${typoCss(t, t.value)}">${escapeHtml(b.label)}</span>
         </div>`;
         })
         .join('\n');
@@ -265,7 +292,7 @@ ${footerHtml}
       return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
       <div class="lcars-readout-body">
-        <div class="lcars-readout-val" style="color:${color};">${w.value ?? 50}<span>${escapeHtml(w.unit ?? '%')}</span></div>
+        <div class="lcars-readout-val" style="color:${color};${typoCss(t, t.value)}">${w.value ?? 50}<span>${escapeHtml(w.unit ?? '%')}</span></div>
         <div style="width:80%;height:10px;background:#1a1a1a;border-radius:999px;overflow:hidden;margin-top:8px;">
           <div style="width:${pct}%;height:100%;background:${color};"></div>
         </div>
@@ -279,8 +306,8 @@ ${footerHtml}
           const ic = resolveColor(theme, item.color);
           return `        <div class="lcars-status-row">
           <span class="lcars-status-pill" style="background:${ic};"></span>
-          <span class="lcars-status-name">${escapeHtml(item.label)}</span>
-          <span class="lcars-status-val" style="color:${ic};">${escapeHtml(item.value)}</span>
+          <span class="lcars-status-name" style="${typoCss(t, t.label)}">${escapeHtml(item.label)}</span>
+          <span class="lcars-status-val" style="color:${ic};${typoCss(t, t.value)}">${escapeHtml(item.value)}</span>
         </div>`;
         })
         .join('\n');
@@ -296,7 +323,7 @@ ${footerHtml}
           const ic = resolveColor(theme, item.color);
           return `        <li class="lcars-bullet-row">
           <span class="lcars-bullet-oval" style="background:${ic};"></span>
-          <span>${escapeHtml(item.text)}</span>
+          <span style="${typoCss(t, t.value)}">${escapeHtml(item.text)}</span>
         </li>`;
         })
         .join('\n');
@@ -310,8 +337,8 @@ ${footerHtml}
       return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
       <div class="lcars-readout-body">
-        <div class="lcars-clock-time" style="color:${color};">--:--:--</div>
-        <div class="lcars-readout-sub" style="color:${secColor};">STARDATE 79421.4</div>
+        <div class="lcars-clock-time" style="color:${color};${typoCss(t, t.value)}">--:--:--</div>
+        <div class="lcars-readout-sub" style="color:${secColor};${typoCss(t, t.sublabel)}">STARDATE 79421.4</div>
       </div>
     </div>`;
     }
@@ -338,7 +365,7 @@ ${footerHtml}
       }
       return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
-      <div class="lcars-cascade" style="color:${secColor};">47102 &nbsp; 98412 &nbsp; 00419 &nbsp; 62811<br/>11940 &nbsp; 38472 &nbsp; 71024 &nbsp; 55209</div>
+      <div class="lcars-cascade" style="color:${secColor};${typoCss(t, t.value)}">47102 &nbsp; 98412 &nbsp; 00419 &nbsp; 62811<br/>11940 &nbsp; 38472 &nbsp; 71024 &nbsp; 55209</div>
     </div>`;
     }
 
@@ -346,7 +373,7 @@ ${footerHtml}
       return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
       <div class="lcars-readout-body">
-        <div style="color:${secColor};font-size:1.1rem;letter-spacing:0.12em;">${escapeHtml(w.sublabel ?? 'SYSTEM SCHEMATIC')}</div>
+        <div style="color:${secColor};letter-spacing:0.12em;${typoCss(t, t.value)}">${escapeHtml(w.sublabel ?? 'SYSTEM SCHEMATIC')}</div>
       </div>
     </div>`;
     }
@@ -355,7 +382,7 @@ ${footerHtml}
       const imgSrc = escapeHtml(w.imageUrl || '/assets/aistudio/sfcmd_6af63a7a.png');
       return `    <div class="lcars-image-frame" style="${posStyle}border-color:${color};">
       <div class="lcars-image-top" style="background:${color};">
-        <span class="lcars-image-title" style="color:${color};">${escapeHtml(w.label)}</span>
+        <span class="lcars-image-title" style="color:${color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>
       </div>
       <div class="lcars-image-stage">
         <img src="${imgSrc}" alt="${escapeHtml(w.label)}" />
@@ -375,16 +402,16 @@ ${footerHtml}
       return `    <div class="lcars-emblem" style="${posStyle}border-color:${color};">
       <img src="${imgSrc}" alt="${escapeHtml(w.label)}" class="lcars-emblem-img" />
       <div class="lcars-emblem-copy">
-        <div class="lcars-emblem-title" style="color:${color};">${escapeHtml(w.label)}</div>
-        ${w.sublabel ? `<div class="lcars-emblem-sub" style="color:${secColor};">${escapeHtml(w.sublabel)}</div>` : ''}
+        <div class="lcars-emblem-title" style="color:${color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</div>
+        ${w.sublabel ? `<div class="lcars-emblem-sub" style="color:${secColor};${typoCss(t, t.sublabel)}">${escapeHtml(w.sublabel)}</div>` : ''}
       </div>
     </div>`;
     }
 
     case 'heading': {
       return `    <div class="lcars-heading" style="${posStyle}color:${color};text-align:${w.align ?? 'left'};">
-      <div class="title">${escapeHtml(w.label)}</div>
-      ${w.bodyText ? `<div class="sub">${escapeHtml(w.bodyText)}</div>` : ''}
+      <div class="title" style="${typoCss(t, zoneLabelSize)}">${escapeHtml(w.label)}</div>
+      ${w.bodyText ? `<div class="sub" style="${typoCss(t, t.sublabel)}">${escapeHtml(w.bodyText)}</div>` : ''}
     </div>`;
     }
 
@@ -392,8 +419,8 @@ ${footerHtml}
       return `    <blockquote class="lcars-blockquote" style="${posStyle}">
       <div class="lcars-blockquote-bar" style="background:${color};"></div>
       <div class="lcars-blockquote-content">
-        <div class="lcars-blockquote-title" style="color:${color};">${escapeHtml(w.label)}</div>
-        <p style="color:${secColor};">${escapeHtml(w.bodyText ?? '')}</p>
+        <div class="lcars-blockquote-title" style="color:${color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</div>
+        <p style="color:${secColor};${typoCss(t, t.sublabel)}">${escapeHtml(w.bodyText ?? '')}</p>
       </div>
     </blockquote>`;
     }
@@ -402,7 +429,7 @@ ${footerHtml}
 
 export function exportToStandaloneHtml(doc: LayoutDocument): string {
   const theme = LCARS_THEMES[doc.config.themeId];
-  const widgetsHtml = doc.widgets.map((w) => renderWidgetHtml(w, doc.config.themeId)).join('\n');
+  const widgetsHtml = doc.widgets.map((w) => renderWidgetHtml(w, doc)).join('\n');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -437,7 +464,7 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
       grid-template-columns: repeat(${doc.config.columns}, minmax(0, 1fr));
       grid-auto-rows: ${doc.config.rowHeight}px;
       gap: ${doc.config.gap}px;
-      max-width: 1400px;
+      max-width: ${doc.config.targetWidth ?? 1400}px;
       margin: 0 auto;
     }
     .lcars-elbow { position: relative; overflow: hidden; }
@@ -590,6 +617,9 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
   const lines: string[] = [
     `# LCARdS / HA-LCARS Dashboard Configuration`,
     `# Generated by LCARdS Studio`,
+    `# Note: per-widget font sizes, the type scale and canvas presets are`,
+    `# intentionally NOT exported here — HA themes control text sizes.`,
+    `# Font sizes live in the JSON export and the HTML export.`,
     `title: "${doc.config.title}"`,
     `views:`,
     `  - title: "${doc.config.title}"`,

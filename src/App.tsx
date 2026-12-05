@@ -54,6 +54,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isPreview, setIsPreview] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
+  const [zoom, setZoom] = useState(1); // editor-only zoom, 0.5–1.5
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [showExport, setShowExport] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
@@ -446,6 +447,29 @@ export default function App() {
                 </button>
               )}
 
+              {/* Canvas Zoom (editor only, 50–150%) */}
+              {!isPreview && (
+                <label
+                  className="inline-flex items-center gap-1.5 text-xs text-neutral-400"
+                  title="Canvas zoom — editor only, never affects the layout"
+                >
+                  <span className="hidden sm:inline">Zoom</span>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={1.5}
+                    step={0.1}
+                    value={zoom}
+                    onChange={(e) => setZoom(Number(e.target.value))}
+                    aria-label="Canvas zoom"
+                    className="w-20 accent-[#FF9900]"
+                  />
+                  <span className="text-neutral-300 tabular-nums w-9">
+                    {Math.round(zoom * 100)}%
+                  </span>
+                </label>
+              )}
+
               {/* LCARS Audio Feedback Toggle */}
               <button
                 type="button"
@@ -483,6 +507,7 @@ export default function App() {
             selectedId={selectedId}
             isPreview={isPreview}
             showGrid={showGrid}
+            zoom={zoom}
             draggingCatalogType={draggingCatalogType}
             onSelectWidget={setSelectedId}
             onDropNewWidget={handleDropNewWidget}

@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Download, Upload, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, Upload, X } from 'lucide-react';
 import { LayoutDocument } from '../../types/lcars';
+import { LCARS_THEMES } from '../../data/themes';
+import {
+  getLayoutReadabilityIssues,
+  getThemeContrastIssues,
+} from '../../utils/typography';
 import {
   LayoutImportError,
   exportToLcardsYaml,
@@ -31,6 +36,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     if (tab === 'yaml') return exportToLcardsYaml(document);
     return jsonInput;
   }, [tab, document, jsonInput]);
+
+  // Readability report (§4.1): warnings only, never blocking.
+  const readabilityIssues = useMemo(
+    () => getLayoutReadabilityIssues(document.widgets),
+    [document.widgets]
+  );
+  const contrastIssues = useMemo(
+    () => getThemeContrastIssues(LCARS_THEMES[document.config.themeId]),
+    [document.config.themeId]
+  );
 
   const handleCopy = async () => {
     try {
@@ -160,6 +175,41 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         <div className="flex-1 min-h-0 p-4 overflow-hidden flex flex-col">
+          {/* Readability report */}
+          <div className="mb-3 rounded-lg border border-[#232836] bg-[#090B0F] px-3.5 py-2.5 max-h-40 overflow-y-auto shrink-0">
+            <h3 className="text-xs font-semibold text-neutral-200 mb-1">
+              Readability report
+            </h3>
+            {readabilityIssues.length === 0 && contrastIssues.length === 0 ? (
+              <p className="text-xs text-emerald-400">
+                No readability issues — every label is ≥ 16px and every sublabel ≥ 14px.
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {readabilityIssues.map((issue, idx) => (
+                  <li
+                    key={`${issue.widgetId}-${issue.role}-${idx}`}
+                    className={`text-xs leading-relaxed ${
+                      issue.severity === 'below-minimum' ? 'text-red-400' : 'text-amber-400'
+                    }`}
+                  >
+                    <AlertTriangle className="w-3 h-3 inline mr-1 -mt-0.5" />
+                    {issue.widgetLabel} — {issue.message}
+                  </li>
+                ))}
+                {contrastIssues.map((issue) => (
+                  <li key={issue.token} className="text-xs text-amber-400 leading-relaxed">
+                    <AlertTriangle className="w-3 h-3 inline mr-1 -mt-0.5" />
+                    Theme: {issue.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-[11px] text-neutral-500 mt-1.5">
+              Warnings only — sizes are freely adjustable and nothing here blocks export.
+            </p>
+          </div>
+
           {tab === 'json' ? (
             <>
               <textarea

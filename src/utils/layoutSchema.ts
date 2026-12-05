@@ -167,6 +167,22 @@ const widgetSchema = z.object({
   cascadeBullets: z.boolean().optional(),
   bodyText: z.string().optional(),
   imageUrl: z.string().optional(),
+
+  // Typography options (Phase 1, §4.1). Positive numbers only — no hard
+  // readability minimum is enforced; warnings live in the editor instead.
+  fontSize: z.number().positive().max(500).optional(),
+  labelSize: z.number().positive().max(500).optional(),
+  sublabelSize: z.number().positive().max(500).optional(),
+  fontSizePercent: z.number().min(1).max(100).optional(),
+  stretch: z.number().min(1).max(100).optional(),
+  lineHeight: z.number().min(0.5).max(3).optional(),
+  fontWeight: z.union([z.literal(400), z.literal(600), z.literal(700)]).optional(),
+  letterSpacing: z.number().min(-5).max(50).optional(),
+});
+
+const typeScaleSchema = z.object({
+  base: z.number().min(8).max(32),
+  ratio: z.union([z.literal(1.2), z.literal(1.25)]),
 });
 
 const canvasConfigSchema = z.object({
@@ -176,6 +192,9 @@ const canvasConfigSchema = z.object({
   rowHeight: z.number().int().min(8).max(256),
   gap: z.number().int().min(0).max(64),
   themeId: themeIdSchema,
+  typeScale: typeScaleSchema.optional(),
+  targetWidth: z.number().int().min(320).max(3840).optional(),
+  targetHeight: z.number().int().min(240).max(2160).optional(),
 });
 
 const layoutVersionSchema = z.union([z.literal(1), z.literal(2)]).optional();

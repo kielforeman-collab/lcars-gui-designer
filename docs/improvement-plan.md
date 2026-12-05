@@ -317,6 +317,21 @@ control at all (§1.4.1).
   `text-black` classes in `LcarsWidgetRenderer.tsx` with `theme.textOnBlock` so
   rendered text matches the theme palette, then add a WCAG contrast check for
   text-on-block colours per theme and flag failures.
+
+  > **Kiel's decision (Dec 5, 2026):** the 16 px label size is the **default,
+  > not a hard lock**. Font size is freely adjustable to any value — no floor is
+  > enforced in code (no 12 px hard limit either). Going below 16 px shows a
+  > readability warning (below the recommended floor for a 10-inch touchscreen
+  > at arm's length); below 12 px shows a stronger warning (below the
+  > accessibility minimum). Warnings only, never blocking. New widgets ship
+  > with `labelSize: 16` (and the other roles at their floors) via the catalog
+  > defaults; existing widgets keep today's sizes so saved layouts render
+  > unchanged, and the report flags their below-floor sizes.
+  >
+  > Terminology note: the plan's named type-scale step `label` is 14 px, but
+  > the label *role* default for new widgets is 16 px (the `body` step). The
+  > step names and the role defaults are different things — don't conflate
+  > them.
 - **Line height, weight, letter spacing.** Add `lineHeight?`, `fontWeight?`
   (400/600/700 only), `letterSpacing?` as optional per-widget fields, exposed in
   the same Typography section. Keep the palette to two weights by default.
