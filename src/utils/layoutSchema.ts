@@ -51,7 +51,17 @@ const themeIdSchema = z.enum([
   'lower-decks-padd',
   'nemesis-blue',
   'red-alert',
+  'custom',
 ]);
+
+// Custom theme (Phase 4, §4.5): a full palette stored on the document so
+// a layout is self-contained. Token names must match the built-ins
+// (primary, secondary, accent, info, highlight, muted, ice, alert) so
+// OpenSolarPi and the Studio can share a theme file.
+const hexColorSchema = z
+  .string()
+  .regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, 'expected a #rrggbb hex colour');
+
 
 const widgetTypeSchema = z.enum([
   'elbow',
@@ -101,6 +111,38 @@ const elbowStyleSchema = z.enum(['simple', 'segmented']);
 const capStyleSchema = z.enum(['pill', 'left', 'right', 'square']);
 const schematicPresetSchema = z.enum(['msd', 'warp-core', 'sensors', 'deck-plan']);
 const soundPresetSchema = z.enum(['beep1', 'beep2', 'beep3', 'beep4', 'picard-key']);
+
+// Custom theme schema (Phase 4, §4.5). Declared here, after
+// soundPresetSchema, so the defaultSound field resolves.
+const customThemeSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  era: z.string(),
+  background: hexColorSchema,
+  textOnDark: hexColorSchema,
+  textOnBlock: hexColorSchema,
+  defaultSound: soundPresetSchema,
+  colors: z.object({
+    primary: hexColorSchema,
+    secondary: hexColorSchema,
+    accent: hexColorSchema,
+    info: hexColorSchema,
+    highlight: hexColorSchema,
+    muted: hexColorSchema,
+    ice: hexColorSchema,
+    alert: hexColorSchema,
+  }),
+  colorLabels: z.object({
+    primary: z.string(),
+    secondary: z.string(),
+    accent: z.string(),
+    info: z.string(),
+    highlight: z.string(),
+    muted: z.string(),
+    ice: z.string(),
+    alert: z.string(),
+  }),
+});
 
 const buttonGroupItemSchema = z.object({
   id: z.string().min(1),
@@ -194,6 +236,13 @@ const widgetSchema = z.object({
   secondaryColor: colorTokenSchema.optional(),
   sound: soundPresetSchema.optional(),
 
+  // Editing options (Phase 4, §4.3). Padding is an inner inset in px
+  // (0–64); opacity is a 0–1 multiplier (0.05 keeps the widget findable).
+  locked: z.boolean().optional(),
+  hidden: z.boolean().optional(),
+  padding: z.number().int().min(0).max(64).optional(),
+  opacity: z.number().min(0.05).max(1).optional(),
+
   // Structural options
   corner: elbowCornerSchema.optional(),
   elbowBarSize: z.number().int().min(1).optional(),
@@ -268,6 +317,8 @@ const canvasConfigSchema = z.object({
   rowHeight: z.number().int().min(8).max(256),
   gap: z.number().int().min(0).max(64),
   themeId: themeIdSchema,
+  customTheme: customThemeSchema.optional(),
+  snapToGrid: z.boolean().optional(),
   typeScale: typeScaleSchema.optional(),
   targetWidth: z.number().int().min(320).max(3840).optional(),
   targetHeight: z.number().int().min(240).max(2160).optional(),

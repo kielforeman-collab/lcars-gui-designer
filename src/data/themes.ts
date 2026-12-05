@@ -1,4 +1,4 @@
-import { LcarsColorToken, LcarsThemeId, LcarsThemePalette } from '../types/lcars';
+import { CustomTheme, LcarsColorToken, LcarsThemeId, LcarsThemePalette } from '../types/lcars';
 
 // Exact color values extracted from the uploaded TheLCARS.com Version 26 theme CSS files
 export const LCARS_THEMES: Record<LcarsThemeId, LcarsThemePalette> = {
@@ -222,4 +222,118 @@ export const COLOR_TOKENS: LcarsColorToken[] = [
 
 export function resolveColor(theme: LcarsThemePalette, token: LcarsColorToken): string {
   return theme.colors[token] ?? theme.colors.primary;
+}
+
+/**
+ * The palette the canvas actually renders with (Phase 4, §4.5). When the
+ * document selects the 'custom' theme and carries one, the custom theme
+ * wins; otherwise the built-in theme for `themeId` applies (classic as
+ * the fallback for an unknown id).
+ */
+export function resolveTheme(config: {
+  themeId: LcarsThemeId | 'custom';
+  customTheme?: CustomTheme;
+}): LcarsThemePalette {
+  if (config.themeId === 'custom' && config.customTheme) {
+    const custom = config.customTheme;
+    return {
+      ...custom,
+      id: 'custom' as LcarsThemeId,
+    };
+  }
+  return LCARS_THEMES[config.themeId as LcarsThemeId] ?? LCARS_THEMES.classic;
+}
+
+/** Duplicate a built-in (or the active) palette into an editable custom theme (§4.5). */
+export function createCustomTheme(
+  base: LcarsThemePalette,
+  name: string,
+): CustomTheme {
+  return {
+    ...JSON.parse(JSON.stringify(base)),
+    id: `custom-${Date.now().toString(36)}`,
+    name: name || `${base.name} (custom)`,
+    era: 'Custom theme',
+  } as CustomTheme;
+}
+
+/** Strict `#rrggbb` (or `#rgb`) hex, for the theme editor's text inputs. */
+export function isValidHexColor(value: string): boolean {
+  return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value.trim());
+}
+
+/** Token names a theme file must carry (must match the built-ins, §4.5). */
+export const CUSTOM_THEME_TOKENS: LcarsColorToken[] = [
+  'primary',
+  'secondary',
+  'accent',
+  'info',
+  'highlight',
+  'muted',
+  'ice',
+  'alert',
+];
+
+/**
+ * Parse a custom theme from imported JSON text (§4.5 theme import).
+ * Throws a plain Error naming the first problem found.
+ */
+export function parseCustomThemeJson(text: string): CustomTheme {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('Not valid JSON.');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error('Expected a theme object.');
+  }
+  const t = parsed as Record<string, unknown>;
+  if (typeof t.name !== 'string' || !t.name.trim()) {
+    throw new Error('Theme needs a name.');
+  }
+  const colors = t.colors as Record<string, unknown> | undefined;
+  if (!colors || typeof colors !== 'object') {
+    throw new Error('Theme needs a colors object with all 8 tokens.');
+  }
+  for (const token of CUSTOM_THEME_TOKENS) {
+    const value = colors[token];
+    if (typeof value !== 'string' || !isValidHexColor(value)) {
+      throw new Error(`Color "${token}" must be a #rrggbb hex value.`);
+    }
+  }
+  const colorLabels = (t.colorLabels ?? {}) as Record<string, unknown>;
+  const palette: CustomTheme = {
+    id: typeof t.id === 'string' && t.id ? t.id : `custom-${Date.now().toString(36)}`,
+    name: t.name.trim(),
+    era: typeof t.era === 'string' ? t.era : 'Custom theme',
+    background: typeof t.background === 'string' && isValidHexColor(t.background) ? t.background : '#000000',
+    textOnDark: typeof t.textOnDark === 'string' && isValidHexColor(t.textOnDark) ? t.textOnDark : '#ffffff',
+    textOnBlock: typeof t.textOnBlock === 'string' && isValidHexColor(t.textOnBlock) ? t.textOnBlock : '#000000',
+    defaultSound: ['beep1', 'beep2', 'beep3', 'beep4', 'picard-key'].includes(t.defaultSound as string)
+      ? (t.defaultSound as CustomTheme['defaultSound'])
+      : 'beep1',
+    colors: Object.fromEntries(
+      CUSTOM_THEME_TOKENS.map((token) => [token, colors[token] as string]),
+    ) as Record<LcarsColorToken, string>,
+    colorLabels: Object.fromEntries(
+      CUSTOM_THEME_TOKENS.map((token) => [
+        token,
+        typeof colorLabels[token] === 'string' ? colorLabels[token] : token,
+      ]),
+    ) as Record<LcarsColorToken, string>,
+  };
+  return palette;
+}
+
+/** Download a custom theme as JSON, so OpenSolarPi and the Studio can share it (§4.5). */
+export function downloadCustomThemeJson(custom: CustomTheme): void {
+  const slug = custom.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'custom-theme';
+  const blob = new Blob([JSON.stringify(custom, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = window.document.createElement('a');
+  a.href = url;
+  a.download = `${slug}.lcars-theme.json`;
+  a.click();
+  URL.revokeObjectURL(url);
 }

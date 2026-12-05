@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { PowerFlowNodeKind } from '../types/lcars';
 import {
   POWER_FLOW_KIND_COLORS,
   STATUS_STRIP_MAX_ITEMS,
@@ -108,6 +109,37 @@ describe('presets', () => {
     expect(gen!.state).toBe('standby');
     // Off-grid: the mockup has no grid node at all.
     expect(nodes.some((n) => n.kind === 'grid')).toBe(false);
+  });
+
+  it('battery lines up directly under the home load, mirroring the solar/generator stack (Kiel symmetry correction, Dec 5 2026)', () => {
+    for (const preset of ['solar-home', 'solar-battery', 'grid-tied'] as const) {
+      const nodes = powerFlowPresetNodes(preset);
+      const battery = nodes.find((n) => n.kind === 'battery');
+      const home = nodes.find((n) => n.kind === 'load');
+      expect(battery).toBeDefined();
+      expect(home).toBeDefined();
+      // Same x as the home load, below it.
+      expect(battery!.x).toBe(home!.x);
+      expect(battery!.y).toBeGreaterThan(home!.y);
+    }
+    // Where the left column has a second node, the two columns mirror
+    // exactly: same y on each row. (solar-home: generator; grid-tied:
+    // grid — grid-tied has no generator node.)
+    const mirror: { preset: 'solar-home' | 'grid-tied'; lowerLeft: PowerFlowNodeKind }[] = [
+      { preset: 'solar-home', lowerLeft: 'generator' },
+      { preset: 'grid-tied', lowerLeft: 'grid' },
+    ];
+    for (const { preset, lowerLeft } of mirror) {
+      const nodes = powerFlowPresetNodes(preset);
+      const battery = nodes.find((n) => n.kind === 'battery')!;
+      const home = nodes.find((n) => n.kind === 'load')!;
+      const lower = nodes.find((n) => n.kind === lowerLeft)!;
+      const solar = nodes.find((n) => n.kind === 'solar')!;
+      expect(battery.y).toBe(lower.y);
+      expect(home.y).toBe(solar.y);
+      expect(battery.x).toBe(home.x);
+      expect(lower.x).toBe(solar.x);
+    }
   });
 
   it('grid-tied keeps the grid as a source on the left', () => {

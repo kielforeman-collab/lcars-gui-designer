@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalDistributeCenter,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalDistributeCenter,
   Code2,
   Eye,
   Grid3X3,
   LayoutTemplate,
+  Magnet,
   Pencil,
   Redo2,
+  Save,
   Trash2,
   Undo2,
   Volume2,
@@ -14,64 +24,70 @@ import {
 import { CanvasStage } from './components/builder/CanvasStage';
 import { ExportModal } from './components/builder/ExportModal';
 import { InspectorSidebar } from './components/builder/InspectorSidebar';
+import { LayoutsModal } from './components/builder/LayoutsModal';
 import { PaletteSidebar } from './components/builder/PaletteSidebar';
 import { TemplatesModal } from './components/builder/TemplatesModal';
 import { getCatalogItem } from './data/catalog';
 import { LAYOUT_TEMPLATES } from './data/templates';
-import { LCARS_THEME_LIST, LCARS_THEMES } from './data/themes';
+import { LCARS_THEME_LIST, resolveTheme } from './data/themes';
 import {
   CanvasConfig,
   LcarsThemeId,
   LcarsWidget,
   LayoutDocument,
+  LayoutStore,
   WidgetType,
 } from './types/lcars';
-import { clampRect, createWidgetId, findOpenSlot } from './utils/grid';
-import { parseLayoutJson } from './utils/layoutSchema';
+import { alignRects, clampRect, createWidgetId, distributeRects, duplicateOffsetSlot, findOpenSlot } from './utils/grid';
+import {
+  createLayout,
+  deleteLayout,
+  duplicateLayout,
+  loadLayoutStore,
+  renameLayout,
+  saveLayoutStore,
+} from './utils/layoutStore';
 import { LcarsTone, playLcarsTone } from './utils/sound';
-
-const STORAGE_KEY = 'lcards_studio_layout_v1';
-
-function loadInitialDocument(): LayoutDocument {
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      // Validates and migrates v1 layouts to v2; corrupt saves fall through
-      // to the default template below.
-      return parseLayoutJson(saved);
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return JSON.parse(JSON.stringify(LAYOUT_TEMPLATES[0].document)) as LayoutDocument;
-}
+import type { AlignMode, DistributeAxis } from './utils/grid';
 
 export default function App() {
-  const [doc, setDoc] = useState<LayoutDocument>(loadInitialDocument);
+  // Named-layout store (§4.4): a map of name → document. The editor holds
+  // the active layout's document; switching layouts swaps it.
+  const [store, setStore] = useState<LayoutStore>(() =>
+    loadLayoutStore(JSON.parse(JSON.stringify(LAYOUT_TEMPLATES[0].document)) as LayoutDocument),
+  );
+  const doc: LayoutDocument =
+    store.layouts[store.activeName] ?? Object.values(store.layouts)[0];
   const [past, setPast] = useState<LayoutDocument[]>([]);
   const [future, setFuture] = useState<LayoutDocument[]>([]);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Multi-select (§4.3). The Inspector shows the last-selected widget;
+  // `selectedWidgets` is the full set. Kept in selection order.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedId = selectedIds.length > 0 ? selectedIds[selectedIds.length - 1] : null;
+  const selectedWidget = doc.widgets.find((w) => w.id === selectedId) ?? null;
+  const selectedWidgets = doc.widgets.filter((w) => selectedIds.includes(w.id));
+
   const [isPreview, setIsPreview] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [zoom, setZoom] = useState(1); // editor-only zoom, 0.5–1.5
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [showExport, setShowExport] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showLayouts, setShowLayouts] = useState(false);
   const [draggingCatalogType, setDraggingCatalogType] = useState<WidgetType | null>(null);
   const [previousThemeBeforeAlert, setPreviousThemeBeforeAlert] = useState<LcarsThemeId>('classic');
 
-  const theme = LCARS_THEMES[doc.config.themeId] ?? LCARS_THEMES.classic;
-  const selectedWidget = doc.widgets.find((w) => w.id === selectedId) ?? null;
+  // Copy/paste buffer (§4.3): clipboard text plus an in-memory fallback
+  // for browsers that block clipboard access.
+  const clipboardRef = useRef<LcarsWidget[] | null>(null);
 
-  // Persist layout automatically
+  const theme = resolveTheme(doc.config);
+
+  // Persist the whole store automatically (migration included).
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(doc));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [doc]);
+    saveLayoutStore(store);
+  }, [store]);
 
   const triggerTone = useCallback(
     (tone: LcarsTone) => {
@@ -90,12 +106,24 @@ export default function App() {
     });
   }, []);
 
+  // `doc` is derived from the store; this is the single place that writes
+  // the active layout's document back into the store.
+  function setDoc(updater: (prev: LayoutDocument) => LayoutDocument): void {
+    setStore((prev) => ({
+      ...prev,
+      layouts: { ...prev.layouts, [prev.activeName]: updater(prev.layouts[prev.activeName]) },
+    }));
+  }
+
   const handleUndo = useCallback(() => {
     setPast((prevPast) => {
       if (prevPast.length === 0) return prevPast;
       const previous = prevPast[prevPast.length - 1];
       setFuture((f) => [doc, ...f.slice(0, 39)]);
-      setDoc(previous);
+      setStore((prev) => ({
+        ...prev,
+        layouts: { ...prev.layouts, [prev.activeName]: previous },
+      }));
       return prevPast.slice(0, -1);
     });
   }, [doc]);
@@ -105,7 +133,10 @@ export default function App() {
       if (prevFuture.length === 0) return prevFuture;
       const next = prevFuture[0];
       setPast((p) => [...p.slice(-39), doc]);
-      setDoc(next);
+      setStore((prev) => ({
+        ...prev,
+        layouts: { ...prev.layouts, [prev.activeName]: next },
+      }));
       return prevFuture.slice(1);
     });
   }, [doc]);
@@ -140,6 +171,104 @@ export default function App() {
     []
   );
 
+  /** Apply one patch to several widgets in a single history entry (§4.3). */
+  const handleUpdateWidgets = useCallback(
+    (ids: string[], patch: Partial<LcarsWidget>, recordHistory = true) => {
+      setDoc((prev) => {
+        const nextWidgets = prev.widgets.map((w) => {
+          if (!ids.includes(w.id)) return w;
+          const merged = { ...w, ...patch };
+          const clamped = clampRect(merged, prev.config);
+          return { ...merged, ...clamped };
+        });
+        const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
+        if (recordHistory) {
+          setPast((h) => [...h.slice(-39), prev]);
+          setFuture([]);
+        }
+        return nextDoc;
+      });
+    },
+    []
+  );
+
+  /** Move several widgets by the same cell delta, skipping locked ones (§4.3). */
+  const handleMoveWidgets = useCallback(
+    (ids: string[], dCol: number, dRow: number) => {
+      if (dCol === 0 && dRow === 0) return;
+      setDoc((prev) => {
+        const nextWidgets = prev.widgets.map((w) => {
+          if (!ids.includes(w.id) || w.locked) return w;
+          const clamped = clampRect(
+            { col: w.col + dCol, row: w.row + dRow, colSpan: w.colSpan, rowSpan: w.rowSpan },
+            prev.config,
+          );
+          return { ...w, ...clamped };
+        });
+        const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
+        setPast((h) => [...h.slice(-39), prev]);
+        setFuture([]);
+        return nextDoc;
+      });
+    },
+    []
+  );
+
+  const handleAlignWidgets = useCallback(
+    (mode: AlignMode) => {
+      const rects = alignRects(doc.widgets, selectedIds, mode, doc.config);
+      if (rects.size === 0) return;
+      setDoc((prev) => {
+        const nextWidgets = prev.widgets.map((w) => {
+          const r = rects.get(w.id);
+          return r ? { ...w, ...r } : w;
+        });
+        const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
+        setPast((h) => [...h.slice(-39), prev]);
+        setFuture([]);
+        return nextDoc;
+      });
+      triggerTone('tick');
+    },
+    [doc, selectedIds, triggerTone]
+  );
+
+  const handleDistributeWidgets = useCallback(
+    (axis: DistributeAxis) => {
+      const rects = distributeRects(doc.widgets, selectedIds, axis, doc.config);
+      if (rects.size === 0) return;
+      setDoc((prev) => {
+        const nextWidgets = prev.widgets.map((w) => {
+          const r = rects.get(w.id);
+          return r ? { ...w, ...r } : w;
+        });
+        const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
+        setPast((h) => [...h.slice(-39), prev]);
+        setFuture([]);
+        return nextDoc;
+      });
+      triggerTone('tick');
+    },
+    [doc, selectedIds, triggerTone]
+  );
+
+  /** Z-order (§4.3): paint order is the widgets array order. */
+  const handleReorderWidget = useCallback(
+    (id: string, direction: 'forward' | 'backward' | 'front' | 'back') => {
+      const idx = doc.widgets.findIndex((w) => w.id === id);
+      if (idx < 0) return;
+      const widgets = [...doc.widgets];
+      const [item] = widgets.splice(idx, 1);
+      if (direction === 'forward') widgets.splice(Math.min(widgets.length, idx + 1), 0, item);
+      else if (direction === 'backward') widgets.splice(Math.max(0, idx - 1), 0, item);
+      else if (direction === 'front') widgets.push(item);
+      else widgets.unshift(item);
+      commitDocument({ ...doc, widgets });
+      triggerTone('tick');
+    },
+    [doc, commitDocument, triggerTone]
+  );
+
   const handleDropNewWidget = useCallback(
     (type: WidgetType, col: number, row: number) => {
       const catalog = getCatalogItem(type);
@@ -151,7 +280,7 @@ export default function App() {
         ...doc,
         widgets: [...doc.widgets, created],
       });
-      setSelectedId(id);
+      setSelectedIds([id]);
       triggerTone('drop');
     },
     [doc, commitDocument, triggerTone]
@@ -171,11 +300,12 @@ export default function App() {
     [doc.widgets, doc.config, handleDropNewWidget]
   );
 
+  /** Duplicate-with-offset (§4.3): one cell down-right when free, else the first open slot. */
   const handleDuplicateWidget = useCallback(
     (id: string) => {
       const source = doc.widgets.find((w) => w.id === id);
       if (!source) return;
-      const slot = findOpenSlot(doc.widgets, source.colSpan, source.rowSpan, doc.config);
+      const slot = duplicateOffsetSlot(doc.widgets, source, doc.config);
       const newId = createWidgetId(source.type);
       const clone: LcarsWidget = {
         ...JSON.parse(JSON.stringify(source)),
@@ -187,19 +317,46 @@ export default function App() {
         ...doc,
         widgets: [...doc.widgets, clone],
       });
-      setSelectedId(newId);
+      setSelectedIds([newId]);
       triggerTone('confirm');
     },
     [doc, commitDocument, triggerTone]
   );
 
-  const handleDeleteWidget = useCallback(
-    (id: string) => {
+  const handleDuplicateWidgets = useCallback(
+    (ids: string[]) => {
+      let nextDoc = doc;
+      const newIds: string[] = [];
+      for (const id of ids) {
+        const source = nextDoc.widgets.find((w) => w.id === id);
+        if (!source) continue;
+        const slot = duplicateOffsetSlot(nextDoc.widgets, source, nextDoc.config);
+        const newId = createWidgetId(source.type);
+        const clone: LcarsWidget = {
+          ...JSON.parse(JSON.stringify(source)),
+          id: newId,
+          col: slot.col,
+          row: slot.row,
+        };
+        nextDoc = { ...nextDoc, widgets: [...nextDoc.widgets, clone] };
+        newIds.push(newId);
+      }
+      if (newIds.length === 0) return;
+      commitDocument(nextDoc);
+      setSelectedIds(newIds);
+      triggerTone('confirm');
+    },
+    [doc, commitDocument, triggerTone]
+  );
+
+  const handleDeleteWidgets = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
       commitDocument({
         ...doc,
-        widgets: doc.widgets.filter((w) => w.id !== id),
+        widgets: doc.widgets.filter((w) => !ids.includes(w.id)),
       });
-      setSelectedId((cur) => (cur === id ? null : cur));
+      setSelectedIds((cur) => cur.filter((id) => !ids.includes(id)));
       triggerTone('tick');
     },
     [doc, commitDocument, triggerTone]
@@ -211,24 +368,137 @@ export default function App() {
       ...doc,
       widgets: [],
     });
-    setSelectedId(null);
+    setSelectedIds([]);
   }, [doc, commitDocument]);
 
+  /** Copy the selection as JSON (§4.3) — clipboard plus in-memory fallback. */
+  const handleCopyWidgets = useCallback(
+    async (ids: string[]) => {
+      const widgets = doc.widgets.filter((w) => ids.includes(w.id));
+      if (widgets.length === 0) return;
+      clipboardRef.current = JSON.parse(JSON.stringify(widgets));
+      try {
+        await navigator.clipboard.writeText(
+          JSON.stringify({ lcarsWidgets: widgets }, null, 2),
+        );
+      } catch {
+        // Clipboard blocked — the in-memory buffer still pastes.
+      }
+      triggerTone('tick');
+    },
+    [doc, triggerTone]
+  );
+
+  /** Paste copied widgets, offset as a group into the first open slot. */
+  const handlePasteWidgets = useCallback(async () => {
+    let widgets: LcarsWidget[] | null = clipboardRef.current;
+    if (!widgets) {
+      try {
+        const text = await navigator.clipboard.readText();
+        const parsed: unknown = JSON.parse(text);
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          Array.isArray((parsed as { lcarsWidgets?: unknown }).lcarsWidgets)
+        ) {
+          widgets = (parsed as { lcarsWidgets: LcarsWidget[] }).lcarsWidgets;
+        }
+      } catch {
+        widgets = null;
+      }
+    }
+    if (!widgets || widgets.length === 0) return;
+    const clones: LcarsWidget[] = widgets.map((w) => ({
+      ...JSON.parse(JSON.stringify(w)),
+      id: createWidgetId(w.type),
+    }));
+    const minCol = Math.min(...clones.map((w) => w.col));
+    const minRow = Math.min(...clones.map((w) => w.row));
+    const spanCol = Math.max(...clones.map((w) => w.col + w.colSpan - 1)) - minCol + 1;
+    const spanRow = Math.max(...clones.map((w) => w.row + w.rowSpan - 1)) - minRow + 1;
+    const slot = findOpenSlot(doc.widgets, spanCol, spanRow, doc.config);
+    const placed = clones.map((w) => ({
+      ...w,
+      col: slot.col + (w.col - minCol),
+      row: slot.row + (w.row - minRow),
+    }));
+    commitDocument({
+      ...doc,
+      widgets: [...doc.widgets, ...placed],
+    });
+    setSelectedIds(placed.map((w) => w.id));
+    triggerTone('confirm');
+  }, [doc, commitDocument, triggerTone]);
+
   const handleTriggerRedAlert = useCallback(() => {
-    setDoc((prev) => {
-      if (prev.config.themeId === 'red-alert') {
+    setStore((prev) => {
+      const active = prev.layouts[prev.activeName];
+      if (active.config.themeId === 'red-alert') {
         return {
           ...prev,
-          config: { ...prev.config, themeId: previousThemeBeforeAlert },
+          layouts: {
+            ...prev.layouts,
+            [prev.activeName]: {
+              ...active,
+              config: { ...active.config, themeId: previousThemeBeforeAlert },
+            },
+          },
         };
       }
-      setPreviousThemeBeforeAlert(prev.config.themeId);
+      setPreviousThemeBeforeAlert(active.config.themeId as LcarsThemeId);
       return {
         ...prev,
-        config: { ...prev.config, themeId: 'red-alert' },
+        layouts: {
+          ...prev.layouts,
+          [prev.activeName]: {
+            ...active,
+            config: { ...active.config, themeId: 'red-alert' },
+          },
+        },
       };
     });
   }, [previousThemeBeforeAlert]);
+
+  // --- Named layouts (§4.4) -------------------------------------------------
+
+  const handleSwitchLayout = useCallback((name: string) => {
+    setStore((prev) => (prev.layouts[name] ? { ...prev, activeName: name } : prev));
+    setSelectedIds([]);
+    setPast([]);
+    setFuture([]);
+  }, []);
+
+  const handleCreateLayout = useCallback((name: string) => {
+    setStore((prev) => createLayout(prev, name, prev.layouts[prev.activeName]));
+    setSelectedIds([]);
+    setPast([]);
+    setFuture([]);
+  }, []);
+
+  const handleRenameLayout = useCallback((oldName: string, newName: string) => {
+    setStore((prev) => renameLayout(prev, oldName, newName));
+  }, []);
+
+  const handleDuplicateLayout = useCallback((name: string) => {
+    setStore((prev) => duplicateLayout(prev, name));
+    setSelectedIds([]);
+    setPast([]);
+    setFuture([]);
+  }, []);
+
+  const handleDeleteLayout = useCallback((name: string) => {
+    setStore((prev) => deleteLayout(prev, name));
+    setSelectedIds([]);
+    setPast([]);
+    setFuture([]);
+  }, []);
+
+  const handleLoadLayoutDocument = useCallback((name: string, loaded: LayoutDocument) => {
+    setStore((prev) => createLayout(prev, name, loaded));
+    setSelectedIds([]);
+    setPast([]);
+    setFuture([]);
+  }, []);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -253,34 +523,49 @@ export default function App() {
         }
         return;
       }
-      if (mod && e.key.toLowerCase() === 'd' && selectedId && !isPreview) {
+      if (mod && e.key.toLowerCase() === 'c' && selectedIds.length > 0 && !isPreview) {
         e.preventDefault();
-        handleDuplicateWidget(selectedId);
+        void handleCopyWidgets(selectedIds);
         return;
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && !isPreview) {
+      if (mod && e.key.toLowerCase() === 'v' && !isPreview) {
         e.preventDefault();
-        handleDeleteWidget(selectedId);
+        void handlePasteWidgets();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'a' && !isPreview) {
+        e.preventDefault();
+        setSelectedIds(doc.widgets.map((w) => w.id));
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'd' && selectedIds.length > 0 && !isPreview) {
+        e.preventDefault();
+        handleDuplicateWidgets(selectedIds);
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0 && !isPreview) {
+        e.preventDefault();
+        handleDeleteWidgets(selectedIds);
         return;
       }
       if (e.key === 'Escape') {
-        setSelectedId(null);
+        setSelectedIds([]);
         return;
       }
 
-      if (selectedWidget && !isPreview) {
+      if (selectedWidgets.length > 0 && !isPreview) {
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
-          handleUpdateWidget(selectedWidget.id, { col: selectedWidget.col - 1 });
+          handleMoveWidgets(selectedIds, -1, 0);
         } else if (e.key === 'ArrowRight') {
           e.preventDefault();
-          handleUpdateWidget(selectedWidget.id, { col: selectedWidget.col + 1 });
+          handleMoveWidgets(selectedIds, 1, 0);
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
-          handleUpdateWidget(selectedWidget.id, { row: selectedWidget.row - 1 });
+          handleMoveWidgets(selectedIds, 0, -1);
         } else if (e.key === 'ArrowDown') {
           e.preventDefault();
-          handleUpdateWidget(selectedWidget.id, { row: selectedWidget.row + 1 });
+          handleMoveWidgets(selectedIds, 0, 1);
         }
       }
     };
@@ -288,15 +573,20 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    selectedId,
-    selectedWidget,
+    selectedIds,
+    selectedWidgets,
     isPreview,
     handleUndo,
     handleRedo,
-    handleDuplicateWidget,
-    handleDeleteWidget,
-    handleUpdateWidget,
+    handleDuplicateWidgets,
+    handleDeleteWidgets,
+    handleCopyWidgets,
+    handlePasteWidgets,
+    handleMoveWidgets,
+    doc,
   ]);
+
+  const snapOn = doc.config.snapToGrid !== false;
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#0A0B0E] text-[#E6E9F0] overflow-hidden">
@@ -309,6 +599,14 @@ export default function App() {
 
         {/* Zone 2: Concise Navigation Controls */}
         <nav className="flex items-center gap-6 text-xs font-medium text-neutral-300">
+          <button
+            type="button"
+            onClick={() => setShowLayouts(true)}
+            className="hover:text-white transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+          >
+            <Save className="w-3.5 h-3.5 text-neutral-400" />
+            Layouts
+          </button>
           <button
             type="button"
             onClick={() => setShowTemplates(true)}
@@ -334,7 +632,7 @@ export default function App() {
             type="button"
             onClick={() => {
               setIsPreview(true);
-              setSelectedId(null);
+              setSelectedIds([]);
               triggerTone('confirm');
             }}
             className={`transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
@@ -383,16 +681,59 @@ export default function App() {
               <span className="text-xs text-neutral-400 tabular-nums whitespace-nowrap">
                 {doc.widgets.length} widgets
               </span>
+              {selectedIds.length > 1 && (
+                <>
+                  <span className="text-neutral-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="text-xs text-[#FF9900] tabular-nums whitespace-nowrap">
+                    {selectedIds.length} selected
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {/* Align / distribute (§4.3) — visible with a multi-selection */}
+              {!isPreview && selectedIds.length >= 2 && (
+                <>
+                  <div className="flex items-center gap-0.5" role="toolbar" aria-label="Align and distribute">
+                    <button type="button" title="Align left" onClick={() => handleAlignWidgets('left')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
+                      <AlignStartVertical className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" title="Align centre horizontally" onClick={() => handleAlignWidgets('center-x')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
+                      <AlignCenterVertical className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" title="Align right" onClick={() => handleAlignWidgets('right')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
+                      <AlignEndVertical className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" title="Align top" onClick={() => handleAlignWidgets('top')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
+                      <AlignStartHorizontal className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" title="Align middle vertically" onClick={() => handleAlignWidgets('middle')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
+                      <AlignCenterHorizontal className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" title="Align bottom" onClick={() => handleAlignWidgets('bottom')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
+                      <AlignEndHorizontal className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" title="Distribute horizontally (equal spacing)" onClick={() => handleDistributeWidgets('horizontal')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
+                      <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" title="Distribute vertically (equal spacing)" onClick={() => handleDistributeWidgets('vertical')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
+                      <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="w-px h-4 bg-[#262B38]" />
+                </>
+              )}
+
               {/* Theme Switcher */}
               <label className="inline-flex items-center gap-1.5 text-xs text-neutral-400">
                 <span className="hidden sm:inline">Theme</span>
                 <select
                   value={doc.config.themeId}
                   onChange={(e) => {
-                    handleUpdateConfig({ themeId: e.target.value as LcarsThemeId });
+                    handleUpdateConfig({ themeId: e.target.value as LcarsThemeId | 'custom' });
                     triggerTone('beep');
                   }}
                   aria-label="LCARS Theme"
@@ -403,6 +744,9 @@ export default function App() {
                       {t.name}
                     </option>
                   ))}
+                  {doc.config.customTheme && (
+                    <option value="custom">{doc.config.customTheme.name}</option>
+                  )}
                 </select>
               </label>
 
@@ -429,6 +773,23 @@ export default function App() {
               </button>
 
               <div className="w-px h-4 bg-[#262B38]" />
+
+              {/* Snap-to-grid Toggle (§4.3, on by default) */}
+              {!isPreview && (
+                <button
+                  type="button"
+                  onClick={() => handleUpdateConfig({ snapToGrid: !snapOn })}
+                  title={snapOn ? 'Snap-to-grid on — drag jumps cell to cell' : 'Snap-to-grid off — drag follows the pointer, snaps on release'}
+                  className={`px-2 py-1 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    snapOn
+                      ? 'bg-[#1D2230] text-neutral-100'
+                      : 'text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  <Magnet className="w-3.5 h-3.5" />
+                  Snap
+                </button>
+              )}
 
               {/* Grid Guidelines Toggle */}
               {!isPreview && (
@@ -504,16 +865,18 @@ export default function App() {
             config={doc.config}
             widgets={doc.widgets}
             theme={theme}
-            selectedId={selectedId}
+            selectedIds={selectedIds}
             isPreview={isPreview}
             showGrid={showGrid}
             zoom={zoom}
             draggingCatalogType={draggingCatalogType}
-            onSelectWidget={setSelectedId}
+            onSelectWidgets={setSelectedIds}
             onDropNewWidget={handleDropNewWidget}
             onUpdateWidget={handleUpdateWidget}
+            onUpdateWidgets={handleUpdateWidgets}
+            onMoveWidgets={handleMoveWidgets}
             onDuplicateWidget={handleDuplicateWidget}
-            onDeleteWidget={handleDeleteWidget}
+            onDeleteWidgets={handleDeleteWidgets}
             onPlayTone={triggerTone}
             onTriggerRedAlert={handleTriggerRedAlert}
             onOpenTemplates={() => setShowTemplates(true)}
@@ -526,11 +889,16 @@ export default function App() {
             config={doc.config}
             theme={theme}
             selectedWidget={selectedWidget}
+            selectedWidgets={selectedWidgets}
             widgetCount={doc.widgets.length}
             onUpdateConfig={handleUpdateConfig}
             onUpdateWidget={handleUpdateWidget}
+            onUpdateWidgets={handleUpdateWidgets}
             onDuplicateWidget={handleDuplicateWidget}
-            onDeleteWidget={handleDeleteWidget}
+            onDeleteWidgets={handleDeleteWidgets}
+            onAlignWidgets={handleAlignWidgets}
+            onDistributeWidgets={handleDistributeWidgets}
+            onReorderWidget={handleReorderWidget}
           />
         )}
       </div>
@@ -541,7 +909,7 @@ export default function App() {
           onClose={() => setShowExport(false)}
           onImportDocument={(imported) => {
             commitDocument(imported);
-            setSelectedId(null);
+            setSelectedIds([]);
             triggerTone('confirm');
           }}
         />
@@ -552,9 +920,23 @@ export default function App() {
           onClose={() => setShowTemplates(false)}
           onSelectTemplate={(tplDoc) => {
             commitDocument(tplDoc);
-            setSelectedId(null);
+            setSelectedIds([]);
             triggerTone('confirm');
           }}
+        />
+      )}
+
+      {showLayouts && (
+        <LayoutsModal
+          store={store}
+          onClose={() => setShowLayouts(false)}
+          onSwitchLayout={handleSwitchLayout}
+          onCreateLayout={handleCreateLayout}
+          onRenameLayout={handleRenameLayout}
+          onDuplicateLayout={handleDuplicateLayout}
+          onDeleteLayout={handleDeleteLayout}
+          onLoadLayoutDocument={handleLoadLayoutDocument}
+          onPlayTone={triggerTone}
         />
       )}
     </div>

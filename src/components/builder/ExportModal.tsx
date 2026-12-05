@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Copy, Download, Upload, X } from 'lucide-react';
 import { LayoutDocument } from '../../types/lcars';
-import { LCARS_THEMES } from '../../data/themes';
+import { resolveTheme } from '../../data/themes';
 import {
   getLayoutReadabilityIssues,
   getThemeContrastIssues,
@@ -12,6 +12,7 @@ import {
   exportToStandaloneHtml,
   parseLayoutJson,
 } from '../../utils/exporters';
+import { layoutFileName } from '../../utils/layoutStore';
 
 interface ExportModalProps {
   document: LayoutDocument;
@@ -43,8 +44,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     [document.widgets]
   );
   const contrastIssues = useMemo(
-    () => getThemeContrastIssues(LCARS_THEMES[document.config.themeId]),
-    [document.config.themeId]
+    () => getThemeContrastIssues(resolveTheme(document.config)),
+    [document.config]
   );
 
   const handleCopy = async () => {
@@ -58,7 +59,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const handleDownload = () => {
-    const ext = tab === 'html' ? 'html' : tab === 'yaml' ? 'yaml' : 'json';
+    const ext = tab === 'html' ? 'html' : tab === 'yaml' ? 'yaml' : 'lcars.json';
     const mime =
       tab === 'html'
         ? 'text/html'
@@ -74,7 +75,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     const url = URL.createObjectURL(blob);
     const a = window.document.createElement('a');
     a.href = url;
-    a.download = `${slug}.${ext}`;
+    // JSON saves as .lcars.json (§4.4) — the full document, hidden widgets
+    // included; HTML/YAML exports omit hidden widgets.
+    a.download = tab === 'json' ? layoutFileName(document) : `${slug}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -219,6 +222,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 className="flex-1 w-full bg-[#090B0F] border border-[#232836] rounded-lg p-3.5 font-code text-xs text-neutral-200 resize-none focus:outline-none focus:border-[#FF9900]"
               />
               {importError && <p className="text-xs text-red-400 mt-2">{importError}</p>}
+              <p className="text-[11px] text-neutral-500 mt-2 leading-relaxed">
+                The JSON save is the full document — hidden widgets are kept here. Download it as
+                a <span className="font-code text-neutral-400">.lcars.json</span> file to keep the
+                layout in a repo, and load it back from Layouts → Load File.
+              </p>
               <div className="mt-3 flex justify-end">
                 <button
                   type="button"

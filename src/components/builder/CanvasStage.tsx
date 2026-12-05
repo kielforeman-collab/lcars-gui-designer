@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Plus, Trash2 } from 'lucide-react';
+import { Copy, Lock, Plus, Trash2 } from 'lucide-react';
 import { getCatalogItem } from '../../data/catalog';
 import {
   CanvasConfig,
@@ -15,17 +15,20 @@ interface CanvasStageProps {
   config: CanvasConfig;
   widgets: LcarsWidget[];
   theme: LcarsThemePalette;
-  selectedId: string | null;
+  /** Selection, in selection order; the last id is the Inspector's widget. */
+  selectedIds: string[];
   isPreview: boolean;
   showGrid: boolean;
   /** Editor-only zoom factor (0.5–1.5). Preview always renders at 1. */
   zoom: number;
   draggingCatalogType: WidgetType | null;
-  onSelectWidget: (id: string | null) => void;
+  onSelectWidgets: (ids: string[]) => void;
   onDropNewWidget: (type: WidgetType, col: number, row: number) => void;
   onUpdateWidget: (id: string, patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+  onUpdateWidgets: (ids: string[], patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+  onMoveWidgets: (ids: string[], dCol: number, dRow: number) => void;
   onDuplicateWidget: (id: string) => void;
-  onDeleteWidget: (id: string) => void;
+  onDeleteWidgets: (ids: string[]) => void;
   onPlayTone: (tone: LcarsTone) => void;
   onTriggerRedAlert: () => void;
   onOpenTemplates: () => void;
@@ -36,11 +39,17 @@ type InteractionState =
   | {
       kind: 'move';
       widgetId: string;
+      /** Every widget that moves with the dragged one (the selection). */
+      groupIds: string[];
       startX: number;
       startY: number;
       orig: GridRect;
       preview: GridRect;
       moved: boolean;
+      /** Raw pointer offset in unscaled px (snap-off smooth drag, §4.3). */
+      offsetX: number;
+      offsetY: number;
+      snap: boolean;
     }
   | {
       kind: 'resize';
@@ -50,22 +59,33 @@ type InteractionState =
       startY: number;
       orig: GridRect;
       preview: GridRect;
+    }
+  | {
+      kind: 'marquee';
+      startX: number;
+      startY: number;
+      curX: number;
+      curY: number;
+      additive: boolean;
+      moved: boolean;
     };
 
 export const CanvasStage: React.FC<CanvasStageProps> = ({
   config,
   widgets,
   theme,
-  selectedId,
+  selectedIds,
   isPreview,
   showGrid,
   zoom,
   draggingCatalogType,
-  onSelectWidget,
+  onSelectWidgets,
   onDropNewWidget,
   onUpdateWidget,
+  onUpdateWidgets,
+  onMoveWidgets,
   onDuplicateWidget,
-  onDeleteWidget,
+  onDeleteWidgets,
   onPlayTone,
   onTriggerRedAlert,
   onOpenTemplates,
@@ -79,6 +99,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   // sized from the measured frame height times the zoom factor.
   const [frameHeight, setFrameHeight] = useState(0);
   const activeZoom = isPreview ? 1 : zoom;
+  const snapOn = config.snapToGrid !== false;
+
+  // Hidden widgets (§4.3) never render in Live Preview; in the editor
+  // they render ghosted so they can be found and un-hidden.
+  const visibleWidgets = isPreview ? widgets.filter((w) => !w.hidden) : widgets;
 
   useEffect(() => {
     const el = frameRef.current;
@@ -92,7 +117,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
   const totalRows = useMemo(() => {
     const base = computeRequiredRows(widgets, config.rows);
-    if (interaction) {
+    if (interaction && interaction.kind !== 'marquee') {
       const bottom = interaction.preview.row + interaction.preview.rowSpan - 1;
       return Math.max(base, bottom + 1);
     }
@@ -120,7 +145,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     };
   }, [config.columns, config.gap, config.rowHeight, activeZoom]);
 
-  // Pointer move/up handling for drag-to-move and drag-to-resize
+  // Pointer move/up handling for drag-to-move, drag-to-resize and marquee
   useEffect(() => {
     if (!interaction) return;
 
@@ -133,21 +158,33 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
       if (interaction.kind === 'move') {
         if (!interaction.moved && Math.hypot(dx, dy) < 5) return;
-        const dCols = Math.round(dx / metrics.colStep);
-        const dRows = Math.round(dy / metrics.rowStep);
-        const next = clampRect(
-          {
-            col: interaction.orig.col + dCols,
-            row: interaction.orig.row + dRows,
-            colSpan: interaction.orig.colSpan,
-            rowSpan: interaction.orig.rowSpan,
-          },
-          config
-        );
-        setInteraction((prev) =>
-          prev && prev.kind === 'move' ? { ...prev, preview: next, moved: true } : prev
-        );
-      } else {
+        if (interaction.snap) {
+          const dCols = Math.round(dx / metrics.colStep);
+          const dRows = Math.round(dy / metrics.rowStep);
+          const next = clampRect(
+            {
+              col: interaction.orig.col + dCols,
+              row: interaction.orig.row + dRows,
+              colSpan: interaction.orig.colSpan,
+              rowSpan: interaction.orig.rowSpan,
+            },
+            config
+          );
+          setInteraction((prev) =>
+            prev && prev.kind === 'move'
+              ? { ...prev, preview: next, moved: true, offsetX: 0, offsetY: 0 }
+              : prev
+          );
+        } else {
+          // Snap off: the widget follows the pointer smoothly; the cell
+          // is computed once, on release.
+          setInteraction((prev) =>
+            prev && prev.kind === 'move'
+              ? { ...prev, moved: true, offsetX: dx, offsetY: dy }
+              : prev
+          );
+        }
+      } else if (interaction.kind === 'resize') {
         const dCols =
           interaction.edge === 'e' || interaction.edge === 'se'
             ? Math.round(dx / metrics.colStep)
@@ -173,27 +210,33 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               }
             : prev
         );
+      } else {
+        // Marquee drag-select (§4.3)
+        if (!interaction.moved && Math.hypot(dx, dy) < 5) return;
+        setInteraction((prev) =>
+          prev && prev.kind === 'marquee'
+            ? { ...prev, curX: e.clientX, curY: e.clientY, moved: true }
+            : prev
+        );
       }
     };
 
     const handlePointerUp = () => {
       if (interaction.kind === 'move') {
-        if (
-          interaction.moved &&
-          (interaction.preview.col !== interaction.orig.col ||
-            interaction.preview.row !== interaction.orig.row)
-        ) {
-          onUpdateWidget(
-            interaction.widgetId,
-            {
-              col: interaction.preview.col,
-              row: interaction.preview.row,
-            },
-            true
-          );
-          onPlayTone('drop');
+        if (interaction.moved) {
+          const metrics = getCellMetrics();
+          let dCols = interaction.preview.col - interaction.orig.col;
+          let dRows = interaction.preview.row - interaction.orig.row;
+          if (!interaction.snap && metrics) {
+            dCols = Math.round(interaction.offsetX / metrics.colStep);
+            dRows = Math.round(interaction.offsetY / metrics.rowStep);
+          }
+          if (dCols !== 0 || dRows !== 0) {
+            onMoveWidgets(interaction.groupIds, dCols, dRows);
+            onPlayTone('drop');
+          }
         }
-      } else {
+      } else if (interaction.kind === 'resize') {
         if (
           interaction.preview.colSpan !== interaction.orig.colSpan ||
           interaction.preview.rowSpan !== interaction.orig.rowSpan
@@ -208,6 +251,33 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           );
           onPlayTone('tick');
         }
+      } else {
+        // Marquee: select every widget the box intersects.
+        if (interaction.moved) {
+          const metrics = getCellMetrics();
+          if (metrics) {
+            const x0 = (Math.min(interaction.startX, interaction.curX) - metrics.rect.left) / metrics.zoom;
+            const y0 = (Math.min(interaction.startY, interaction.curY) - metrics.rect.top) / metrics.zoom;
+            const x1 = (Math.max(interaction.startX, interaction.curX) - metrics.rect.left) / metrics.zoom;
+            const y1 = (Math.max(interaction.startY, interaction.curY) - metrics.rect.top) / metrics.zoom;
+            const hit = widgets
+              .filter((w) => {
+                const wx0 = (w.col - 1) * metrics.colStep;
+                const wy0 = (w.row - 1) * metrics.rowStep;
+                const wx1 = wx0 + w.colSpan * metrics.colStep - config.gap;
+                const wy1 = wy0 + w.rowSpan * metrics.rowStep - config.gap;
+                return wx0 < x1 && wx1 > x0 && wy0 < y1 && wy1 > y0;
+              })
+              .map((w) => w.id);
+            if (interaction.additive) {
+              onSelectWidgets([...new Set([...selectedIds, ...hit])]);
+            } else {
+              onSelectWidgets(hit);
+            }
+          }
+        } else {
+          if (!interaction.additive) onSelectWidgets([]);
+        }
       }
       setInteraction(null);
     };
@@ -218,7 +288,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [interaction, getCellMetrics, config, onUpdateWidget, onPlayTone]);
+  }, [interaction, getCellMetrics, config, onUpdateWidget, onMoveWidgets, onSelectWidgets, onPlayTone, selectedIds, widgets]);
 
   // HTML5 Drag & Drop from Component Palette
   const handleGridDragOver = (e: React.DragEvent<HTMLDivElement>) => {
@@ -291,12 +361,14 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     onClearCatalogDrag();
   };
 
-  const activePreviewRect = interaction?.preview ?? catalogGhost;
+  const moveInteraction = interaction?.kind === 'move' ? interaction : null;
+  const activePreviewRect =
+    moveInteraction && moveInteraction.snap ? moveInteraction.preview : catalogGhost;
   const hasOverlapWarning = useMemo(() => {
     if (!activePreviewRect) return false;
-    const ignoreId = interaction?.widgetId;
-    return widgets.some((w) => w.id !== ignoreId && rectsOverlap(activePreviewRect, w));
-  }, [activePreviewRect, interaction, widgets]);
+    const ignoreIds = moveInteraction?.groupIds ?? [];
+    return widgets.some((w) => !ignoreIds.includes(w.id) && rectsOverlap(activePreviewRect, w));
+  }, [activePreviewRect, moveInteraction, widgets]);
 
   const gridCells = useMemo(() => {
     if (!showGrid || isPreview) return [];
@@ -304,12 +376,25 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     return Array.from({ length: total }, (_, idx) => idx);
   }, [showGrid, isPreview, config.columns, totalRows]);
 
+  // Marquee box in unscaled grid px, for rendering.
+  const marqueeBox = useMemo(() => {
+    if (!interaction || interaction.kind !== 'marquee' || !interaction.moved) return null;
+    const el = gridRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const x0 = (Math.min(interaction.startX, interaction.curX) - rect.left) / activeZoom;
+    const y0 = (Math.min(interaction.startY, interaction.curY) - rect.top) / activeZoom;
+    const x1 = (Math.max(interaction.startX, interaction.curX) - rect.left) / activeZoom;
+    const y1 = (Math.max(interaction.startY, interaction.curY) - rect.top) / activeZoom;
+    return { left: x0, top: y0, width: x1 - x0, height: y1 - y0 };
+  }, [interaction, activeZoom]);
+
   return (
     <div
       className="flex-1 overflow-auto bg-[#0D0F14] p-5 sm:p-7 flex flex-col items-center"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !isPreview) {
-          onSelectWidget(null);
+          onSelectWidgets([]);
         }
       }}
     >
@@ -328,7 +413,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           }}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget && !isPreview) {
-              onSelectWidget(null);
+              onSelectWidgets([]);
             }
           }}
         >
@@ -337,6 +422,22 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           onDragOver={handleGridDragOver}
           onDragLeave={handleGridDragLeave}
           onDrop={handleGridDrop}
+          onPointerDown={(e) => {
+            // Drag-select (marquee) on empty canvas background (§4.3).
+            // Widget pointer-downs stopPropagation, so this only fires
+            // for background clicks.
+            if (isPreview || widgets.length === 0) return;
+            if ((e.target as HTMLElement).closest('button')) return;
+            setInteraction({
+              kind: 'marquee',
+              startX: e.clientX,
+              startY: e.clientY,
+              curX: e.clientX,
+              curY: e.clientY,
+              additive: e.shiftKey,
+              moved: false,
+            });
+          }}
           className="relative w-full grid"
           style={{
             gridTemplateColumns: `repeat(${config.columns}, minmax(0, 1fr))`,
@@ -417,18 +518,54 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             </div>
           )}
 
+          {/* Marquee selection box (§4.3) */}
+          {!isPreview && marqueeBox && (
+            <div
+              className="pointer-events-none z-30 absolute rounded-[3px] border border-dashed"
+              style={{
+                left: marqueeBox.left,
+                top: marqueeBox.top,
+                width: marqueeBox.width,
+                height: marqueeBox.height,
+                borderColor: theme.colors.ice,
+                backgroundColor: 'rgba(153, 204, 255, 0.10)',
+              }}
+            />
+          )}
+
           {/* Rendered LCARS Widgets */}
-          {widgets.map((widget) => {
-            const isSelected = !isPreview && selectedId === widget.id;
-            const isBeingMoved =
-              interaction?.kind === 'move' &&
-              interaction.widgetId === widget.id &&
-              interaction.moved;
+          {visibleWidgets.map((widget, arrayIndex) => {
+            const isSelected = !isPreview && selectedIds.includes(widget.id);
+            const isLastSelected =
+              !isPreview && selectedIds[selectedIds.length - 1] === widget.id;
+            const inMoveGroup =
+              moveInteraction !== null &&
+              moveInteraction.moved &&
+              moveInteraction.groupIds.includes(widget.id);
             const isBeingResized =
               interaction?.kind === 'resize' && interaction.widgetId === widget.id;
 
+            const dCol = moveInteraction && inMoveGroup
+              ? moveInteraction.preview.col - moveInteraction.orig.col
+              : 0;
+            const dRow = moveInteraction && inMoveGroup
+              ? moveInteraction.preview.row - moveInteraction.orig.row
+              : 0;
             const displayRect =
-              isBeingMoved || isBeingResized ? interaction.preview : widget;
+              isBeingResized && interaction?.kind === 'resize'
+                ? interaction.preview
+                : {
+                    col: widget.col + dCol,
+                    row: widget.row + dRow,
+                    colSpan: widget.colSpan,
+                    rowSpan: widget.rowSpan,
+                  };
+
+            // Snap-off smooth drag: the widget translates with the pointer.
+            const smoothOffset =
+              moveInteraction && !moveInteraction.snap && inMoveGroup
+                ? { x: moveInteraction.offsetX, y: moveInteraction.offsetY }
+                : null;
 
             return (
               <div
@@ -437,10 +574,26 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                   if (isPreview) return;
                   if ((e.target as HTMLElement).dataset.handle) return;
                   e.stopPropagation();
-                  onSelectWidget(widget.id);
+                  if (e.shiftKey) {
+                    // Shift-click toggles membership in the selection.
+                    onSelectWidgets(
+                      selectedIds.includes(widget.id)
+                        ? selectedIds.filter((id) => id !== widget.id)
+                        : [...selectedIds, widget.id],
+                    );
+                    return;
+                  }
+                  // Clicking a selected widget keeps the group selected so
+                  // a drag moves the whole group.
+                  const groupIds = selectedIds.includes(widget.id)
+                    ? selectedIds
+                    : [widget.id];
+                  if (!selectedIds.includes(widget.id)) onSelectWidgets([widget.id]);
+                  if (widget.locked) return;
                   setInteraction({
                     kind: 'move',
                     widgetId: widget.id,
+                    groupIds,
                     startX: e.clientX,
                     startY: e.clientY,
                     orig: {
@@ -456,15 +609,27 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       rowSpan: widget.rowSpan,
                     },
                     moved: false,
+                    offsetX: 0,
+                    offsetY: 0,
+                    snap: snapOn,
                   });
                 }}
                 className={`relative group min-w-0 min-h-0 ${
-                  isSelected ? 'z-20' : 'z-10'
-                } ${!isPreview ? 'select-none' : ''}`}
+                  !isPreview ? 'select-none' : ''
+                } ${widget.hidden && !isPreview ? 'opacity-40' : ''}`}
                 style={{
                   gridColumn: `${displayRect.col} / span ${displayRect.colSpan}`,
                   gridRow: `${displayRect.row} / span ${displayRect.rowSpan}`,
-                  opacity: isBeingMoved ? 0.88 : 1,
+                  // Z-order (§4.3) is the widgets array order.
+                  zIndex: arrayIndex + 10,
+                  opacity:
+                    inMoveGroup
+                      ? (widget.opacity ?? 1) * 0.88
+                      : (widget.opacity ?? 1),
+                  padding: `${widget.padding ?? 0}px`,
+                  transform: smoothOffset
+                    ? `translate(${smoothOffset.x}px, ${smoothOffset.y}px)`
+                    : undefined,
                 }}
               >
                 <LcarsWidgetRenderer
@@ -486,12 +651,29 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       isSelected
                         ? 'ring-2 ring-white ring-offset-1 ring-offset-black'
                         : 'group-hover:ring-1 group-hover:ring-white/45'
-                    }`}
+                    } ${widget.hidden ? 'ring-1 ring-dashed ring-white/50' : ''}`}
                   />
                 )}
 
-                {/* Quick Actions & Resize Handles for Selected Widget */}
-                {isSelected && (
+                {/* Locked badge (§4.3) */}
+                {!isPreview && widget.locked && (
+                  <div
+                    className="absolute top-1 left-1 z-40 p-0.5 rounded bg-black/70 text-neutral-300 pointer-events-none"
+                    title="Locked — unlock in the Inspector to move or edit"
+                  >
+                    <Lock className="w-3 h-3" />
+                  </div>
+                )}
+
+                {/* Hidden badge (§4.3) */}
+                {!isPreview && widget.hidden && (
+                  <span className="absolute bottom-1 left-1 z-40 px-1 py-px rounded bg-black/70 text-[9px] font-semibold text-neutral-300 pointer-events-none">
+                    HIDDEN
+                  </span>
+                )}
+
+                {/* Quick Actions & Resize Handles for the last-selected widget */}
+                {isLastSelected && !widget.locked && (
                   <>
                     <div
                       data-handle="actions"
@@ -512,7 +694,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       <button
                         type="button"
                         title="Delete (Del)"
-                        onClick={() => onDeleteWidget(widget.id)}
+                        onClick={() => onDeleteWidgets(selectedIds.length > 0 ? selectedIds : [widget.id])}
                         className="p-1 text-neutral-300 hover:text-red-400 hover:bg-[#232836] rounded transition-colors"
                       >
                         <Trash2 className="w-3 h-3" />
