@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Copy, Download, Upload, X } from 'lucide-react';
 import { LayoutDocument } from '../../types/lcars';
 import {
+  LayoutImportError,
   exportToLcardsYaml,
   exportToStandaloneHtml,
   parseLayoutJson,
@@ -64,14 +65,23 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const handleImportJson = () => {
-    const parsed = parseLayoutJson(jsonInput);
-    if (!parsed) {
-      setImportError('Invalid layout JSON. Ensure it contains "config" and "widgets" array.');
-      return;
+    try {
+      const parsed = parseLayoutJson(jsonInput);
+      setImportError(null);
+      onImportDocument(parsed);
+      onClose();
+    } catch (err) {
+      if (err instanceof LayoutImportError) {
+        const detail =
+          err.issues.length > 0
+            ? err.issues.slice(0, 5).join('; ') +
+              (err.issues.length > 5 ? ` (+${err.issues.length - 5} more)` : '')
+            : err.message;
+        setImportError(`Invalid layout: ${detail}`);
+      } else {
+        setImportError('Invalid layout JSON.');
+      }
     }
-    setImportError(null);
-    onImportDocument(parsed);
-    onClose();
   };
 
   return (

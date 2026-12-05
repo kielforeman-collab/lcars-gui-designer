@@ -527,7 +527,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
       const seg5 = resolveColor(theme, 'alert');
 
       return (
-        <div className="w-full h-full flex flex-col justify-center select-none overflow-hidden">
+        <div className="w-full h-full flex flex-col justify-center select-none overflow-hidden relative">
           <div className="w-full h-[24px] flex gap-[5px] items-stretch">
             <div className="w-[34%] h-full" style={{ backgroundColor: seg1 }} />
             <div className="w-[6%] h-full" style={{ backgroundColor: seg2 }} />
@@ -551,6 +551,14 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             </div>
             <div className="w-[6%] h-full" style={{ backgroundColor: seg5 }} />
           </div>
+          {widget.label ? (
+            <span
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 font-lcars text-sm font-bold tracking-wider whitespace-nowrap px-2"
+              style={{ color: primary, backgroundColor: theme.background }}
+            >
+              {widget.label}
+            </span>
+          ) : null}
         </div>
       );
     }

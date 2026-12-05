@@ -156,6 +156,8 @@ export interface CanvasConfig {
 }
 
 export interface LayoutDocument {
+  /** Schema version. Absent (or 1) = v1; 2 = v2. See src/utils/layoutSchema.ts. */
+  version?: 1 | 2;
   config: CanvasConfig;
   widgets: LcarsWidget[];
 }

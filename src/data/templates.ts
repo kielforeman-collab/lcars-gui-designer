@@ -10,6 +10,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
       'Full-frame Classic LCARS console combining sweeping elbows, notched 5-segment divider, flatside alert triggers, Master Systems Display, gauges, and live cascades.',
     summary: '12 cols · 15 widgets · Classic v26',
     document: {
+      version: 2,
       config: {
         title: 'LCARdS Main Operations',
         columns: 12,
@@ -251,6 +252,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
       'Authentic Picard 2401 command station featuring the Starfleet Command emblem, interactive security keypad with Picard key audio, accordion briefings, and flatside buttons.',
     summary: '12 cols · 10 widgets · Picard',
     document: {
+      version: 2,
       config: {
         title: 'Starfleet Command Terminal',
         columns: 12,
@@ -425,6 +427,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
       'Authentic USS Voyager console featuring the Voyager oval-bullet data cascade, notched divider bar, Warp Core schematic, dual gauges, and plasma injector sliders.',
     summary: '12 cols · 10 widgets · Voyager',
     document: {
+      version: 2,
       config: {
         title: 'USS Voyager Engineering',
         columns: 12,
@@ -587,6 +590,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
       'Compact California-class PADD console in the official Lower Decks PADD palette with framed Starfleet insignia, LCARS bullet list, text bar, and duty controls.',
     summary: '12 cols · 10 widgets · Lower Decks PADD',
     document: {
+      version: 2,
       config: {
         title: 'USS Cerritos Duty PADD',
         columns: 12,
@@ -746,6 +750,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
       'Sovereign-class tactical display in the official Nemesis Blue palette with long-range sensor sweep, quantum torpedo readiness, blockquote directive, and cascade.',
     summary: '12 cols · 9 widgets · Nemesis Blue',
     document: {
+      version: 2,
       config: {
         title: 'Enterprise-E Tactical',
         columns: 12,
@@ -895,6 +900,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
       'Home Assistant control board in the Picard palette with climate readouts, lighting dimmer, energy bars, and room security status.',
     summary: '12 cols · 13 widgets · Picard',
     document: {
+      version: 2,
       config: {
         title: 'Home Assistant Bridge',
         columns: 12,
@@ -1111,6 +1117,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
       'Start from an empty black LCARS grid and drag structural elbows, bars, controls, and telemetry modules into place.',
     summary: '12 cols · Empty grid · Classic v26',
     document: {
+      version: 2,
       config: {
         title: 'Untitled LCARS Layout',
         columns: 12,
