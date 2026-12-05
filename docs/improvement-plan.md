@@ -1,6 +1,6 @@
 # LCARdS Studio — Improvement Plan
 
-> **Status:** Approved by Kiel, December 2026. Phase 0 complete (Dec 5, 2026 — see §8); Phases 1–8 not yet built.
+> **Status:** Approved by Kiel, December 2026. Phase 0 complete (Dec 5, 2026 — see §8); Phase 1 complete (Dec 5, 2026 — see §8); Phases 2–8 not yet built.
 > **Repo:** `kielforeman-collab/lcars-gui-designer` (LCARdS Studio, React 19 + Vite 8 + Tailwind 4).
 > **Goal:** make the Studio flexible enough to design real, readable screens — first for a
 > 10-inch Pi touchscreen at 1024×600 / 1280×800 — and then to drive OpenSolarPi screens from
@@ -630,7 +630,7 @@ sign-off, which happens at the end of every phase.
 | Phase | Contents | Effort |
 |---|---|---|
 | **0 — Foundations ✅ COMPLETE (Dec 5, 2026)** | Layout JSON `version: 2` + zod schema for existing fields (`src/utils/layoutSchema.ts`) + v1→v2 migration + import validation with named errors (§6.1); 5-Segment Runner label now renders as text in the canvas renderer and the standalone HTML export (§4.1); README.md added. Landed on branch `phase-0-foundations` (PR #1). | S (~1–2 days) |
-| **1 — Readability & viewport** | Typography system: per-widget font sizes, global type scale, zone-fill sizing, `theme.textOnBlock` cleanup, readability warnings + contrast check (§4.1); Canvas presets (`1024×600` / `1280×800` / `1920×1080`), fixed-width stage frame, live pixel-size readout + zoom (§4.2). | M (~4–5 days) |
+| **1 — Readability & viewport ✅ COMPLETE (Dec 5, 2026)** | Typography system: per-widget font sizes (`fontSize`/`labelSize`/`sublabelSize`, zone-fill `fontSizePercent`/`stretch`, `lineHeight`/`fontWeight`/`letterSpacing`), global type scale (1.25 default, 1.2 option), `theme.textOnBlock` cleanup, readability warnings + contrast check + Export readability report (§4.1); Canvas presets (1024×600 / 1280×800 / 1920×1080), fixed-width stage frame, live pixel-size readout + fits-1024×600 indicator, editor-only zoom 50–150% (§4.2). Kiel's decision recorded in §4.1: 16 px is the label default, not a hard lock — warnings below 16 px / below 12 px, no floor enforced in code. Landed on branch `phase-1-typography` ([PR #2](https://github.com/kielforeman-collab/lcars-gui-designer/pull/2)). Verified: 26 vitest tests pass, tsc + build clean, app screenshot-verified at 1024×600 and 1600×900. | M (~4–5 days) |
 | **2 — True elbows** | SVG two-arc elbow (`ResizeObserver` pixel-space geometry), outer/inner curve controls, segmented variant, extra corner variants (§3.2, §4.6). | S/M (~2–3 days) |
 | **3 — Power flow** | Power-Flow Schematic widget with presets (§3.1); Hero Readout (§3.3); Status Strip (§3.4). | M (~4–5 days) |
 | **4 — Editing & themes** | Multi-select, align/distribute, lock/hide, z-order (§4.3); named layouts + file save/load (§4.4); custom themes (§4.5). | M (~4–5 days) |
