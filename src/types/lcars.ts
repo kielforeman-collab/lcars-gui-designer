@@ -192,6 +192,17 @@ export interface LcarsWidget {
   secondaryColor?: LcarsColorToken;
   sound?: SoundPreset;
 
+  // Editing options (Phase 4, §4.3). `locked` widgets can't be moved,
+  // resized or edited until unlocked. `hidden` widgets are excluded from
+  // Live Preview and from the HTML/YAML exports, but stay in the
+  // document (the JSON save keeps them). `padding` is an inner inset in
+  // px and `opacity` a 0–1 multiplier — both are escape hatches, not the
+  // normal way to lay out, and default to unset (0 px / fully opaque).
+  locked?: boolean;
+  hidden?: boolean;
+  padding?: number;
+  opacity?: number;
+
   // Structural options
   corner?: ElbowCorner;
   elbowBarSize?: number; // px thickness of horizontal arm
@@ -259,6 +270,22 @@ export interface LcarsWidget {
   letterSpacing?: number; // px
 }
 
+/** A user-defined theme (Phase 4, §4.5). Same shape as a built-in
+ *  palette, but with a free-form id and a name the user chose. Custom
+ *  themes live on the layout document (`CanvasConfig.customTheme`), not
+ *  globally, so a layout is self-contained. */
+export interface CustomTheme {
+  id: string;
+  name: string;
+  era: string;
+  background: string;
+  textOnDark: string;
+  textOnBlock: string;
+  defaultSound: 'beep1' | 'beep2' | 'beep3' | 'beep4' | 'picard-key';
+  colors: Record<LcarsColorToken, string>;
+  colorLabels: Record<LcarsColorToken, string>;
+}
+
 /** Global type scale: modular scale off `base` with `ratio`. */
 export interface TypeScale {
   base: number;
@@ -271,12 +298,18 @@ export interface CanvasConfig {
   rows: number;
   rowHeight: number;
   gap: number;
-  themeId: LcarsThemeId;
+  /** Built-in theme, or 'custom' for the document's own theme (§4.5). */
+  themeId: LcarsThemeId | 'custom';
+  /** The document's custom theme; only meaningful when themeId is 'custom'. */
+  customTheme?: CustomTheme;
   /** Global type scale (§4.1). Unset = base 16, ratio 1.25. */
   typeScale?: TypeScale;
   /** Canvas preset target size in px (§4.2). Unset = Custom (fluid stage). */
   targetWidth?: number;
   targetHeight?: number;
+  /** Snap-to-grid for drag/resize (§4.3). Unset = on. When off, a dragged
+   *  widget follows the pointer smoothly and snaps only on release. */
+  snapToGrid?: boolean;
 }
 
 export interface LayoutDocument {
@@ -284,6 +317,17 @@ export interface LayoutDocument {
   version?: 1 | 2;
   config: CanvasConfig;
   widgets: LcarsWidget[];
+}
+
+/**
+ * Named-layout store (Phase 4, §4.4). A map of name → document, replacing
+ * the single `lcards_studio_layout_v1` key with a versioned store.
+ * `activeName` is the layout currently open in the editor.
+ */
+export interface LayoutStore {
+  version: 2;
+  activeName: string;
+  layouts: Record<string, LayoutDocument>;
 }
 
 export interface PaletteCatalogItem {

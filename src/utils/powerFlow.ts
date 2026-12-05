@@ -173,10 +173,12 @@ interface PresetEdgeSpec {
 /**
  * Diagram presets (§3.1). Positions are relative (0–1, node centre) and
  * follow the energy path: sources left/top → inverter centre → loads
- * right, battery bottom-centre, generator as a source on the left. Demo
- * values are the Dec 2026 Power Flow mockup values (midday, 10.40 kW
- * array at 75% SoC): solar 4.82 kW, inverter 3.58 kW, home 1.24 kW,
- * battery 84% charging at 1.2 kW, generator 0 W standby.
+ * right, battery under the home load on the right, mirroring the
+ * solar/generator stack on the left (Kiel's symmetry correction, Dec 5,
+ * 2026: the battery lines up directly under the home load, same x, below
+ * it). Demo values are the Dec 2026 Power Flow mockup values (midday,
+ * 10.40 kW array at 75% SoC): solar 4.82 kW, inverter 3.58 kW, home
+ * 1.24 kW, battery 84% charging at 1.2 kW, generator 0 W standby.
  */
 const PRESETS: Record<
   PowerFlowPreset,
@@ -188,7 +190,7 @@ const PRESETS: Record<
       { id: 'generator', label: 'GENERATOR', sublabel: 'BACKUP', kind: 'generator', value: 0, unit: 'W', secondaryValue: 0, secondaryUnit: 'kWh today', state: 'standby', x: 0.16, y: 0.68 },
       { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', x: 0.5, y: 0.45 },
       { id: 'home', label: 'HOME LOAD', kind: 'load', value: 1240, unit: 'W', secondaryValue: 9.7, secondaryUnit: 'kWh today', state: 'active', x: 0.84, y: 0.22 },
-      { id: 'battery', label: 'BATTERY BANK', sublabel: 'LFP48100', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.78, y: 0.8 },
+      { id: 'battery', label: 'BATTERY BANK', sublabel: 'LFP48100', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.84, y: 0.68 },
     ],
     edges: [
       { from: 'solar', to: 'inverter', label: 'DC', animated: true },
@@ -202,7 +204,7 @@ const PRESETS: Record<
       { id: 'solar', label: 'SOLAR ARRAY', sublabel: '4 STRINGS', kind: 'solar', value: 4820, unit: 'W', secondaryValue: 28.4, secondaryUnit: 'kWh today', state: 'active', x: 0.16, y: 0.25 },
       { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', x: 0.5, y: 0.45 },
       { id: 'home', label: 'HOME LOAD', kind: 'load', value: 1240, unit: 'W', secondaryValue: 9.7, secondaryUnit: 'kWh today', state: 'active', x: 0.84, y: 0.25 },
-      { id: 'battery', label: 'BATTERY BANK', sublabel: 'LFP48100', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.78, y: 0.8 },
+      { id: 'battery', label: 'BATTERY BANK', sublabel: 'LFP48100', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.84, y: 0.68 },
     ],
     edges: [
       { from: 'solar', to: 'inverter', label: 'DC', animated: true },
@@ -215,7 +217,7 @@ const PRESETS: Record<
       { id: 'solar', label: 'SOLAR ARRAY', sublabel: '4 STRINGS', kind: 'solar', value: 4820, unit: 'W', secondaryValue: 28.4, secondaryUnit: 'kWh today', state: 'active', x: 0.16, y: 0.22 },
       { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', x: 0.5, y: 0.45 },
       { id: 'home', label: 'HOME LOAD', kind: 'load', value: 1240, unit: 'W', secondaryValue: 9.7, secondaryUnit: 'kWh today', state: 'active', x: 0.84, y: 0.22 },
-      { id: 'battery', label: 'BATTERY BANK', sublabel: 'LFP48100', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.78, y: 0.8 },
+      { id: 'battery', label: 'BATTERY BANK', sublabel: 'LFP48100', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.84, y: 0.68 },
       { id: 'grid', label: 'GRID', sublabel: 'GRID', kind: 'grid', value: 420, unit: 'W', secondaryValue: 3.1, secondaryUnit: 'kWh today', state: 'active', x: 0.16, y: 0.68 },
     ],
     edges: [

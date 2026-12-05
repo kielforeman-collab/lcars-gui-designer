@@ -1,9 +1,42 @@
-import React from 'react';
-import { AlertTriangle, Copy, Plus, Trash2, Volume2 } from 'lucide-react';
-import { COLOR_TOKENS, LCARS_THEME_LIST, resolveColor } from '../../data/themes';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalDistributeCenter,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalDistributeCenter,
+  ChevronsDown,
+  ChevronsUp,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  FileUp,
+  Lock,
+  Plus,
+  Trash2,
+  Unlock,
+  Upload,
+  Volume2,
+} from 'lucide-react';
+import {
+  COLOR_TOKENS,
+  CUSTOM_THEME_TOKENS,
+  LCARS_THEME_LIST,
+  createCustomTheme,
+  downloadCustomThemeJson,
+  isValidHexColor,
+  parseCustomThemeJson,
+  resolveColor,
+} from '../../data/themes';
 import {
   CanvasConfig,
   CapStyle,
+  CustomTheme,
   ElbowCorner,
   LcarsColorToken,
   LcarsThemeId,
@@ -16,6 +49,7 @@ import {
   SoundPreset,
   TypeScale,
 } from '../../types/lcars';
+import { AlignMode, DistributeAxis } from '../../utils/grid';
 import { playLcarsTone } from '../../utils/sound';
 import {
   POWER_FLOW_KIND_LABELS,
@@ -54,11 +88,17 @@ interface InspectorSidebarProps {
   config: CanvasConfig;
   theme: LcarsThemePalette;
   selectedWidget: LcarsWidget | null;
+  /** Full selection, in selection order (last = Inspector's widget). */
+  selectedWidgets: LcarsWidget[];
   widgetCount: number;
   onUpdateConfig: (patch: Partial<CanvasConfig>) => void;
   onUpdateWidget: (id: string, patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+  onUpdateWidgets: (ids: string[], patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
   onDuplicateWidget: (id: string) => void;
-  onDeleteWidget: (id: string) => void;
+  onDeleteWidgets: (ids: string[]) => void;
+  onAlignWidgets: (mode: AlignMode) => void;
+  onDistributeWidgets: (axis: DistributeAxis) => void;
+  onReorderWidget: (id: string, direction: 'forward' | 'backward' | 'front' | 'back') => void;
 }
 
 const CAP_STYLES: { value: CapStyle; label: string }[] = [
@@ -384,6 +424,198 @@ const TypographySection: React.FC<{
         Sizes are freely adjustable — warnings below 16px (readability) and below 12px
         (accessibility) never block.
       </p>
+    </div>
+  );
+};
+
+/**
+ * Custom theme editor (Phase 4, §4.5). Duplicates a built-in theme into
+ * an editable one saved with the layout document (not globally, so the
+ * layout stays self-contained), edits the 8 colour tokens by hex, and
+ * imports/exports the theme as JSON for sharing with OpenSolarPi.
+ * Text inputs commit on blur/Enter so typing doesn't flood history.
+ */
+const CustomThemeEditor: React.FC<{
+  config: CanvasConfig;
+  theme: LcarsThemePalette;
+  onUpdateConfig: (patch: Partial<CanvasConfig>) => void;
+}> = ({ config, theme, onUpdateConfig }) => {
+  const custom = config.customTheme ?? null;
+  const [nameDraft, setNameDraft] = useState(custom?.name ?? '');
+  const [tokenDrafts, setTokenDrafts] = useState<Record<LcarsColorToken, string>>(
+    () => (custom ? { ...custom.colors } : ({} as Record<LcarsColorToken, string>)),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  // Resync the drafts when a different custom theme is loaded.
+  useEffect(() => {
+    setNameDraft(custom?.name ?? '');
+    setTokenDrafts(custom ? { ...custom.colors } : ({} as Record<LcarsColorToken, string>));
+  }, [custom?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!custom) {
+    return (
+      <div className="pt-2 border-t border-[#222632]">
+        <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+          Custom Theme
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            const created = createCustomTheme(theme, `${theme.name} (custom)`);
+            onUpdateConfig({ customTheme: created, themeId: 'custom' });
+          }}
+          className="w-full px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white hover:border-[#3A4256] transition-colors"
+        >
+          Duplicate “{theme.name}” as a custom theme
+        </button>
+        <p className="text-[11px] text-neutral-500 mt-1.5 leading-relaxed">
+          A custom theme lives on this layout, so the layout file carries it.
+        </p>
+      </div>
+    );
+  }
+
+  const commitToken = (token: LcarsColorToken, value: string) => {
+    if (!isValidHexColor(value)) {
+      setError(`"${value}" is not a #rrggbb hex colour — ${token} unchanged.`);
+      setTokenDrafts((d) => ({ ...d, [token]: custom.colors[token] }));
+      return;
+    }
+    setError(null);
+    onUpdateConfig({
+      customTheme: { ...custom, colors: { ...custom.colors, [token]: value.trim() } },
+    });
+  };
+
+  return (
+    <div className="pt-2 border-t border-[#222632]">
+      <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+        Custom Theme
+      </span>
+      <div className="space-y-2">
+        <div>
+          <label className="block text-[11px] text-neutral-500 mb-1">Name</label>
+          <input
+            type="text"
+            value={nameDraft}
+            onChange={(e) => setNameDraft(e.target.value)}
+            onBlur={() => {
+              const name = nameDraft.trim();
+              if (name) onUpdateConfig({ customTheme: { ...custom, name } });
+              else setNameDraft(custom.name);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            }}
+            className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+          />
+        </div>
+        {CUSTOM_THEME_TOKENS.map((token) => {
+          const draft = tokenDrafts[token] ?? custom.colors[token];
+          const valid = isValidHexColor(draft);
+          return (
+            <div key={token} className="flex items-center gap-2">
+              <span
+                className="w-4 h-4 rounded-[3px] shrink-0 border border-white/20"
+                style={{ backgroundColor: valid ? draft : custom.colors[token] }}
+                title={custom.colorLabels[token]}
+              />
+              <span className="text-[11px] text-neutral-400 w-16 shrink-0 capitalize">
+                {token}
+              </span>
+              <input
+                type="text"
+                value={draft}
+                onChange={(e) =>
+                  setTokenDrafts((d) => ({ ...d, [token]: e.target.value }))
+                }
+                onBlur={() => commitToken(token, draft)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                }}
+                aria-label={`${token} hex colour`}
+                className={`flex-1 min-w-0 bg-[#0A0C10] border rounded-md px-2 py-1 text-xs font-code tabular-nums focus:outline-none ${
+                  valid
+                    ? 'border-[#252A36] text-neutral-100 focus:border-[#FF9900]'
+                    : 'border-red-500/60 text-red-300'
+                }`}
+              />
+            </div>
+          );
+        })}
+        {error && (
+          <p className="text-[11px] text-red-400 leading-relaxed" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <button
+            type="button"
+            onClick={() => onUpdateConfig({ themeId: 'custom' })}
+            disabled={config.themeId === 'custom'}
+            className="px-2 py-1 text-xs rounded-md border border-[#FF9900] bg-[#232838] text-white disabled:opacity-50 disabled:pointer-events-none"
+          >
+            Apply Custom Theme
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadCustomThemeJson(custom)}
+            title="Export this theme as JSON (shareable with OpenSolarPi)"
+            className="px-2 py-1 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white inline-flex items-center gap-1"
+          >
+            <Download className="w-3 h-3" />
+            Export
+          </button>
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            title="Import a theme JSON file"
+            className="px-2 py-1 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white inline-flex items-center gap-1"
+          >
+            <Upload className="w-3 h-3" />
+            Import
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              try {
+                const imported = parseCustomThemeJson(await file.text());
+                onUpdateConfig({ customTheme: imported, themeId: 'custom' });
+                setError(null);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Could not import that theme.');
+              }
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (config.themeId === 'custom') {
+                onUpdateConfig({ customTheme: undefined, themeId: 'classic' });
+              } else {
+                onUpdateConfig({ customTheme: undefined });
+              }
+            }}
+            title="Delete the custom theme"
+            className="px-2 py-1 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-400 hover:text-red-400 inline-flex items-center gap-1"
+          >
+            <Trash2 className="w-3 h-3" />
+            Delete
+          </button>
+        </div>
+        <p className="text-[11px] text-neutral-500 leading-relaxed">
+          Contrast for text-on-block is checked like the built-ins (see the
+          warning above when a pair fails WCAG AA).
+        </p>
+      </div>
     </div>
   );
 };
@@ -1000,11 +1232,16 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   config,
   theme,
   selectedWidget,
+  selectedWidgets,
   widgetCount,
   onUpdateConfig,
   onUpdateWidget,
+  onUpdateWidgets,
   onDuplicateWidget,
-  onDeleteWidget,
+  onDeleteWidgets,
+  onAlignWidgets,
+  onDistributeWidgets,
+  onReorderWidget,
 }) => {
   const typeScale = getTypeScale(config);
   const typeSteps = getTypeSteps(typeScale);
@@ -1167,6 +1404,10 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
           </div>
 
+          {/* Custom theme (§4.5): duplicate a built-in, edit its 8 tokens,
+              import/export as JSON. Lives on the layout document. */}
+          <CustomThemeEditor config={config} theme={theme} onUpdateConfig={onUpdateConfig} />
+
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-medium text-neutral-400 mb-1.5">
@@ -1244,6 +1485,22 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
                 <dd className="font-code text-neutral-300">Ctrl / Cmd + D</dd>
               </div>
               <div className="flex justify-between">
+                <dt className="text-neutral-500">Copy / Paste</dt>
+                <dd className="font-code text-neutral-300">Ctrl / Cmd + C / V</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-neutral-500">Select all</dt>
+                <dd className="font-code text-neutral-300">Ctrl / Cmd + A</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-neutral-500">Toggle in selection</dt>
+                <dd className="font-code text-neutral-300">Shift + click</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-neutral-500">Marquee-select</dt>
+                <dd className="font-code text-neutral-300">Drag empty canvas</dd>
+              </div>
+              <div className="flex justify-between">
                 <dt className="text-neutral-500">Undo / Redo</dt>
                 <dd className="font-code text-neutral-300">Ctrl / Cmd + Z</dd>
               </div>
@@ -1253,6 +1510,117 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               </div>
             </dl>
           </div>
+        </div>
+      </aside>
+    );
+  }
+
+  // Multi-selection panel (§4.3): align / distribute / lock / hide /
+  // delete for the whole selection. The last-selected widget is the one
+  // the single-widget Inspector below would show.
+  if (selectedWidgets.length > 1) {
+    const ids = selectedWidgets.map((w) => w.id);
+    const allLocked = selectedWidgets.every((w) => w.locked);
+    const allHidden = selectedWidgets.every((w) => w.hidden);
+    return (
+      <aside className="w-[288px] shrink-0 bg-[#111318] border-l border-[#222632] flex flex-col h-full overflow-hidden">
+        <div className="p-3.5 border-b border-[#222632]">
+          <h2 className="text-xs font-semibold text-neutral-100">Multiple Selection</h2>
+          <p className="text-[11px] text-neutral-500 mt-0.5">
+            {selectedWidgets.length} widgets selected
+          </p>
+        </div>
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-5">
+          <div>
+            <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              Align
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { mode: 'left' as AlignMode, label: 'Left', Icon: AlignStartVertical },
+                  { mode: 'center-x' as AlignMode, label: 'Centre', Icon: AlignCenterVertical },
+                  { mode: 'right' as AlignMode, label: 'Right', Icon: AlignEndVertical },
+                  { mode: 'top' as AlignMode, label: 'Top', Icon: AlignStartHorizontal },
+                  { mode: 'middle' as AlignMode, label: 'Middle', Icon: AlignCenterHorizontal },
+                  { mode: 'bottom' as AlignMode, label: 'Bottom', Icon: AlignEndHorizontal },
+                ] as const
+              ).map(({ mode, label, Icon }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => onAlignWidgets(mode)}
+                  title={`Align ${label.toLowerCase()}`}
+                  className="px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white hover:border-[#3A4256] inline-flex items-center justify-center gap-1 transition-colors"
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+              Distribute (equal spacing)
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onDistributeWidgets('horizontal')}
+                disabled={selectedWidgets.length < 3}
+                title="Space evenly left to right"
+                className="px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white hover:border-[#3A4256] disabled:opacity-35 disabled:pointer-events-none inline-flex items-center justify-center gap-1 transition-colors"
+              >
+                <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
+                Horizontal
+              </button>
+              <button
+                type="button"
+                onClick={() => onDistributeWidgets('vertical')}
+                disabled={selectedWidgets.length < 3}
+                title="Space evenly top to bottom"
+                className="px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white hover:border-[#3A4256] disabled:opacity-35 disabled:pointer-events-none inline-flex items-center justify-center gap-1 transition-colors"
+              >
+                <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
+                Vertical
+              </button>
+            </div>
+            {selectedWidgets.length < 3 && (
+              <p className="text-[11px] text-neutral-500 mt-1.5">
+                Distribute needs at least 3 selected widgets.
+              </p>
+            )}
+          </div>
+          <div className="pt-2 border-t border-[#222632] space-y-2">
+            <button
+              type="button"
+              onClick={() => onUpdateWidgets(ids, { locked: !allLocked })}
+              className="w-full px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              {allLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+              {allLocked ? 'Unlock all' : 'Lock all'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateWidgets(ids, { hidden: !allHidden })}
+              className="w-full px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              {allHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              {allHidden ? 'Show all' : 'Hide all'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onDeleteWidgets(ids)}
+              className="w-full px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-red-400 inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete {selectedWidgets.length} widgets
+            </button>
+          </div>
+          <p className="text-[11px] text-neutral-500 leading-relaxed">
+            Click one widget to inspect it alone. Shift-click toggles widgets
+            in the selection; drag on empty canvas to marquee-select.
+          </p>
         </div>
       </aside>
     );
@@ -1313,7 +1681,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           <button
             type="button"
             title="Delete widget"
-            onClick={() => onDeleteWidget(w.id)}
+            onClick={() => onDeleteWidgets([w.id])}
             className="p-1.5 rounded-md text-neutral-400 hover:text-red-400 hover:bg-[#1E222E] transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -1479,6 +1847,134 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           theme={theme}
           update={update}
         />
+
+        {/* Visibility & Order (§4.3) */}
+        <div className="pt-2 border-t border-[#222632]">
+          <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+            Visibility &amp; Order
+          </span>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => update({ locked: !w.locked })}
+              title={
+                w.locked
+                  ? 'Locked — unlock to move, resize or edit'
+                  : 'Lock — cannot move, resize or edit until unlocked'
+              }
+              className={`px-2 py-1.5 text-xs rounded-md border transition-colors inline-flex items-center justify-center gap-1.5 ${
+                w.locked
+                  ? 'bg-[#232838] border-[#FF9900] text-white'
+                  : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              {w.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+              {w.locked ? 'Locked' : 'Lock'}
+            </button>
+            <button
+              type="button"
+              onClick={() => update({ hidden: !w.hidden })}
+              title={
+                w.hidden
+                  ? 'Hidden — excluded from preview and exports, kept in the document'
+                  : 'Hide — excluded from preview and exports, kept in the document'
+              }
+              className={`px-2 py-1.5 text-xs rounded-md border transition-colors inline-flex items-center justify-center gap-1.5 ${
+                w.hidden
+                  ? 'bg-[#232838] border-[#FF9900] text-white'
+                  : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              {w.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              {w.hidden ? 'Hidden' : 'Hide'}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+            <button
+              type="button"
+              onClick={() => onReorderWidget(w.id, 'forward')}
+              title="Bring one step forward (overlaps widgets above)"
+              className="px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white inline-flex items-center justify-center gap-1 transition-colors"
+            >
+              <ChevronsUp className="w-3.5 h-3.5" />
+              Forward
+            </button>
+            <button
+              type="button"
+              onClick={() => onReorderWidget(w.id, 'backward')}
+              title="Send one step backward"
+              className="px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white inline-flex items-center justify-center gap-1 transition-colors"
+            >
+              <ChevronsDown className="w-3.5 h-3.5" />
+              Backward
+            </button>
+            <button
+              type="button"
+              onClick={() => onReorderWidget(w.id, 'front')}
+              title="Bring to front"
+              className="px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white inline-flex items-center justify-center gap-1 transition-colors"
+            >
+              <Copy className="w-3.5 h-3.5 rotate-180" />
+              To Front
+            </button>
+            <button
+              type="button"
+              onClick={() => onReorderWidget(w.id, 'back')}
+              title="Send to back"
+              className="px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white inline-flex items-center justify-center gap-1 transition-colors"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              To Back
+            </button>
+          </div>
+          <p className="text-[11px] text-neutral-500 mt-1.5 leading-relaxed">
+            Z-order is the widget order in the document — front widgets paint
+            over the ones behind them.
+          </p>
+        </div>
+
+        {/* Advanced (§4.3) — escape hatches, not the normal way to lay out */}
+        <div className="pt-2 border-t border-[#222632]">
+          <span className="block text-[11px] font-medium text-neutral-400 mb-1.5">
+            Advanced
+          </span>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] text-neutral-500 mb-1">
+                Padding (px)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={64}
+                value={w.padding ?? 0}
+                onChange={(e) =>
+                  update({ padding: Math.max(0, Math.min(64, Number(e.target.value) || 0)) })
+                }
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1.5 text-xs text-neutral-100 tabular-nums focus:outline-none focus:border-[#FF9900]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-500 mb-1">
+                Opacity ({Math.round((w.opacity ?? 1) * 100)}%)
+              </label>
+              <input
+                type="range"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={w.opacity ?? 1}
+                onChange={(e) => update({ opacity: Number(e.target.value) })}
+                aria-label="Widget opacity"
+                className="w-full accent-[#FF9900]"
+              />
+            </div>
+          </div>
+          <p className="text-[11px] text-neutral-500 mt-1.5 leading-relaxed">
+            Inner inset and transparency for decorative widgets. Use the grid
+            for layout — these are escape hatches.
+          </p>
+        </div>
 
         {/* Theme Color Pickers */}
         <ColorPickerRow

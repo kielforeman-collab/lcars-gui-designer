@@ -1,7 +1,7 @@
 import React from 'react';
 import { LayoutGrid, X } from 'lucide-react';
 import { LAYOUT_TEMPLATES } from '../../data/templates';
-import { LCARS_THEMES } from '../../data/themes';
+import { resolveTheme } from '../../data/themes';
 import { LayoutDocument } from '../../types/lcars';
 
 interface TemplatesModalProps {
@@ -40,7 +40,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
 
         <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-h-[70vh] overflow-y-auto">
           {LAYOUT_TEMPLATES.map((tpl) => {
-            const theme = LCARS_THEMES[tpl.document.config.themeId];
+            const theme = resolveTheme(tpl.document.config);
             return (
               <button
                 key={tpl.id}
