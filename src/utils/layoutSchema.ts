@@ -80,7 +80,21 @@ const widgetTypeSchema = z.enum([
   'blockquote',
 ]);
 
-const elbowCornerSchema = z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+const elbowCornerSchema = z.enum([
+  'top-left',
+  'top-right',
+  'bottom-left',
+  'bottom-right',
+  'header-contained',
+  'footer-contained',
+  'header-open',
+  'footer-open',
+  'diagonal-cap-left',
+  'diagonal-cap-right',
+  'diagonal-cap-footer-left',
+  'diagonal-cap-footer-right',
+]);
+const elbowStyleSchema = z.enum(['simple', 'segmented']);
 const capStyleSchema = z.enum(['pill', 'left', 'right', 'square']);
 const schematicPresetSchema = z.enum(['msd', 'warp-core', 'sensors', 'deck-plan']);
 const soundPresetSchema = z.enum(['beep1', 'beep2', 'beep3', 'beep4', 'picard-key']);
@@ -139,6 +153,14 @@ const widgetSchema = z.object({
   corner: elbowCornerSchema.optional(),
   elbowBarSize: z.number().int().min(1).optional(),
   elbowPillarSize: z.number().int().min(1).optional(),
+  // True two-arc elbow options (Phase 2, §3.2). All optional; unset falls
+  // back to the classic LCARS proportions. Curves are px (0 = square),
+  // gap is px (LCARdS allows 0–50), angle is degrees (LCARdS allows 0–90).
+  elbowStyle: elbowStyleSchema.optional(),
+  elbowOuterCurve: z.number().min(0).max(500).optional(),
+  elbowInnerCurve: z.number().min(0).max(500).optional(),
+  elbowGap: z.number().int().min(0).max(50).optional(),
+  elbowDiagonalAngle: z.number().min(0).max(90).optional(),
   capStyle: capStyleSchema.optional(),
   orientation: z.enum(['horizontal', 'vertical']).optional(),
   align: z.enum(['left', 'center', 'right']).optional(),

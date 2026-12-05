@@ -1,6 +1,15 @@
 import { LCARS_THEMES, resolveColor } from '../data/themes';
 import { LcarsWidget, LayoutDocument } from '../types/lcars';
 import {
+  buildElbowPaths,
+  elbowBarSide,
+  elbowIsDiagonalCap,
+  elbowPillarSide,
+  elbowSupportsSegmented,
+  exportElbowCellSize,
+  resolveElbowRadii,
+} from './elbowGeometry';
+import {
   ResolvedTypography,
   resolveTypography,
   zoneFillFontSize,
@@ -44,36 +53,53 @@ function renderWidgetHtml(w: LcarsWidget, doc: LayoutDocument): string {
 
   switch (w.type) {
     case 'elbow': {
-      const corner = w.corner ?? 'top-left';
-      const isTop = corner.startsWith('top');
-      const isLeft = corner.endsWith('left');
-      const radiusCorner =
-        corner === 'top-left'
-          ? 'border-top-left-radius:44px;'
-          : corner === 'top-right'
-          ? 'border-top-right-radius:44px;'
-          : corner === 'bottom-left'
-          ? 'border-bottom-left-radius:44px;'
-          : 'border-bottom-right-radius:44px;';
-      const barH = w.elbowBarSize ?? 28;
-      const pilW = w.elbowPillarSize ?? 124;
-      const cutoutPos = `${isTop ? `top:${barH}px;bottom:0;` : `top:0;bottom:${barH}px;`}${
-        isLeft ? `left:${pilW}px;right:0;` : `left:0;right:${pilW}px;`
-      }`;
-      const cutoutRad =
-        corner === 'top-left'
-          ? 'border-top-left-radius:26px;'
-          : corner === 'top-right'
-          ? 'border-top-right-radius:26px;'
-          : corner === 'bottom-left'
-          ? 'border-bottom-left-radius:26px;'
-          : 'border-bottom-right-radius:26px;';
+      // True two-arc elbow (Phase 2, §3.2): inline SVG at 1:1 px for the
+      // preset-derived cell size, plus a resize helper (see the script in
+      // exportToStandaloneHtml) that regenerates the paths if the cell
+      // renders at a different size — arcs must stay circular, never
+      // stretched into ellipses by a non-uniform viewBox.
+      const variant = w.corner ?? 'top-left';
+      const barH = Math.max(16, Math.min(64, w.elbowBarSize ?? 28));
+      const pilW = Math.max(64, Math.min(220, w.elbowPillarSize ?? 124));
+      const { width: cellW, height: cellH } = exportElbowCellSize(
+        w.colSpan,
+        w.rowSpan,
+        doc.config.columns,
+        doc.config.rowHeight,
+        doc.config.gap,
+        doc.config.targetWidth,
+      );
+      const paths = buildElbowPaths({
+        variant,
+        width: cellW,
+        height: cellH,
+        barH,
+        pillarW: pilW,
+        outerCurve: w.elbowOuterCurve,
+        innerCurve: w.elbowInnerCurve,
+        diagonalAngle: w.elbowDiagonalAngle,
+        style: w.elbowStyle,
+        gap: w.elbowGap,
+      });
+      const mirrorAttr = paths.mirror ? ` transform="${paths.mirror}"` : '';
+      const innerSvg =
+        paths.inner && paths.innerOffset
+          ? `<g transform="translate(${paths.innerOffset.x} ${paths.innerOffset.y})"><path d="${paths.inner}" fill="${secColor}"/></g>`
+          : '';
+      const dataAttrs = `data-variant="${variant}" data-barh="${barH}" data-pilw="${pilW}" data-outer="${w.elbowOuterCurve ?? ''}" data-inner="${w.elbowInnerCurve ?? ''}" data-angle="${w.elbowDiagonalAngle ?? 45}" data-style="${w.elbowStyle ?? 'simple'}" data-gap="${w.elbowGap ?? 4}"`;
+      const pillarSide = elbowPillarSide(variant);
+      const isTop = elbowBarSide(variant) === 'top';
+      const labelStyle = pillarSide
+        ? `${isTop ? `top:${barH}px;bottom:0;` : `top:0;bottom:${barH}px;`}${
+            pillarSide === 'left'
+              ? `left:0;width:${pilW}px;justify-content:flex-end;`
+              : `right:0;width:${pilW}px;justify-content:flex-start;`
+          }${isTop ? 'align-items:flex-end;' : 'align-items:flex-start;'}padding:6px 10px;`
+        : `${isTop ? 'top:0;' : 'bottom:0;'}left:0;right:0;height:${barH}px;justify-content:flex-end;align-items:center;padding:0 12px;`;
 
-      return `    <div class="lcars-elbow" style="${posStyle}background:${color};${radiusCorner}">
-      <div class="lcars-elbow-cutout" style="${cutoutPos}${cutoutRad}"></div>
-      <div class="lcars-elbow-label" style="${isLeft ? 'left:12px;text-align:right;' : 'right:12px;text-align:left;'}${
-        isTop ? 'bottom:8px;' : 'top:8px;'
-      }width:${Math.max(60, pilW - 24)}px;${typoCss(t, t.label)}">${escapeHtml(w.label)}</div>
+      return `    <div class="lcars-elbow" style="${posStyle}">
+      <svg class="lcars-elbow-svg" ${dataAttrs} width="${cellW}" height="${cellH}" viewBox="0 0 ${cellW} ${cellH}"><g${mirrorAttr}><path d="${paths.outer}" fill="${color}"/>${innerSvg}</g></svg>
+      <div class="lcars-elbow-label" style="${labelStyle}${typoCss(t, t.label)}">${escapeHtml(w.label)}</div>
     </div>`;
     }
 
@@ -468,8 +494,8 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
       margin: 0 auto;
     }
     .lcars-elbow { position: relative; overflow: hidden; }
-    .lcars-elbow-cutout { position: absolute; background: var(--lcars-bg); }
-    .lcars-elbow-label { position: absolute; color: #000; font-weight: 700; font-size: 1rem; letter-spacing: 0.06em; }
+    .lcars-elbow-svg { display: block; width: 100%; height: 100%; }
+    .lcars-elbow-label { position: absolute; display: flex; color: #000; font-weight: 700; font-size: 1rem; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .lcars-bar { display: flex; align-items: center; gap: 10px; }
     .lcars-bar-fill { flex: 1; height: 100%; }
     .lcars-bar-title { font-size: 1.45rem; font-weight: 700; white-space: nowrap; letter-spacing: 0.06em; }
@@ -549,6 +575,100 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
 ${widgetsHtml}
   </main>
   <script>
+    // True two-arc elbows (Phase 2, §3.2): the SVG paths above are generated
+    // for the preset cell size. If the grid renders at a different size
+    // (narrower viewport), regenerate them at 1:1 px so the arcs stay
+    // circular. Compact port of src/utils/elbowGeometry.ts — same classic
+    // rule (outer = pillar/2, inner = outer/2), same cut model.
+    (function () {
+      function r2(n) { return Math.round(n * 100) / 100; }
+      function arc(r, x, y, s) {
+        return r <= 0 ? 'L ' + r2(x) + ' ' + r2(y)
+          : 'A ' + r2(r) + ' ' + r2(r) + ' 0 0 ' + s + ' ' + r2(x) + ' ' + r2(y);
+      }
+      function cornerPath(W, H, pw, bh, Ro, Ri) {
+        return 'M ' + r2(Ro) + ' 0 L ' + r2(W) + ' 0 L ' + r2(W) + ' ' + r2(bh) +
+          ' L ' + r2(pw + Ri) + ' ' + r2(bh) + ' ' + arc(Ri, pw, bh + Ri, 0) +
+          ' L ' + r2(pw) + ' ' + r2(H) + ' L 0 ' + r2(H) + ' L 0 ' + r2(Ro) + ' ' +
+          arc(Ro, Ro, 0, 1) + ' Z';
+      }
+      function diagPath(W, H, pw, bh, Ro, Ri, ang) {
+        var a = Math.max(0, Math.min(90, ang)) * Math.PI / 180;
+        var ocH = Ro * Math.cos(a), ocV = Ro * Math.sin(a);
+        var icH = Ri * Math.cos(a), icV = Ri * Math.sin(a);
+        return 'M ' + r2(ocH) + ' 0 L ' + r2(W) + ' 0 L ' + r2(W) + ' ' + r2(bh) +
+          ' L ' + r2(pw + icH) + ' ' + r2(bh) + ' L ' + r2(pw) + ' ' + r2(bh + icV) +
+          ' L ' + r2(pw) + ' ' + r2(H) + ' L 0 ' + r2(H) + ' L 0 ' + r2(ocV) +
+          ' L ' + r2(ocH) + ' 0 Z';
+      }
+      function containedPath(W, H, pw, bh, Ro, Ri) {
+        var pwC = Math.min(pw, Math.max(4, (W - 8) / 2));
+        var riC = Math.max(0, Math.min(Ri, (W - 2 * pwC) / 2));
+        return 'M ' + r2(Ro) + ' 0 ' + arc(Ro, 0, Ro, 0) +
+          ' L 0 ' + r2(H) + ' L ' + r2(pwC) + ' ' + r2(H) +
+          ' L ' + r2(pwC) + ' ' + r2(bh + riC) + ' ' + arc(riC, pwC + riC, bh, 1) +
+          ' L ' + r2(W - (pwC + riC)) + ' ' + r2(bh) + ' ' + arc(riC, W - pwC, bh + riC, 1) +
+          ' L ' + r2(W - pwC) + ' ' + r2(H) + ' L ' + r2(W) + ' ' + r2(H) +
+          ' L ' + r2(W) + ' ' + r2(Ro) + ' ' + arc(Ro, W - Ro, 0, 0) +
+          ' L ' + r2(Ro) + ' 0 Z';
+      }
+      function canonical(v, W, H, pw, bh, Ro, Ri, ang) {
+        if (v === 'header-contained' || v === 'footer-contained') return containedPath(W, H, pw, bh, Ro, Ri);
+        if (v === 'header-open' || v === 'footer-open') return 'M 0 0 L ' + r2(W) + ' 0 L ' + r2(W) + ' ' + r2(bh) + ' L 0 ' + r2(bh) + ' Z';
+        if (v.indexOf('diagonal-cap') === 0) return diagPath(W, H, pw, bh, Ro, Ri, ang);
+        return cornerPath(W, H, pw, bh, Ro, Ri);
+      }
+      function mirror(v, W, H) {
+        if (v === 'top-right' || v === 'diagonal-cap-right') return 'translate(' + r2(W) + ' 0) scale(-1 1)';
+        if (v === 'bottom-left' || v === 'diagonal-cap-footer-left') return 'translate(0 ' + r2(H) + ') scale(1 -1)';
+        if (v === 'bottom-right' || v === 'footer-contained' || v === 'footer-open' || v === 'diagonal-cap-footer-right') return 'translate(' + r2(W) + ' ' + r2(H) + ') scale(-1 -1)';
+        return '';
+      }
+      function rebuild(svg) {
+        var cell = svg.parentElement;
+        var W = cell.clientWidth, H = cell.clientHeight;
+        if (!W || !H) return;
+        var v = svg.dataset.variant || 'top-left';
+        var bh = Math.max(4, Math.min(+svg.dataset.barh || 28, H - 4));
+        var pw = Math.max(4, Math.min(+svg.dataset.pilw || 124, W - 4));
+        var outerSet = svg.dataset.outer !== '';
+        var outer = outerSet ? +svg.dataset.outer : pw / 2;
+        var inner = svg.dataset.inner === '' ? (outerSet && outer > bh ? outer - bh : outer / 2) : +svg.dataset.inner;
+        var Ro = Math.max(0, Math.min(outer, W, H));
+        var Ri = Math.max(0, Math.min(inner, Ro, W - pw, H - bh));
+        var ang = +svg.dataset.angle || 45;
+        var g = svg.querySelector(':scope > g');
+        var paths = svg.querySelectorAll('path');
+        svg.setAttribute('width', W);
+        svg.setAttribute('height', H);
+        svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+        var m = mirror(v, W, H);
+        if (m) g.setAttribute('transform', m); else g.removeAttribute('transform');
+        paths[0].setAttribute('d', canonical(v, W, H, pw, bh, Ro, Ri, ang));
+        if (paths.length > 1) {
+          var gap = +svg.dataset.gap || 4;
+          var ix = pw + gap, iy = bh + gap;
+          var iw = W - ix, ih = H - iy;
+          var pw2 = Math.max(8, Math.round(pw / 3));
+          var bh2 = Math.max(6, Math.round(bh / 2));
+          var Ro2 = Math.max(0, Ri - gap);
+          var Ri2 = Ro2 > bh2 ? Ro2 - bh2 : Ro2 / 2;
+          var innerG = g.querySelector('g');
+          if (iw > pw2 + 8 && ih > bh2 + 8) {
+            var Ro2c = Math.max(0, Math.min(Ro2, iw, ih));
+            var Ri2c = Math.max(0, Math.min(Ri2, Ro2c, iw - pw2, ih - bh2));
+            innerG.setAttribute('transform', 'translate(' + r2(ix) + ' ' + r2(iy) + ')');
+            paths[1].setAttribute('d', canonical(v, iw, ih, pw2, bh2, Ro2c, Ri2c, ang));
+          } else {
+            paths[1].setAttribute('d', '');
+          }
+        }
+      }
+      document.querySelectorAll('.lcars-elbow-svg').forEach(function (svg) {
+        rebuild(svg);
+        new ResizeObserver(function () { rebuild(svg); }).observe(svg.parentElement);
+      });
+    })();
     document.querySelectorAll('.lcars-btn[data-active-color]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const isActive = btn.dataset.active === '1';
@@ -673,8 +793,39 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
     if (w.sound) {
       lines.push(`        sound: "${w.sound}"`);
     }
-    if (w.corner) {
-      lines.push(`        corner: ${w.corner}`);
+    if (w.type === 'elbow') {
+      // LCARdS elbow config (Phase 2, §3.2): type/style/segment keys, so
+      // the new curve, gap and angle fields are not silently dropped.
+      const variant = w.corner ?? 'top-left';
+      const barH = w.elbowBarSize ?? 28;
+      const pilW = w.elbowPillarSize ?? 124;
+      const radii = resolveElbowRadii(pilW, barH, w.elbowOuterCurve, w.elbowInnerCurve);
+      const gap = w.elbowGap ?? 4;
+      lines.push(`        elbow:`);
+      lines.push(`          type: ${variant}`);
+      lines.push(`          style: ${w.elbowStyle ?? 'simple'}`);
+      if ((w.elbowStyle ?? 'simple') === 'segmented' && elbowSupportsSegmented(variant)) {
+        lines.push(`          segments:`);
+        lines.push(`            gap: ${gap}`);
+        lines.push(`            outer_segment:`);
+        lines.push(`              bar_width: ${pilW}`);
+        lines.push(`              bar_height: ${barH}`);
+        lines.push(`              outer_curve: ${radii.outer}`);
+        lines.push(`              inner_curve: ${radii.inner}`);
+        lines.push(`            inner_segment:`);
+        lines.push(`              bar_width: ${Math.max(8, Math.round(pilW / 3))}`);
+        lines.push(`              bar_height: ${Math.max(6, Math.round(barH / 2))}`);
+        lines.push(`              outer_curve: ${Math.max(0, radii.inner - gap)}`);
+      } else {
+        lines.push(`          segment:`);
+        lines.push(`            bar_width: ${pilW}`);
+        lines.push(`            bar_height: ${barH}`);
+        lines.push(`            outer_curve: ${radii.outer}`);
+        lines.push(`            inner_curve: ${radii.inner}`);
+        if (elbowIsDiagonalCap(variant)) {
+          lines.push(`            diagonal_angle: ${w.elbowDiagonalAngle ?? 45}`);
+        }
+      }
     }
     if (w.capStyle) {
       lines.push(`        cap_style: ${w.capStyle}`);
