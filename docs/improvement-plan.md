@@ -614,7 +614,7 @@ sign-off, which happens at the end of every phase.
 
 | Phase | Contents | Effort |
 |---|---|---|
-| **0 — Foundations ✅ COMPLETE (Dec 5, 2026)** | Layout JSON `version: 2` + zod schema for existing fields (`src/utils/layoutSchema.ts`) + v1→v2 migration + import validation with named errors (§6.1); 5-Segment Runner label now renders as text in the canvas renderer and the standalone HTML export (§4.1); README.md added. Landed on branch `phase-0-foundations` (PR #TBD). | S (~1–2 days) |
+| **0 — Foundations ✅ COMPLETE (Dec 5, 2026)** | Layout JSON `version: 2` + zod schema for existing fields (`src/utils/layoutSchema.ts`) + v1→v2 migration + import validation with named errors (§6.1); 5-Segment Runner label now renders as text in the canvas renderer and the standalone HTML export (§4.1); README.md added. Landed on branch `phase-0-foundations` (PR #1). | S (~1–2 days) |
 | **1 — Readability & viewport** | Typography system: per-widget font sizes, global type scale, zone-fill sizing, `theme.textOnBlock` cleanup, readability warnings + contrast check (§4.1); Canvas presets (`1024×600` / `1280×800` / `1920×1080`), fixed-width stage frame, live pixel-size readout + zoom (§4.2). | M (~4–5 days) |
 | **2 — True elbows** | SVG two-arc elbow (`ResizeObserver` pixel-space geometry), outer/inner curve controls, segmented variant, extra corner variants (§3.2, §4.6). | S/M (~2–3 days) |
 | **3 — Power flow** | Power-Flow Schematic widget with presets (§3.1); Hero Readout (§3.3); Status Strip (§3.4). | M (~4–5 days) |
