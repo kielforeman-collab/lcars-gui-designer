@@ -10,6 +10,14 @@ import {
   resolveElbowRadii,
 } from './elbowGeometry';
 import {
+  POWER_FLOW_KIND_COLORS,
+  fitStateLine,
+  formatPower,
+  formatSecondary,
+  layoutPowerFlow,
+  truncateText,
+} from './powerFlow';
+import {
   ResolvedTypography,
   resolveTypography,
   zoneFillFontSize,
@@ -450,6 +458,98 @@ ${footerHtml}
       </div>
     </blockquote>`;
     }
+
+    case 'power-flow': {
+      // Power-Flow Schematic (Phase 3, §3.1): same layout math as the
+      // canvas renderer (src/utils/powerFlow.ts), sized for the
+      // preset-derived cell. Animated edges use the CSS dash animation
+      // defined in the export stylesheet (per-edge duration inline).
+      const nodes = w.nodes ?? [];
+      const edges = w.edges ?? [];
+      const cellW = doc.config.targetWidth
+        ? Math.round(
+            ((doc.config.targetWidth - (doc.config.columns - 1) * doc.config.gap) /
+              doc.config.columns) *
+              w.colSpan +
+              (w.colSpan - 1) * doc.config.gap,
+          )
+        : w.colSpan * 90;
+      const cellH =
+        w.rowSpan * doc.config.rowHeight + (w.rowSpan - 1) * doc.config.gap;
+      const layout = layoutPowerFlow(cellW, cellH, nodes, edges, t.value, t.sublabel);
+      const defs = nodes
+        .map((n) => {
+          const kc = resolveColor(theme, POWER_FLOW_KIND_COLORS[n.kind]);
+          return `<marker id="pf-arrow-${w.id}-${n.id}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${kc}"/></marker>`;
+        })
+        .join('');
+      const edgesSvg = layout.edges
+        .map((laid) => {
+          const fromNode = nodes.find((n) => n.id === laid.edge.from);
+          const ec = resolveColor(
+            theme,
+            fromNode ? POWER_FLOW_KIND_COLORS[fromNode.kind] : 'primary',
+          );
+          const animate = w.animated && laid.edge.animated !== false && laid.duration != null;
+          return `<g opacity="${laid.idle ? 0.35 : 1}"><path d="${laid.d}" fill="none" stroke="${ec}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round"${animate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"` : ''} marker-end="url(#pf-arrow-${w.id}-${laid.edge.from})"/></g>`;
+        })
+        .join('');
+      // Edge labels render after the nodes, so a label near a node box
+      // stays readable (same order as the canvas renderer).
+      const edgeLabelsSvg = layout.edges
+        .filter((laid) => laid.edge.label)
+        .map(
+          (laid) =>
+            `<text x="${laid.labelX}" y="${laid.labelY}" text-anchor="${laid.labelAnchor}" fill="${theme.textOnDark}" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace" letter-spacing="1" stroke="${theme.background}" stroke-width="3" paint-order="stroke">${escapeHtml(laid.edge.label!)}</text>`,
+        )
+        .join('');
+      const nodesSvg = layout.nodes
+        .map(({ node, x0, y0, boxW, boxH }) => {
+          const kc = resolveColor(theme, POWER_FLOW_KIND_COLORS[node.kind]);
+          const fault = node.state === 'fault';
+          const border = fault ? resolveColor(theme, 'alert') : kc;
+          const headerH = 24;
+          const valueY = y0 + headerH + t.value * 0.95;
+          const secondary = formatSecondary(node.secondaryValue, node.secondaryUnit);
+          const stateLine = fitStateLine(node.sublabel, node.state, boxW - 16, Math.max(9, t.sublabel - 2));
+          return `<g opacity="${node.state === 'idle' ? 0.7 : 1}"><rect x="${x0}" y="${y0}" width="${boxW}" height="${boxH}" rx="10" fill="#050507" stroke="${border}" stroke-width="2"/><rect x="${x0}" y="${y0}" width="${boxW}" height="${headerH}" rx="10" fill="${border}"/><rect x="${x0}" y="${y0 + headerH - 10}" width="${boxW}" height="10" fill="${border}"/><text x="${x0 + 8}" y="${y0 + headerH / 2 + t.label * 0.35}" fill="${theme.textOnBlock}" font-size="${t.label}" font-weight="700" font-family="Antonio,sans-serif" letter-spacing="1">${escapeHtml(truncateText(node.label, boxW - 16, t.label))}</text><text x="${x0 + boxW / 2}" y="${valueY}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : kc}" font-size="${t.value}" font-weight="700" font-family="Antonio,sans-serif">${formatPower(node.value)}</text>${secondary ? `<text x="${x0 + boxW / 2}" y="${valueY + t.sublabel * 1.5}" text-anchor="middle" fill="${theme.textOnDark}" font-size="${t.sublabel}" font-family="'JetBrains Mono',monospace">${escapeHtml(secondary)}</text>` : ''}<text x="${x0 + boxW / 2}" y="${y0 + boxH - 8}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : theme.textOnDark}" font-size="${Math.max(9, t.sublabel - 2)}" font-family="Antonio,sans-serif" letter-spacing="1.5">${escapeHtml(stateLine)}</text></g>`;
+        })
+        .join('');
+      return `    <div class="lcars-power-flow" style="${posStyle}">
+      <svg width="${cellW}" height="${cellH}" viewBox="0 0 ${cellW} ${cellH}"><defs>${defs}</defs>${edgesSvg}${nodesSvg}${edgeLabelsSvg}</svg>
+    </div>`;
+    }
+
+    case 'hero-readout': {
+      return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
+      <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
+      <div class="lcars-readout-body">
+        <div class="lcars-hero-val" style="color:${secColor};${typoCss(t, t.value)}">${w.value ?? 0}<span>${escapeHtml(w.unit ?? '')}</span></div>
+        ${w.sublabel ? `<div class="lcars-readout-sub" style="${typoCss(t, t.sublabel)}">${escapeHtml(w.sublabel)}</div>` : ''}
+      </div>
+    </div>`;
+    }
+
+    case 'status-strip': {
+      const itemsHtml = (w.stripItems ?? [])
+        .slice(0, 4)
+        .map((item) => {
+          const ic = resolveColor(theme, item.color);
+          return `        <div class="lcars-strip-item">
+          <span class="lcars-status-pill" style="background:${ic};"></span>
+          <span class="lcars-strip-label" style="${typoCss(t, t.sublabel)}">${escapeHtml(item.label)}</span>
+          <span class="lcars-strip-val" style="color:${ic};${typoCss(t, t.value)}">${escapeHtml(item.value)}</span>
+        </div>`;
+        })
+        .join('\n');
+      const clockHtml = w.showClock
+        ? `        <div class="lcars-strip-item"><span class="lcars-clock-time" style="color:${color};${typoCss(t, t.value)}">--:--:--</span></div>`
+        : '';
+      return `    <div class="lcars-status-strip" style="${posStyle}border-color:${color};">
+${itemsHtml}
+${clockHtml}
+    </div>`;
+    }
   }
 }
 
@@ -568,6 +668,17 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
     .lcars-blockquote-bar { width: 10px; border-radius: 999px; flex-shrink: 0; }
     .lcars-blockquote-title { font-size: 0.95rem; font-weight: 700; letter-spacing: 0.08em; margin-bottom: 4px; }
     .lcars-blockquote-content p { font-size: 0.82rem; text-transform: none; line-height: 1.4; }
+    .lcars-power-flow { overflow: hidden; }
+    .lcars-power-flow svg { display: block; width: 100%; height: 100%; }
+    @keyframes lcars-flow-dash { to { stroke-dashoffset: -12; } }
+    .lcars-flow-dash { animation: lcars-flow-dash 1.6s linear infinite; }
+    .lcars-hero-val { font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+    .lcars-hero-val span { font-size: 0.5em; margin-left: 4px; opacity: 0.85; }
+    .lcars-status-strip { border: 2px solid; border-radius: 10px; overflow: hidden; display: flex; align-items: stretch; background: #050507; }
+    .lcars-strip-item { flex: 1; display: flex; align-items: center; gap: 8px; padding: 4px 12px; min-width: 0; }
+    .lcars-strip-item + .lcars-strip-item { border-left: 2px solid; border-left-color: inherit; }
+    .lcars-strip-label { color: #aaa; letter-spacing: 0.08em; }
+    .lcars-strip-val { font-weight: 700; letter-spacing: 0.06em; white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -772,6 +883,12 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         ? 'custom:lcards-toggle'
         : w.type === 'gauge'
         ? 'custom:lcards-gauge'
+        : w.type === 'power-flow'
+        ? 'custom:lcards-power-flow'
+        : w.type === 'hero-readout'
+        ? 'custom:lcards-card'
+        : w.type === 'status-strip'
+        ? 'custom:lcards-card'
         : w.type === 'bar-graph'
         ? 'custom:lcards-graph'
         : w.type === 'schematic'
@@ -786,6 +903,41 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
     lines.push(`        name: "${w.label}"`);
     if (w.entityId) {
       lines.push(`        entity: ${w.entityId}`);
+    }
+    if (w.type === 'power-flow') {
+      // Phase 3, §3.1: the node/edge model is emitted explicitly so the
+      // new fields are not silently dropped (HA has no native flow card).
+      lines.push(`        power_flow:`);
+      lines.push(`          preset: ${w.powerFlowPreset ?? 'custom'}`);
+      lines.push(`          nodes:`);
+      for (const n of w.nodes ?? []) {
+        lines.push(`            - id: ${n.id}`);
+        lines.push(`              label: "${n.label}"`);
+        lines.push(`              kind: ${n.kind}`);
+        lines.push(`              value: ${n.value}`);
+        lines.push(`              state: ${n.state}`);
+        if (n.binding) lines.push(`              entity: ${n.binding}`);
+      }
+      lines.push(`          edges:`);
+      for (const e of w.edges ?? []) {
+        lines.push(`            - from: ${e.from}`);
+        lines.push(`              to: ${e.to}`);
+        if (e.label) lines.push(`              label: "${e.label}"`);
+      }
+    }
+    if (w.type === 'hero-readout') {
+      lines.push(`        value: ${w.value ?? 0}`);
+      if (w.unit) lines.push(`        unit: "${w.unit}"`);
+      if (w.sublabel) lines.push(`        direction: "${w.sublabel}"`);
+    }
+    if (w.type === 'status-strip') {
+      lines.push(`        strip:`);
+      for (const item of w.stripItems ?? []) {
+        lines.push(`          - label: "${item.label}"`);
+        lines.push(`            value: "${item.value}"`);
+        lines.push(`            status: ${item.status}`);
+      }
+      lines.push(`        show_clock: ${w.showClock ? 'true' : 'false'}`);
     }
     if (w.code) {
       lines.push(`        code: "${w.code}"`);

@@ -1,6 +1,6 @@
 # LCARdS Studio — Improvement Plan
 
-> **Status:** Approved by Kiel, December 2026. Phase 0 complete (Dec 5, 2026 — see §8); Phase 1 complete (Dec 5, 2026 — see §8); Phase 2 complete (Dec 5, 2026 — see §8); Phases 3–8 not yet built.
+> **Status:** Approved by Kiel, December 2026. Phase 0 complete (Dec 5, 2026 — see §8); Phase 1 complete (Dec 5, 2026 — see §8); Phase 2 complete (Dec 5, 2026 — see §8); Phase 3 complete (Dec 5, 2026 — see §8); Phases 4–8 not yet built.
 > **Repo:** `kielforeman-collab/lcars-gui-designer` (LCARdS Studio, React 19 + Vite 8 + Tailwind 4).
 > **Goal:** make the Studio flexible enough to design real, readable screens — first for a
 > 10-inch Pi touchscreen at 1024×600 / 1280×800 — and then to drive OpenSolarPi screens from
@@ -632,7 +632,7 @@ sign-off, which happens at the end of every phase.
 | **0 — Foundations ✅ COMPLETE (Dec 5, 2026)** | Layout JSON `version: 2` + zod schema for existing fields (`src/utils/layoutSchema.ts`) + v1→v2 migration + import validation with named errors (§6.1); 5-Segment Runner label now renders as text in the canvas renderer and the standalone HTML export (§4.1); README.md added. Landed on branch `phase-0-foundations` (PR #1). | S (~1–2 days) |
 | **1 — Readability & viewport ✅ COMPLETE (Dec 5, 2026)** | Typography system: per-widget font sizes (`fontSize`/`labelSize`/`sublabelSize`, zone-fill `fontSizePercent`/`stretch`, `lineHeight`/`fontWeight`/`letterSpacing`), global type scale (1.25 default, 1.2 option), `theme.textOnBlock` cleanup, readability warnings + contrast check + Export readability report (§4.1); Canvas presets (1024×600 / 1280×800 / 1920×1080), fixed-width stage frame, live pixel-size readout + fits-1024×600 indicator, editor-only zoom 50–150% (§4.2). Kiel's decision recorded in §4.1: 16 px is the label default, not a hard lock — warnings below 16 px / below 12 px, no floor enforced in code. Landed on branch `phase-1-typography` ([PR #2](https://github.com/kielforeman-collab/lcars-gui-designer/pull/2)). Verified: 26 vitest tests pass, tsc + build clean, app screenshot-verified at 1024×600 and 1600×900. | M (~4–5 days) |
 | **2 — True elbows ✅ COMPLETE (Dec 5, 2026)** | True two-arc elbow: `src/utils/elbowGeometry.ts` SVG path generator (outer + inner concentric arcs, LCARdS classic rule — outer = half the pillar, inner = half the outer, inner follows an oversized outer so the bend keeps its width); renderer measures the widget box via ResizeObserver and generates the path at 1:1 px so arcs stay circular at any aspect ratio; HTML export emits pixel sizes from the canvas preset plus an inline resize helper that regenerates paths on resize; YAML export now emits a proper LCARdS `elbow:` block (§3.2, §4.6). Segmented (double) elbow style with gap (default 4 px); 12 corner variants (4 corners, header/footer-contained, header/footer-open, 4 diagonal caps with 0–90° angle); Inspector Variant picker in 4 groups, Outer/Inner Curve sliders with Auto reset, segmented toggle + gap slider, diagonal angle slider. Schema v2 stays compatible (all new fields optional); 29 new vitest cases (55 total). Div fallback removed, not shipped alongside. Landed on branch `phase-2-true-elbows` ([PR #3](https://github.com/kielforeman-collab/lcars-gui-designer/pull/3)). Verified: 55 vitest tests pass, tsc + build clean, app and standalone HTML export screenshot-verified at 1024×600 and 800 px wide (arcs stay circular on resize), radius controls visibly change the curve (20 vs 100). Note: inner-segment bar sizes are derived (pillar/3, bar/2, from the LCARdS segmented example), not user-tunable — possible follow-up. | S/M (~2–3 days) |
-| **3 — Power flow** | Power-Flow Schematic widget with presets (§3.1); Hero Readout (§3.3); Status Strip (§3.4). | M (~4–5 days) |
+| **3 — Power flow ✅ COMPLETE (Dec 5, 2026)** | Power-Flow Schematic widget (§3.1): `src/utils/powerFlow.ts` — node/edge model (values in watts, positions relative 0–1), one fixed colour per node kind, 3 presets (`solar-home`, `solar-battery`, `grid-tied`), flow width 2–8 px / dash speed scaling sub-linearly (sqrt) with power and capped, idle edges dim below 50 W, zero flow shows `0 W` with the state word; renderer draws one SVG at 1:1 px (ResizeObserver, like the elbow) with LCARS-framed node boxes, orthogonal L-shaped flow lines, arrowheads, animated dash offset; Inspector preset picker + full node editor (label/sublabel/kind/value/secondary/state/binding) + edge editor (from/to/label); HTML export renders the same SVG via the shared `layoutPowerFlow` math, YAML export emits an explicit `power_flow:` nodes/edges block (no silent drops); zod schema extended (node positions 0–1, strip capped at 4). Hero Readout (§3.3): value defaults to 64 px (56–72 px hero range), label above, unit beside the value, sublabel + direction word below, value scales down to fit the widget width. Status Strip (§3.4): max 4 items (state word / worst alarm / freshness / clock), live ticking clock, severity-filtered, never an alarm list. New template "Power Flow Dashboard" (Picard, 1024×600) rebuilds the Dec 2026 mockup. Proof (per §8): mockup rebuilt and screenshot-verified against the brief — SoC the largest number, sublabels ≥ 14 px, generator left under solar, title-bar headline values, one elbow top and bottom. Build notes (audit corrections): the first preset draft stacked generator + grid in one column and the boxes overlapped at real widget sizes — the grid node was dropped from `solar-home` (off-grid, per the mockup) and the battery moved to (0.78, 0.80); SVG markers default to `markerUnits="strokeWidth"`, which made arrowheads ~56 px on 8 px pipes — markers are now `userSpaceOnUse` 14 px; edge labels needed collision-aware placement (`placeEdgeLabel` tries spots around the legs and takes the first that clears every node box). Landed on branch `phase-3-power-flow`. Verified: 88 vitest tests pass (33 new Phase 3 cases, incl. no-overlap and label-clearance regressions at template and catalog sizes), tsc + build clean, app and standalone HTML export screenshot-verified at 1024×600/760. | M (~4–5 days) |
 | **4 — Editing & themes** | Multi-select, align/distribute, lock/hide, z-order (§4.3); named layouts + file save/load (§4.4); custom themes (§4.5). | M (~4–5 days) |
 | **5 — MCP server** | Isolated `mcp-server/` stdio package + tool surface (§7.2–§7.4); Studio file open/save/watch polling (needs §4.4). | M (~3–5 days) |
 | **6 — Data binding** | Binding model + Inspector section (§5.1); live preview modes, OpenSolarPi first (§5.2). | M (~4–5 days) |
@@ -671,7 +671,10 @@ add the P2 widgets before the P0/P1 ones are proven on a real screen.
    come from the OpenSolarPi repo, not this one.
 5. **Template refresh.** The 7 existing templates predate the new widgets and type
    scale. Decide whether they are rebuilt in Phase 3/4 or left as-is and marked
-   legacy.
+   legacy. *Phase 3 answer (Dec 5, 2026): left as-is — they still validate as v2
+   and render unchanged; a new "Power Flow Dashboard" template was added instead
+   of rebuilding them. A full rebuild of the older templates is still open for
+   Phase 4.*
 
 ---
 
@@ -682,9 +685,9 @@ All paths repo-relative, as audited December 2026.
 | Path | What it is | Touched by |
 |---|---|---|
 | `src/types/lcars.ts` | `LcarsWidget`, `LayoutDocument`, `CanvasConfig`, all enums | Phases 0, 1, 2, 3, 4, 6, 7 |
-| `src/data/catalog.ts` | 24-widget catalog + defaults | Phases 1, 3, 7, 8 |
+| `src/data/catalog.ts` | 27-widget catalog + defaults | Phases 1, 3, 7, 8 |
 | `src/data/themes.ts` | 7 v26 themes, 8 colour tokens | Phase 4 |
-| `src/data/templates.ts` | 7 layout templates | Phases 3, 4, 8 |
+| `src/data/templates.ts` | 8 layout templates | Phases 3, 4, 8 |
 | `src/components/lcars/LcarsWidgetRenderer.tsx` | All widget rendering; hardcoded type sizes; border-radius elbow | Phases 1, 2, 3, 7, 8 |
 | `src/components/lcars/WidgetMiniPreview.tsx` | Palette thumbnail previews for each widget type | Phases 3, 7, 8 |
 | `src/components/builder/InspectorSidebar.tsx` | Canvas settings + per-widget inspector | Phases 1, 2, 3, 4, 5, 6, 8 |

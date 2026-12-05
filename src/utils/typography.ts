@@ -115,6 +115,9 @@ export const WIDGET_TYPOGRAPHY_ROLES: Record<WidgetType, TypographyRole[]> = {
   gauge: ['value', 'label', 'sublabel'],
   cascade: ['value', 'label', 'sublabel'],
   'status-list': ['value', 'label'],
+  'power-flow': ['value', 'label', 'sublabel'],
+  'hero-readout': ['value', 'label', 'sublabel'],
+  'status-strip': ['value', 'label'],
   'bullet-list': ['value', 'label'],
   schematic: ['value', 'label'],
   'image-frame': ['label'],
@@ -147,6 +150,12 @@ export const DEFAULT_ROLE_SIZES: Record<WidgetType, Required<RoleSizes>> = {
   gauge: { value: 22, label: 12, sublabel: 8 },
   cascade: { value: 11, label: 11, sublabel: 10 },
   'status-list': { value: 11, label: 12, sublabel: 11 },
+  // Phase 3 (§3.1/§3.3/§3.4). Power-flow node values are large readouts;
+  // the hero value defaults to 64 px (midpoint of the 56–72 px hero range)
+  // so it is the largest type on the screen by design.
+  'power-flow': { value: 30, label: 16, sublabel: 14 },
+  'hero-readout': { value: 64, label: 16, sublabel: 14 },
+  'status-strip': { value: 16, label: 16, sublabel: 14 },
   'bullet-list': { value: 14, label: 12, sublabel: 12 },
   schematic: { value: 11, label: 12, sublabel: 11 },
   'image-frame': { value: 18, label: 18, sublabel: 12 },

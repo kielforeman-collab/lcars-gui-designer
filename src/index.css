@@ -75,8 +75,23 @@
   animation: lcars-scan 3.6s linear infinite;
 }
 
+/* Power-flow dash animation (Phase 3, §3.1): dashes crawl along the pipe
+   in the direction of the flow. Matches the standalone HTML export. */
+@keyframes lcars-flow-dash {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.animate-flow-dash {
+  animation: lcars-flow-dash 1.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-lcars-scan {
+    animation: none;
+  }
+  .animate-flow-dash {
     animation: none;
   }
 }
