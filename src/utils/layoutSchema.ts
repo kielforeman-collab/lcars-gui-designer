@@ -1,0 +1,235 @@
+import { z } from 'zod';
+import type { LayoutDocument } from '../types/lcars';
+
+/**
+ * Layout JSON schema — version 2 (Phase 0).
+ *
+ * This schema covers the EXISTING fields only. It grows incrementally: each
+ * later phase extends it as its fields land (typography in Phase 1, elbow
+ * curves in Phase 2, new widgets in Phase 3, bindings in Phase 6, …).
+ * Unbuilt widget/binding shapes are deliberately NOT frozen here.
+ *
+ * Versioning:
+ * - v1 documents have no `version` field (or `version: 1`). They load
+ *   unchanged; migration stamps them `version: 2`.
+ * - v2 documents carry `version: 2`.
+ * - Any other version is rejected with a named error.
+ *
+ * Unknown keys are stripped on parse (zod's default), so a document written
+ * by a newer Studio still imports — only fields this schema knows about are
+ * validated.
+ */
+
+export const LAYOUT_VERSION = 2 as const;
+
+export class LayoutImportError extends Error {
+  readonly issues: string[];
+
+  constructor(message: string, issues: string[] = []) {
+    super(message);
+    this.name = 'LayoutImportError';
+    this.issues = issues;
+  }
+}
+
+const colorTokenSchema = z.enum([
+  'primary',
+  'secondary',
+  'accent',
+  'info',
+  'highlight',
+  'muted',
+  'ice',
+  'alert',
+]);
+
+const themeIdSchema = z.enum([
+  'classic',
+  'picard',
+  'voyager',
+  'lower-decks',
+  'lower-decks-padd',
+  'nemesis-blue',
+  'red-alert',
+]);
+
+const widgetTypeSchema = z.enum([
+  'elbow',
+  'bar',
+  'text-bar',
+  'bar-panel',
+  'cap',
+  'button',
+  'flatside-button',
+  'button-group',
+  'keypad',
+  'slider',
+  'toggle',
+  'accordion',
+  'readout',
+  'bar-graph',
+  'gauge',
+  'cascade',
+  'status-list',
+  'bullet-list',
+  'schematic',
+  'image-frame',
+  'emblem',
+  'clock',
+  'heading',
+  'blockquote',
+]);
+
+const elbowCornerSchema = z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+const capStyleSchema = z.enum(['pill', 'left', 'right', 'square']);
+const schematicPresetSchema = z.enum(['msd', 'warp-core', 'sensors', 'deck-plan']);
+const soundPresetSchema = z.enum(['beep1', 'beep2', 'beep3', 'beep4', 'picard-key']);
+
+const buttonGroupItemSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+  code: z.string(),
+  color: colorTokenSchema,
+  active: z.boolean().optional(),
+});
+
+const barGraphDatumSchema = z.object({
+  label: z.string(),
+  value: z.number(),
+  color: colorTokenSchema,
+});
+
+const statusListItemSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+  value: z.string(),
+  status: z.enum(['nominal', 'caution', 'alert']),
+  color: colorTokenSchema,
+});
+
+const accordionItemSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  content: z.string(),
+  open: z.boolean().optional(),
+});
+
+const bulletItemSchema = z.object({
+  id: z.string().min(1),
+  text: z.string(),
+  color: colorTokenSchema,
+});
+
+const widgetSchema = z.object({
+  id: z.string().min(1),
+  type: widgetTypeSchema,
+  col: z.number().int().min(1),
+  row: z.number().int().min(1),
+  colSpan: z.number().int().min(1),
+  rowSpan: z.number().int().min(1),
+  label: z.string(),
+  sublabel: z.string().optional(),
+  code: z.string().optional(),
+  entityId: z.string().optional(),
+  color: colorTokenSchema,
+  secondaryColor: colorTokenSchema.optional(),
+  sound: soundPresetSchema.optional(),
+
+  // Structural options
+  corner: elbowCornerSchema.optional(),
+  elbowBarSize: z.number().int().min(1).optional(),
+  elbowPillarSize: z.number().int().min(1).optional(),
+  capStyle: capStyleSchema.optional(),
+  orientation: z.enum(['horizontal', 'vertical']).optional(),
+  align: z.enum(['left', 'center', 'right']).optional(),
+  notchPosition: z.enum(['top', 'bottom']).optional(),
+
+  // Interactive options
+  active: z.boolean().optional(),
+  value: z.number().optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  unit: z.string().optional(),
+  onLabel: z.string().optional(),
+  offLabel: z.string().optional(),
+  items: z.array(buttonGroupItemSchema).optional(),
+  accordionItems: z.array(accordionItemSchema).optional(),
+  keypadFooterLabels: z.array(z.string()).optional(),
+  keypadBuffer: z.string().optional(),
+
+  // Telemetry / Display options
+  bars: z.array(barGraphDatumSchema).optional(),
+  statusItems: z.array(statusListItemSchema).optional(),
+  bulletItems: z.array(bulletItemSchema).optional(),
+  schematicPreset: schematicPresetSchema.optional(),
+  animated: z.boolean().optional(),
+  cascadeCols: z.number().int().min(1).optional(),
+  cascadeBullets: z.boolean().optional(),
+  bodyText: z.string().optional(),
+  imageUrl: z.string().optional(),
+});
+
+const canvasConfigSchema = z.object({
+  title: z.string(),
+  columns: z.number().int().min(1).max(64),
+  rows: z.number().int().min(1).max(64),
+  rowHeight: z.number().int().min(8).max(256),
+  gap: z.number().int().min(0).max(64),
+  themeId: themeIdSchema,
+});
+
+const layoutVersionSchema = z.union([z.literal(1), z.literal(2)]).optional();
+
+export const layoutDocumentSchema = z.object({
+  version: layoutVersionSchema,
+  config: canvasConfigSchema,
+  widgets: z.array(widgetSchema),
+});
+
+function formatIssues(error: z.ZodError): string[] {
+  return error.issues.map((issue) => {
+    const path = issue.path.length > 0 ? issue.path.join('.') : '(document)';
+    if (path === 'version') {
+      return 'version: unsupported layout version (expected 1 or 2)';
+    }
+    return `${path}: ${issue.message}`;
+  });
+}
+
+/**
+ * Validate an unknown value as a layout document and migrate it to v2.
+ * Accepts v1 (no version, or version 1) and v2. Throws LayoutImportError
+ * with named issues for anything else — never silently accepts bad input.
+ */
+export function parseLayoutDocument(value: unknown): LayoutDocument {
+  const result = layoutDocumentSchema.safeParse(value);
+  if (!result.success) {
+    throw new LayoutImportError(
+      'Invalid layout document.',
+      formatIssues(result.error),
+    );
+  }
+  return migrateLayoutDocument(result.data);
+}
+
+/** Stamp a validated document as v2. v1 documents load unchanged. */
+export function migrateLayoutDocument(
+  doc: z.infer<typeof layoutDocumentSchema>,
+): LayoutDocument {
+  const { version: _version, ...rest } = doc;
+  void _version;
+  return { ...rest, version: LAYOUT_VERSION };
+}
+
+/** Parse a JSON string into a migrated v2 layout document. */
+export function parseLayoutJson(raw: string): LayoutDocument {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new LayoutImportError(
+      `Invalid JSON: ${err instanceof Error ? err.message : 'unparseable input'}`,
+    );
+  }
+  return parseLayoutDocument(parsed);
+}

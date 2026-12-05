@@ -1,6 +1,6 @@
 # LCARdS Studio — Improvement Plan
 
-> **Status:** Draft plan, December 2026. Not yet approved; nothing in this document is built.
+> **Status:** Approved by Kiel, December 2026. Phase 0 complete (Dec 5, 2026 — see §8); Phases 1–8 not yet built.
 > **Repo:** `kielforeman-collab/lcars-gui-designer` (LCARdS Studio, React 19 + Vite 8 + Tailwind 4).
 > **Goal:** make the Studio flexible enough to design real, readable screens — first for a
 > 10-inch Pi touchscreen at 1024×600 / 1280×800 — and then to drive OpenSolarPi screens from
@@ -614,7 +614,7 @@ sign-off, which happens at the end of every phase.
 
 | Phase | Contents | Effort |
 |---|---|---|
-| **0 — Foundations** | Layout JSON `version: 2` + zod schema for existing fields + v1→v2 migration + import validation (§6.1); fix the 5-Segment Runner label (§4.1); README for the repo (there is none). | S (~1–2 days) |
+| **0 — Foundations ✅ COMPLETE (Dec 5, 2026)** | Layout JSON `version: 2` + zod schema for existing fields (`src/utils/layoutSchema.ts`) + v1→v2 migration + import validation with named errors (§6.1); 5-Segment Runner label now renders as text in the canvas renderer and the standalone HTML export (§4.1); README.md added. Landed on branch `phase-0-foundations` (PR #TBD). | S (~1–2 days) |
 | **1 — Readability & viewport** | Typography system: per-widget font sizes, global type scale, zone-fill sizing, `theme.textOnBlock` cleanup, readability warnings + contrast check (§4.1); Canvas presets (`1024×600` / `1280×800` / `1920×1080`), fixed-width stage frame, live pixel-size readout + zoom (§4.2). | M (~4–5 days) |
 | **2 — True elbows** | SVG two-arc elbow (`ResizeObserver` pixel-space geometry), outer/inner curve controls, segmented variant, extra corner variants (§3.2, §4.6). | S/M (~2–3 days) |
 | **3 — Power flow** | Power-Flow Schematic widget with presets (§3.1); Hero Readout (§3.3); Status Strip (§3.4). | M (~4–5 days) |

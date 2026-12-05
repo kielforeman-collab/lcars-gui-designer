@@ -27,6 +27,7 @@ import {
   WidgetType,
 } from './types/lcars';
 import { clampRect, createWidgetId, findOpenSlot } from './utils/grid';
+import { parseLayoutJson } from './utils/layoutSchema';
 import { LcarsTone, playLcarsTone } from './utils/sound';
 
 const STORAGE_KEY = 'lcards_studio_layout_v1';
@@ -35,10 +36,9 @@ function loadInitialDocument(): LayoutDocument {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved) {
-      const parsed = JSON.parse(saved) as LayoutDocument;
-      if (parsed?.config && Array.isArray(parsed.widgets)) {
-        return parsed;
-      }
+      // Validates and migrates v1 layouts to v2; corrupt saves fall through
+      // to the default template below.
+      return parseLayoutJson(saved);
     }
   } catch {
     // Ignore storage errors

@@ -85,6 +85,7 @@ function renderWidgetHtml(w: LcarsWidget, themeId: LayoutDocument['config']['the
       <div class="bp-seg" style="flex:1.4;background:${c3};"></div>
       <div class="bp-seg bp-notch-${notch}" style="flex:2.2;background:${c4};"></div>
       <div class="bp-seg" style="flex:0.9;background:${color};border-radius:0 999px 999px 0;"></div>
+      ${w.label ? `<span class="bp-label" style="color:${color};">${escapeHtml(w.label)}</span>` : ''}
     </div>`;
     }
 
@@ -448,7 +449,8 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
     .lcars-bar-cap { width: 32px; height: 100%; }
     .lcars-text-bar { display: flex; align-items: center; border-radius: 999px; padding: 0 28px; }
     .lcars-text-bar-label { background: var(--lcars-bg); padding: 2px 12px; font-size: 1.2rem; font-weight: 700; letter-spacing: 0.06em; }
-    .lcars-bar-panel { display: flex; align-items: stretch; gap: 6px; padding: 8px 0; }
+    .lcars-bar-panel { display: flex; align-items: stretch; gap: 6px; padding: 8px 0; position: relative; }
+    .bp-label { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--lcars-bg); padding: 2px 10px; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.08em; white-space: nowrap; }
     .bp-seg { position: relative; height: 100%; }
     .bp-notch-top::after { content: ''; position: absolute; top: 0; left: 16%; right: 16%; height: 42%; background: var(--lcars-bg); border-radius: 0 0 10px 10px; }
     .bp-notch-bottom::after { content: ''; position: absolute; bottom: 0; left: 16%; right: 16%; height: 42%; background: var(--lcars-bg); border-radius: 10px 10px 0 0; }
@@ -659,19 +661,4 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
   return lines.join('\n');
 }
 
-export function parseLayoutJson(raw: string): LayoutDocument | null {
-  try {
-    const parsed = JSON.parse(raw) as Partial<LayoutDocument>;
-    if (
-      !parsed ||
-      typeof parsed !== 'object' ||
-      !parsed.config ||
-      !Array.isArray(parsed.widgets)
-    ) {
-      return null;
-    }
-    return parsed as LayoutDocument;
-  } catch {
-    return null;
-  }
-}
+export { LayoutImportError, parseLayoutDocument, parseLayoutJson } from './layoutSchema';
