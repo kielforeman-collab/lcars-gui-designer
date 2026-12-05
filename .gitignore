@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# MCP server layouts folder (user data, seeded on first run)
+mcp-server/layouts/

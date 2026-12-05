@@ -4,9 +4,14 @@ import {
   Copy,
   Download,
   FileUp,
+  FolderSync,
+  Link2,
   Pencil,
   Plus,
+  RefreshCw,
+  Save,
   Trash2,
+  Unlink,
   X,
 } from 'lucide-react';
 import type { LayoutDocument, LayoutStore } from '../../types/lcars';
@@ -31,6 +36,15 @@ interface LayoutsModalProps {
   /** Load a layout parsed from a `.lcars.json` file, under the given name. */
   onLoadLayoutDocument: (name: string, doc: LayoutDocument) => void;
   onPlayTone: (tone: LcarsTone) => void;
+  /** Linked file (§7.3, Phase 5): a `.lcars.json` watched for MCP edits. */
+  linkedFile: { name: string } | null;
+  fileSyncSupported: boolean;
+  linkedFileDirty: boolean;
+  linkedFileChanged: boolean;
+  onLinkFile: () => void;
+  onSaveLinkedFile: () => void;
+  onReloadLinkedFile: () => void;
+  onUnlinkFile: () => void;
 }
 
 /**
@@ -49,6 +63,14 @@ export const LayoutsModal: React.FC<LayoutsModalProps> = ({
   onDeleteLayout,
   onLoadLayoutDocument,
   onPlayTone,
+  linkedFile,
+  fileSyncSupported,
+  linkedFileDirty,
+  linkedFileChanged,
+  onLinkFile,
+  onSaveLinkedFile,
+  onReloadLinkedFile,
+  onUnlinkFile,
 }) => {
   const [newName, setNewName] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -176,6 +198,83 @@ export const LayoutsModal: React.FC<LayoutsModalProps> = ({
               {error}
             </p>
           )}
+
+          {/* Linked file (§7.3, Phase 5): the bridge to the MCP server.
+              Link a .lcars.json and the Studio watches it for external
+              edits; Save writes the current layout back. Chromium-only —
+              other browsers keep the download/upload flow above. */}
+          <div className="rounded-lg border border-[#232836] bg-[#141720] px-3 py-2.5 space-y-2">
+            <div className="flex items-center gap-2">
+              <FolderSync className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+              <span className="text-xs font-medium text-neutral-100">
+                Linked file (MCP sync)
+              </span>
+              {linkedFile && (
+                <span className="ml-auto text-[11px] text-neutral-400 truncate max-w-[220px]" title={linkedFile.name}>
+                  {linkedFile.name}
+                  {linkedFileDirty ? ' • unsaved changes' : ''}
+                </span>
+              )}
+            </div>
+            {fileSyncSupported ? (
+              linkedFile ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onSaveLinkedFile}
+                    disabled={!linkedFileDirty}
+                    title="Write the current layout back to the linked file"
+                    className="px-2.5 py-1 text-xs font-semibold text-black bg-[#FF9900] rounded-md hover:brightness-110 disabled:opacity-35 disabled:pointer-events-none inline-flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Save to file
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onReloadLinkedFile}
+                    title="Reload the layout from the linked file (discards unsaved edits)"
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 ${
+                      linkedFileChanged
+                        ? 'text-black bg-[#FF9900] border-[#FF9900] hover:brightness-110'
+                        : 'text-neutral-200 bg-[#1A1E28] border-[#2A3040] hover:bg-[#232836]'
+                    }`}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    {linkedFileChanged ? 'Reload (file changed)' : 'Reload from file'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onUnlinkFile}
+                    title="Stop watching this file"
+                    className="px-2.5 py-1 text-xs text-neutral-400 hover:text-white inline-flex items-center gap-1.5"
+                  >
+                    <Unlink className="w-3.5 h-3.5" />
+                    Unlink
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onLinkFile}
+                    title="Open a .lcars.json and watch it for changes from the MCP server"
+                    className="px-2.5 py-1 text-xs font-medium text-neutral-200 bg-[#1A1E28] border border-[#2A3040] rounded-md hover:bg-[#232836] inline-flex items-center gap-1.5"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    Link a file…
+                  </button>
+                  <span className="text-[11px] text-neutral-500">
+                    The Studio watches the linked file and offers to reload when the MCP server edits it.
+                  </span>
+                </div>
+              )
+            ) : (
+              <p className="text-[11px] text-neutral-500 leading-relaxed">
+                File watching needs the File System Access API (Chromium). This
+                browser can still load and download .lcars.json files above.
+              </p>
+            )}
+          </div>
 
           {/* Layout list */}
           <ul className="space-y-1.5">
