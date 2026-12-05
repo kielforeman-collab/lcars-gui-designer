@@ -1,7 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveColor } from '../../data/themes';
 import { CapStyle, LcarsThemePalette, LcarsWidget } from '../../types/lcars';
 import { LcarsTone } from '../../utils/sound';
+import {
+  ResolvedTypography,
+  resolveTypography,
+  zoneFillFontSize,
+} from '../../utils/typography';
 
 interface LcarsWidgetRendererProps {
   widget: LcarsWidget;
@@ -10,7 +15,77 @@ interface LcarsWidgetRendererProps {
   onUpdateWidget: (id: string, patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
   onPlayTone: (tone: LcarsTone) => void;
   onTriggerRedAlert?: () => void;
+  /** Rendered pixel height of this widget's grid cell (for zone-fill sizing). */
+  widgetHeightPx?: number;
 }
+
+/** Inline text style from resolved typography: size + optional line/weight/spacing. */
+function textStyle(
+  size: number,
+  t: ResolvedTypography,
+  extra?: React.CSSProperties,
+): React.CSSProperties {
+  return {
+    fontSize: size,
+    lineHeight: t.lineHeight,
+    fontWeight: t.fontWeight,
+    letterSpacing: t.letterSpacing,
+    ...extra,
+  };
+}
+
+/** Shared canvas for measuring text width (stretch zone-fill). */
+let measureCanvas: HTMLCanvasElement | null = null;
+
+function measureTextWidth(text: string, fontSize: number, fontWeight?: number): number {
+  if (typeof document === 'undefined') return text.length * fontSize * 0.6;
+  measureCanvas ??= document.createElement('canvas');
+  const ctx = measureCanvas.getContext('2d');
+  if (!ctx) return text.length * fontSize * 0.6;
+  ctx.font = `${fontWeight ?? 700} ${fontSize}px Antonio, sans-serif`;
+  return ctx.measureText(text).width;
+}
+
+/**
+ * Label that spreads its letters across `stretch`% of its container width
+ * (LCARdS zone-fill model). Measures the container with ResizeObserver and
+ * the text with a canvas, then sets letter-spacing so the text fills the
+ * target width. Falls back to plain rendering when stretch is unset.
+ */
+const StretchedLabel: React.FC<{
+  text: string;
+  fontSize: number;
+  stretch: number;
+  fontWeight?: number;
+  className?: string;
+  style?: React.CSSProperties;
+}> = ({ text, fontSize, stretch, fontWeight, className, style }) => {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [spacing, setSpacing] = useState(0);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const zoneWidth = el.clientWidth;
+      if (zoneWidth <= 0) return;
+      const target = (zoneWidth * stretch) / 100;
+      const textWidth = measureTextWidth(text, fontSize, fontWeight);
+      const gaps = Math.max(1, text.length - 1);
+      setSpacing(Math.max(0, (target - textWidth) / gaps));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text, fontSize, stretch, fontWeight]);
+
+  return (
+    <span ref={ref} className={className} style={{ ...style, letterSpacing: spacing }}>
+      {text}
+    </span>
+  );
+};
 
 function getCapRadiusClass(capStyle: CapStyle = 'pill'): string {
   switch (capStyle) {
@@ -49,6 +124,7 @@ const DataCascadeView: React.FC<{
   const cols = Math.max(3, Math.min(12, widget.cascadeCols ?? 7));
   const primary = resolveColor(theme, widget.color);
   const secondary = resolveColor(theme, widget.secondaryColor ?? 'ice');
+  const typo = resolveTypography(widget);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -96,10 +172,10 @@ const DataCascadeView: React.FC<{
       }}
     >
       <div className="flex items-center justify-between gap-2 mb-1">
-        <span className="font-lcars text-[11px] font-bold tracking-wider truncate" style={{ color: primary }}>
+        <span className="font-lcars font-bold tracking-wider truncate" style={{ color: primary, ...textStyle(typo.label, typo) }}>
           {widget.label}
         </span>
-        <span className="font-code text-[10px] opacity-60 tabular-nums" style={{ color: secondary }}>
+        <span className="font-code opacity-60 tabular-nums" style={{ color: secondary, ...textStyle(typo.sublabel, typo) }}>
           CH-{String((tick % 47) + 10).padStart(2, '0')}
         </span>
       </div>
@@ -111,8 +187,8 @@ const DataCascadeView: React.FC<{
             return (
               <div key={rIdx} className="flex items-center gap-2 min-w-0">
                 <span
-                  className="font-lcars text-[10px] font-bold w-24 shrink-0 truncate"
-                  style={{ color: rc }}
+                  className="font-lcars font-bold w-24 shrink-0 truncate"
+                  style={{ color: rc, ...textStyle(typo.sublabel, typo) }}
                 >
                   {VOYAGER_ROW_LABELS[rIdx]}
                 </span>
@@ -121,8 +197,8 @@ const DataCascadeView: React.FC<{
                   style={{ backgroundColor: rc }}
                 />
                 <div
-                  className="flex-1 grid gap-x-2 font-code text-[10px] tabular-nums overflow-hidden"
-                  style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+                  className="flex-1 grid gap-x-2 font-code tabular-nums overflow-hidden"
+                  style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, ...textStyle(typo.value, typo) }}
                 >
                   {rowVals.map((num, cIdx) => (
                     <span
@@ -142,8 +218,8 @@ const DataCascadeView: React.FC<{
         </div>
       ) : (
         <div
-          className="grid gap-x-2 gap-y-0.5 flex-1 items-center font-code text-[11px] leading-tight tabular-nums overflow-hidden"
-          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+          className="grid gap-x-2 gap-y-0.5 flex-1 items-center font-code leading-tight tabular-nums overflow-hidden"
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, ...textStyle(typo.value, typo) }}
         >
           {rows.map((rowVals, rIdx) =>
             rowVals.map((num, cIdx) => {
@@ -175,6 +251,7 @@ const ClockWidgetView: React.FC<{
   const [now, setNow] = useState(() => new Date());
   const primary = resolveColor(theme, widget.color);
   const secondary = resolveColor(theme, widget.secondaryColor ?? 'primary');
+  const typo = resolveTypography(widget);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(new Date()), 1000);
@@ -193,22 +270,22 @@ const ClockWidgetView: React.FC<{
       }}
     >
       <div
-        className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black"
-        style={{ backgroundColor: primary }}
+        className="px-3 py-0.5 flex items-center justify-between font-lcars font-bold shrink-0"
+        style={{ backgroundColor: primary, color: theme.textOnBlock, ...textStyle(typo.label, typo) }}
       >
         <span className="truncate">{widget.label}</span>
-        <span className="font-code text-[10px]">UTC</span>
+        <span className="font-code" style={textStyle(typo.sublabel, typo)}>UTC</span>
       </div>
       <div className="flex-1 flex flex-col items-center justify-center px-2 py-1 min-h-0">
         <div
-          className="font-lcars text-2xl sm:text-3xl font-bold leading-none tabular-nums tracking-wider"
-          style={{ color: primary }}
+          className="font-lcars font-bold leading-none tabular-nums tracking-wider"
+          style={{ color: primary, ...textStyle(typo.value, typo) }}
         >
           {timeStr}
         </div>
         <div
-          className="font-code text-[11px] mt-1 tracking-widest tabular-nums"
-          style={{ color: secondary }}
+          className="font-code mt-1 tracking-widest tabular-nums"
+          style={{ color: secondary, ...textStyle(typo.sublabel, typo) }}
         >
           SD {stardate}
         </div>
@@ -226,6 +303,10 @@ const SchematicView: React.FC<{
   const accent = resolveColor(theme, 'accent');
   const ice = resolveColor(theme, 'ice');
   const preset = widget.schematicPreset ?? 'msd';
+  const typo = resolveTypography(widget);
+  // SVG preset text is baked in at ~11px; scale it with the value size.
+  const svgScale = typo.value / 11;
+  const svgText = (base: number) => Math.max(6, Math.round(base * svgScale * 10) / 10);
 
   return (
     <div
@@ -236,11 +317,11 @@ const SchematicView: React.FC<{
       }}
     >
       <div
-        className="px-3 py-1 flex items-center justify-between gap-2 font-lcars text-xs font-bold text-black shrink-0"
-        style={{ backgroundColor: primary }}
+        className="px-3 py-1 flex items-center justify-between gap-2 font-lcars font-bold shrink-0"
+        style={{ backgroundColor: primary, color: theme.textOnBlock, ...textStyle(typo.label, typo) }}
       >
         <span className="truncate">{widget.label}</span>
-        <span className="truncate opacity-80 text-[11px]">{widget.sublabel ?? preset.toUpperCase()}</span>
+        <span className="truncate opacity-80" style={textStyle(typo.sublabel, typo)}>{widget.sublabel ?? preset.toUpperCase()}</span>
       </div>
 
       <div className="flex-1 relative min-h-0 p-2 flex items-center justify-center overflow-hidden">
@@ -280,13 +361,13 @@ const SchematicView: React.FC<{
             <rect x="332" y="42" width="186" height="26" rx="13" fill={secondary} fillOpacity="0.2" stroke={secondary} strokeWidth="2.2" />
             <path d="M 332 55 A 13 13 0 0 1 345 42 L 354 42 L 354 68 L 345 68 A 13 13 0 0 1 332 55 Z" fill={secondary} />
             <rect x="364" y="48" width="136" height="14" rx="4" fill={ice} fillOpacity="0.45" />
-            <text x="58" y="34" fill={accent} fontSize="11" fontFamily="Antonio, sans-serif" letterSpacing="1">
+            <text x="58" y="34" fill={accent} fontSize={svgText(11)} fontFamily="Antonio, sans-serif" letterSpacing="1">
               PRIMARY HULL // DECKS 01-16
             </text>
-            <text x="342" y="32" fill={ice} fontSize="11" fontFamily="Antonio, sans-serif" letterSpacing="1">
+            <text x="342" y="32" fill={ice} fontSize={svgText(11)} fontFamily="Antonio, sans-serif" letterSpacing="1">
               WARP FIELD NACELLE
             </text>
-            <text x="278" y="188" fill={primary} fontSize="11" fontFamily="Antonio, sans-serif" letterSpacing="1">
+            <text x="278" y="188" fill={primary} fontSize={svgText(11)} fontFamily="Antonio, sans-serif" letterSpacing="1">
               M/ARA CORE &amp; DEFLECTOR ARRAY
             </text>
             <circle cx="150" cy="49" r="3.5" fill={secondary} />
@@ -315,10 +396,10 @@ const SchematicView: React.FC<{
             <rect x="20" y="135" width="64" height="14" rx="4" fill={secondary} fillOpacity="0.7" />
             <rect x="156" y="135" width="64" height="14" rx="4" fill={secondary} fillOpacity="0.7" />
             <rect x="82" y="244" width="76" height="22" rx="6" fill={accent} fillOpacity="0.35" stroke={accent} strokeWidth="2" />
-            <text x="120" y="29" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontFamily="Antonio, sans-serif">
+            <text x="120" y="29" textAnchor="middle" fill="#FFFFFF" fontSize={svgText(10)} fontFamily="Antonio, sans-serif">
               MATTER INJECTOR
             </text>
-            <text x="120" y="259" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontFamily="Antonio, sans-serif">
+            <text x="120" y="259" textAnchor="middle" fill="#FFFFFF" fontSize={svgText(10)} fontFamily="Antonio, sans-serif">
               ANTIMATTER POD
             </text>
           </svg>
@@ -335,10 +416,10 @@ const SchematicView: React.FC<{
             <circle cx="204" cy="72" r="5" fill={secondary} />
             <circle cx="122" cy="128" r="4" fill={accent} />
             <circle cx="186" cy="134" r="3.5" fill={ice} />
-            <text x="214" y="70" fill={secondary} fontSize="10" fontFamily="JetBrains Mono, monospace">
+            <text x="214" y="70" fill={secondary} fontSize={svgText(10)} fontFamily="JetBrains Mono, monospace">
               TRK-01
             </text>
-            <text x="82" y="142" fill={accent} fontSize="10" fontFamily="JetBrains Mono, monospace">
+            <text x="82" y="142" fill={accent} fontSize={svgText(10)} fontFamily="JetBrains Mono, monospace">
               OBJ-47
             </text>
           </svg>
@@ -350,16 +431,16 @@ const SchematicView: React.FC<{
             <rect x="174" y="20" width="110" height="82" rx="6" fill={secondary} fillOpacity="0.14" stroke={secondary} strokeWidth="2" />
             <rect x="284" y="20" width="112" height="160" rx="6" fill={ice} fillOpacity="0.14" stroke={ice} strokeWidth="2" />
             <rect x="24" y="102" width="260" height="78" rx="6" fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="2" />
-            <text x="40" y="44" fill={primary} fontSize="12" fontFamily="Antonio, sans-serif">
+            <text x="40" y="44" fill={primary} fontSize={svgText(12)} fontFamily="Antonio, sans-serif">
               LIVING DECK // 21.5°C
             </text>
-            <text x="188" y="44" fill={secondary} fontSize="12" fontFamily="Antonio, sans-serif">
+            <text x="188" y="44" fill={secondary} fontSize={svgText(12)} fontFamily="Antonio, sans-serif">
               GALLEY
             </text>
-            <text x="298" y="44" fill={ice} fontSize="12" fontFamily="Antonio, sans-serif">
+            <text x="298" y="44" fill={ice} fontSize={svgText(12)} fontFamily="Antonio, sans-serif">
               QUARTERS
             </text>
-            <text x="40" y="126" fill={accent} fontSize="12" fontFamily="Antonio, sans-serif">
+            <text x="40" y="126" fill={accent} fontSize={svgText(12)} fontFamily="Antonio, sans-serif">
               MAIN CORRIDOR &amp; OFFICE BAY
             </text>
             <circle cx="154" cy="84" r="4.5" fill={ice} />
@@ -379,10 +460,19 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
   onUpdateWidget,
   onPlayTone,
   onTriggerRedAlert,
+  widgetHeightPx,
 }) => {
   const primary = resolveColor(theme, widget.color);
   const secondary = resolveColor(theme, widget.secondaryColor ?? 'accent');
   const widgetSound: LcarsTone = widget.sound ?? theme.defaultSound;
+  const typo = resolveTypography(widget);
+  const onBlock = theme.textOnBlock;
+  // Zone-fill label size for bar labels: capitals fill fontSizePercent% of
+  // the widget's height (LCARdS model, cap-height ratio 0.86 for Antonio).
+  const zoneLabelSize =
+    widget.fontSizePercent != null && widgetHeightPx != null
+      ? zoneFillFontSize(widgetHeightPx, widget.fontSizePercent)
+      : typo.label;
 
   switch (widget.type) {
     case 'elbow': {
@@ -430,7 +520,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             }}
           />
           <div
-            className="absolute flex flex-col justify-end px-2.5 py-1.5 text-black pointer-events-none"
+            className="absolute flex flex-col justify-end px-2.5 py-1.5 pointer-events-none"
             style={{
               width: `${pilW}px`,
               left: isLeft ? 0 : undefined,
@@ -438,14 +528,15 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               top: isTop ? `${barH}px` : 0,
               bottom: isTop ? 0 : `${barH}px`,
               alignItems: isLeft ? 'flex-end' : 'flex-start',
+              color: onBlock,
             }}
           >
             {widget.code && (
-              <span className="font-code text-[10px] font-semibold opacity-75 leading-none mb-0.5">
+              <span className="font-code font-semibold opacity-75 leading-none mb-0.5" style={textStyle(typo.sublabel, typo)}>
                 {widget.code}
               </span>
             )}
-            <span className="font-lcars text-sm font-bold leading-none tracking-wider truncate max-w-full">
+            <span className="font-lcars font-bold leading-none tracking-wider truncate max-w-full" style={textStyle(typo.label, typo)}>
               {widget.label}
             </span>
           </div>
@@ -466,18 +557,31 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               style={{ backgroundColor: primary }}
             >
               {widget.code && (
-                <span className="font-code text-[11px] font-semibold text-black/80">{widget.code}</span>
+                <span className="font-code font-semibold" style={{ color: onBlock, opacity: 0.8, ...textStyle(typo.sublabel, typo) }}>{widget.code}</span>
               )}
             </div>
           )}
 
           {widget.label && (
-            <div
-              className="font-lcars text-xl sm:text-2xl font-bold leading-none tracking-wider whitespace-nowrap shrink-0 px-1"
-              style={{ color: primary }}
-            >
-              {widget.label}
-            </div>
+            widget.stretch != null ? (
+              <div className="flex-1 min-w-0 flex items-center px-1">
+                <StretchedLabel
+                  text={widget.label}
+                  fontSize={zoneLabelSize}
+                  stretch={widget.stretch}
+                  fontWeight={typo.fontWeight ?? 700}
+                  className="font-lcars font-bold leading-none tracking-wider whitespace-nowrap w-full"
+                  style={{ color: primary, lineHeight: typo.lineHeight }}
+                />
+              </div>
+            ) : (
+              <div
+                className="font-lcars font-bold leading-none tracking-wider whitespace-nowrap shrink-0 px-1"
+                style={{ color: primary, ...textStyle(zoneLabelSize, typo) }}
+              >
+                {widget.label}
+              </div>
+            )
           )}
 
           {align === 'left' && (
@@ -492,6 +596,11 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
     case 'text-bar': {
       // Authentic .lcars-text-bar from TheLCARS.com v26 CSS
       const align = widget.align ?? 'left';
+      // The label zone is the fixed 34px bar, not the whole widget.
+      const textBarLabelSize =
+        widget.fontSizePercent != null
+          ? zoneFillFontSize(34, widget.fontSizePercent)
+          : typo.label;
       return (
         <div className="w-full h-full flex items-center select-none overflow-hidden">
           <div className="w-full h-[34px] flex items-center gap-2">
@@ -502,12 +611,25 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             {align === 'center' && (
               <div className="flex-1 h-full" style={{ backgroundColor: primary }} />
             )}
-            <div
-              className="font-lcars text-2xl sm:text-3xl font-bold leading-none tracking-wider px-2 whitespace-nowrap shrink-0"
-              style={{ color: primary, backgroundColor: theme.background }}
-            >
-              {widget.label}
-            </div>
+            {widget.stretch != null ? (
+              <div className="flex-1 min-w-0 flex items-center px-2">
+                <StretchedLabel
+                  text={widget.label}
+                  fontSize={textBarLabelSize}
+                  stretch={widget.stretch}
+                  fontWeight={typo.fontWeight ?? 700}
+                  className="font-lcars font-bold leading-none tracking-wider whitespace-nowrap w-full"
+                  style={{ color: primary, backgroundColor: theme.background, lineHeight: typo.lineHeight }}
+                />
+              </div>
+            ) : (
+              <div
+                className="font-lcars font-bold leading-none tracking-wider px-2 whitespace-nowrap shrink-0"
+                style={{ color: primary, backgroundColor: theme.background, ...textStyle(textBarLabelSize, typo) }}
+              >
+                {widget.label}
+              </div>
+            )}
             {align !== 'right' && (
               <div className="flex-1 h-full" style={{ backgroundColor: primary }} />
             )}
@@ -553,8 +675,8 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           </div>
           {widget.label ? (
             <span
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 font-lcars text-sm font-bold tracking-wider whitespace-nowrap px-2"
-              style={{ color: primary, backgroundColor: theme.background }}
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 font-lcars font-bold tracking-wider whitespace-nowrap px-2"
+              style={{ color: primary, backgroundColor: theme.background, ...textStyle(typo.label, typo) }}
             >
               {widget.label}
             </span>
@@ -570,7 +692,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           className={`w-full h-full flex items-end justify-end px-3 py-1.5 select-none ${capClass}`}
           style={{ backgroundColor: primary }}
         >
-          <span className="font-lcars text-sm font-bold text-black leading-none truncate">
+          <span className="font-lcars font-bold leading-none truncate" style={{ color: onBlock, ...textStyle(typo.label, typo) }}>
             {widget.label}
           </span>
         </div>
@@ -593,15 +715,15 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             }
             onUpdateWidget(widget.id, { active: !widget.active }, false);
           }}
-          className={`w-full h-full flex items-end justify-between px-3.5 py-2 text-black transition-all duration-150 ${capClass} ${
+          className={`w-full h-full flex items-end justify-between px-3.5 py-2 transition-all duration-150 ${capClass} ${
             isPreview ? 'cursor-pointer hover:brightness-115 active:scale-[0.98]' : 'cursor-grab'
           }`}
-          style={{ backgroundColor: bgColor }}
+          style={{ backgroundColor: bgColor, color: onBlock }}
         >
-          <span className="font-code text-[11px] font-semibold opacity-75 leading-none">
+          <span className="font-code font-semibold opacity-75 leading-none" style={textStyle(typo.sublabel, typo)}>
             {widget.code ?? ''}
           </span>
-          <span className="font-lcars text-sm sm:text-base font-bold leading-none tracking-wider truncate ml-2">
+          <span className="font-lcars font-bold leading-none tracking-wider truncate ml-2" style={textStyle(typo.label, typo)}>
             {widget.label}
           </span>
         </button>
@@ -619,10 +741,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             onPlayTone(widgetSound);
             onUpdateWidget(widget.id, { active: !widget.active }, false);
           }}
-          className={`w-full h-full relative flex items-end justify-between rounded-r-full text-black overflow-hidden transition-all duration-150 ${
+          className={`w-full h-full relative flex items-end justify-between rounded-r-full overflow-hidden transition-all duration-150 ${
             isPreview ? 'cursor-pointer hover:brightness-115 active:scale-[0.98]' : 'cursor-grab'
           }`}
-          style={{ backgroundColor: activeColor }}
+          style={{ backgroundColor: activeColor, color: onBlock }}
         >
           {/* Left colored strip + black divider slit */}
           <div className="h-full flex shrink-0">
@@ -630,10 +752,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             <div className="w-2.5 h-full" style={{ backgroundColor: theme.background }} />
           </div>
           <div className="flex-1 h-full flex items-end justify-between px-3 py-1.5 min-w-0">
-            <span className="font-code text-[10px] font-semibold opacity-75 leading-none">
+            <span className="font-code font-semibold opacity-75 leading-none" style={textStyle(typo.sublabel, typo)}>
               {widget.code ?? ''}
             </span>
-            <span className="font-lcars text-sm sm:text-base font-bold leading-none tracking-wider truncate ml-2">
+            <span className="font-lcars font-bold leading-none tracking-wider truncate ml-2" style={textStyle(typo.label, typo)}>
               {widget.label}
             </span>
           </div>
@@ -663,17 +785,18 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                   }));
                   onUpdateWidget(widget.id, { items: nextItems }, false);
                 }}
-                className={`flex-1 min-h-[24px] min-w-[24px] flex items-end justify-between px-3 py-1.5 text-black transition-all duration-150 ${capClass} ${
+                className={`flex-1 min-h-[24px] min-w-[24px] flex items-end justify-between px-3 py-1.5 transition-all duration-150 ${capClass} ${
                   isPreview ? 'cursor-pointer hover:brightness-115 active:scale-[0.99]' : 'cursor-grab'
                 }`}
                 style={{
                   backgroundColor: item.active ? '#FFFFFF' : itemColor,
+                  color: onBlock,
                 }}
               >
-                <span className="font-code text-[10px] font-semibold opacity-75 leading-none truncate">
+                <span className="font-code font-semibold opacity-75 leading-none truncate" style={textStyle(typo.sublabel, typo)}>
                   {item.code}
                 </span>
-                <span className="font-lcars text-sm font-bold leading-none tracking-wider truncate ml-1.5">
+                <span className="font-lcars font-bold leading-none tracking-wider truncate ml-1.5" style={textStyle(typo.label, typo)}>
                   {item.label}
                 </span>
               </button>
@@ -714,10 +837,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               className="px-2 py-1.5 flex flex-col items-end justify-between shrink-0"
               style={{ backgroundColor: '#1E2330', borderBottom: `2px solid ${theme.background}` }}
             >
-              <span className="font-lcars text-xs font-bold tracking-wider truncate" style={{ color: secondary }}>
+              <span className="font-lcars font-bold tracking-wider truncate" style={{ color: secondary, ...textStyle(typo.label, typo) }}>
                 {widget.label}
               </span>
-              <span className="font-code text-[11px] tabular-nums tracking-widest mt-0.5" style={{ color: theme.colors.ice }}>
+              <span className="font-code tabular-nums tracking-widest mt-0.5" style={{ color: theme.colors.ice, ...textStyle(typo.value, typo) }}>
                 {buffer || 'READY'}
               </span>
             </div>
@@ -733,12 +856,13 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                       key={k}
                       type="button"
                       onClick={() => pressKey(k)}
-                      className={`font-lcars text-xs font-bold flex items-center justify-center bg-black transition-colors ${
+                      className={`font-lcars font-bold flex items-center justify-center bg-black transition-colors ${
                         isPreview ? 'cursor-pointer hover:brightness-125 active:bg-white/10' : 'cursor-grab'
                       }`}
                       style={{
                         border: `2px solid ${altBorder ? theme.colors.muted : primary}`,
                         color: altBorder ? primary : secondary,
+                        ...textStyle(typo.value, typo),
                       }}
                     >
                       {k}
@@ -750,12 +874,13 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                     key={label}
                     type="button"
                     onClick={() => pressKey('CLR')}
-                    className={`col-span-2 font-code text-[10px] font-semibold flex items-center justify-center bg-black transition-colors ${
+                    className={`col-span-2 font-code font-semibold flex items-center justify-center bg-black transition-colors ${
                       isPreview ? 'cursor-pointer hover:brightness-125' : 'cursor-grab'
                     }`}
                     style={{
                       border: `2px solid ${theme.colors.muted}`,
                       color: secondary,
+                      ...textStyle(typo.sublabel, typo),
                     }}
                   >
                     {label}
@@ -799,8 +924,8 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           }}
         >
           <span
-            className="font-lcars text-xs sm:text-sm font-bold tracking-wider whitespace-nowrap shrink-0"
-            style={{ color: primary }}
+            className="font-lcars font-bold tracking-wider whitespace-nowrap shrink-0"
+            style={{ color: primary, ...textStyle(typo.label, typo) }}
           >
             {widget.label}
           </span>
@@ -831,8 +956,8 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           </div>
 
           <span
-            className="font-code text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap shrink-0 min-w-[42px] text-right"
-            style={{ color: secondary }}
+            className="font-code font-semibold tabular-nums whitespace-nowrap shrink-0 min-w-[42px] text-right"
+            style={{ color: secondary, ...textStyle(typo.value, typo) }}
           >
             {value}
             {widget.unit ?? '%'}
@@ -861,14 +986,14 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           }}
         >
           <span
-            className="font-lcars text-xs sm:text-sm font-bold tracking-wider truncate"
-            style={{ color: activeColor }}
+            className="font-lcars font-bold tracking-wider truncate"
+            style={{ color: activeColor, ...textStyle(typo.label, typo) }}
           >
             {widget.label}
           </span>
           <span
-            className="font-lcars text-xs font-bold text-black px-3 py-1 rounded-full whitespace-nowrap shrink-0 transition-colors"
-            style={{ backgroundColor: activeColor }}
+            className="font-lcars font-bold px-3 py-1 rounded-full whitespace-nowrap shrink-0 transition-colors"
+            style={{ backgroundColor: activeColor, color: onBlock, ...textStyle(typo.sublabel, typo) }}
           >
             {active ? widget.onLabel ?? 'ONLINE' : widget.offLabel ?? 'STANDBY'}
           </span>
@@ -895,30 +1020,30 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                     );
                     onUpdateWidget(widget.id, { accordionItems: next }, false);
                   }}
-                  className={`w-full h-9 rounded-full flex items-center overflow-hidden text-black transition-colors ${
+                  className={`w-full h-9 rounded-full flex items-center overflow-hidden transition-colors ${
                     isPreview ? 'cursor-pointer hover:brightness-110' : 'cursor-grab'
                   }`}
-                  style={{ backgroundColor: isOpen ? theme.colors.alert : primary }}
+                  style={{ backgroundColor: isOpen ? theme.colors.alert : primary, color: onBlock }}
                 >
                   <div
                     className="w-8 h-full shrink-0"
                     style={{ backgroundColor: isOpen ? theme.colors.ice : secondary }}
                   />
                   <div className="w-2 h-full shrink-0" style={{ backgroundColor: theme.background }} />
-                  <span className="flex-1 text-left font-lcars text-sm font-bold tracking-wider px-3 truncate">
+                  <span className="flex-1 text-left font-lcars font-bold tracking-wider px-3 truncate" style={textStyle(typo.label, typo)}>
                     {item.title}
                   </span>
                   <span
-                    className="px-3 font-bold text-xs transition-transform duration-200"
-                    style={{ transform: isOpen ? 'rotate(-90deg)' : 'rotate(90deg)' }}
+                    className="px-3 font-bold transition-transform duration-200"
+                    style={{ transform: isOpen ? 'rotate(-90deg)' : 'rotate(90deg)', ...textStyle(typo.sublabel, typo) }}
                   >
                     ❯
                   </span>
                 </button>
                 {isOpen && (
                   <div
-                    className="px-5 py-2 text-xs leading-relaxed font-studio"
-                    style={{ color: theme.textOnDark }}
+                    className="px-5 py-2 leading-relaxed font-studio"
+                    style={{ color: theme.textOnDark, ...textStyle(typo.sublabel, typo) }}
                   >
                     {item.content}
                   </div>
@@ -940,21 +1065,25 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           }}
         >
           <div
-            className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black shrink-0"
-            style={{ backgroundColor: primary }}
+            className="px-3 py-0.5 flex items-center justify-between font-lcars font-bold shrink-0"
+            style={{ backgroundColor: primary, color: onBlock, ...textStyle(typo.label, typo) }}
           >
             <span className="truncate">{widget.label}</span>
           </div>
           <div className="flex-1 flex flex-col items-center justify-center px-2 py-1 min-h-0">
             <div
-              className="font-lcars text-3xl font-bold leading-none tabular-nums"
-              style={{ color: secondary }}
+              className="font-lcars font-bold leading-none tabular-nums"
+              style={{ color: secondary, ...textStyle(typo.value, typo) }}
             >
               {widget.value ?? 0}
-              {widget.unit && <span className="text-base ml-1 opacity-80">{widget.unit}</span>}
+              {widget.unit && (
+                <span className="ml-1 opacity-80" style={{ fontSize: Math.max(10, Math.round(typo.value * 0.55)) }}>
+                  {widget.unit}
+                </span>
+              )}
             </div>
             {(widget.sublabel || widget.entityId) && (
-              <div className="font-code text-[10px] text-neutral-400 mt-1 truncate max-w-full">
+              <div className="font-code text-neutral-400 mt-1 truncate max-w-full" style={textStyle(typo.sublabel, typo)}>
                 {widget.sublabel || widget.entityId}
               </div>
             )}
@@ -974,11 +1103,11 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           }}
         >
           <div
-            className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black shrink-0"
-            style={{ backgroundColor: primary }}
+            className="px-3 py-0.5 flex items-center justify-between font-lcars font-bold shrink-0"
+            style={{ backgroundColor: primary, color: onBlock, ...textStyle(typo.label, typo) }}
           >
             <span className="truncate">{widget.label}</span>
-            <span className="font-code text-[10px]">{bars.length} CH</span>
+            <span className="font-code" style={textStyle(typo.sublabel, typo)}>{bars.length} CH</span>
           </div>
           <div className="flex-1 flex items-end gap-2 px-3 pt-2.5 pb-1.5 min-h-0">
             {bars.map((bar, idx) => {
@@ -986,7 +1115,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               const clamped = Math.max(5, Math.min(100, bar.value));
               return (
                 <div key={`${bar.label}-${idx}`} className="flex-1 h-full flex flex-col items-center gap-1 min-w-0">
-                  <span className="font-code text-[9px] tabular-nums text-neutral-400">{clamped}</span>
+                  <span className="font-code tabular-nums text-neutral-400" style={textStyle(typo.sublabel, typo)}>{clamped}</span>
                   <div className="flex-1 w-full bg-[#13151B] rounded-t-[4px] flex items-end overflow-hidden p-[2px]">
                     <div
                       className="w-full rounded-t-[2px] transition-all duration-300"
@@ -996,7 +1125,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                       }}
                     />
                   </div>
-                  <span className="font-lcars text-[11px] font-bold truncate" style={{ color: barColor }}>
+                  <span className="font-lcars font-bold truncate" style={{ color: barColor, ...textStyle(typo.value, typo) }}>
                     {bar.label}
                   </span>
                 </div>
@@ -1026,8 +1155,8 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           }}
         >
           <div
-            className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black shrink-0"
-            style={{ backgroundColor: primary }}
+            className="px-3 py-0.5 flex items-center justify-between font-lcars font-bold shrink-0"
+            style={{ backgroundColor: primary, color: onBlock, ...textStyle(typo.label, typo) }}
           >
             <span className="truncate">{widget.label}</span>
           </div>
@@ -1062,7 +1191,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                 y="58"
                 textAnchor="middle"
                 fill={primary}
-                fontSize="22"
+                fontSize={typo.value}
                 fontWeight="700"
                 fontFamily="Antonio, sans-serif"
               >
@@ -1074,7 +1203,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                 y="74"
                 textAnchor="middle"
                 fill="#888"
-                fontSize="8"
+                fontSize={typo.sublabel}
                 fontFamily="JetBrains Mono, monospace"
               >
                 {min}–{max}
@@ -1099,8 +1228,8 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           }}
         >
           <div
-            className="px-3 py-0.5 flex items-center justify-between font-lcars text-xs font-bold text-black shrink-0"
-            style={{ backgroundColor: primary }}
+            className="px-3 py-0.5 flex items-center justify-between font-lcars font-bold shrink-0"
+            style={{ backgroundColor: primary, color: onBlock, ...textStyle(typo.label, typo) }}
           >
             <span className="truncate">{widget.label}</span>
           </div>
@@ -1110,12 +1239,12 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               return (
                 <div key={item.id} className="flex items-center gap-2 min-w-0">
                   <span className="w-4 h-2 rounded-full shrink-0" style={{ backgroundColor: rowColor }} />
-                  <span className="font-lcars text-xs tracking-wide text-neutral-200 truncate flex-1">
+                  <span className="font-lcars tracking-wide text-neutral-200 truncate flex-1" style={textStyle(typo.label, typo)}>
                     {item.label}
                   </span>
                   <span
-                    className="font-code text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0"
-                    style={{ color: rowColor }}
+                    className="font-code font-semibold tabular-nums whitespace-nowrap shrink-0"
+                    style={{ color: rowColor, ...textStyle(typo.value, typo) }}
                   >
                     {item.value}
                   </span>
@@ -1136,7 +1265,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           style={{ backgroundColor: theme.background }}
         >
           {widget.label && (
-            <div className="font-lcars text-xs font-bold tracking-widest opacity-80" style={{ color: primary }}>
+            <div className="font-lcars font-bold tracking-widest opacity-80" style={{ color: primary, ...textStyle(typo.label, typo) }}>
               {widget.label}
             </div>
           )}
@@ -1150,8 +1279,8 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                     style={{ backgroundColor: bc }}
                   />
                   <span
-                    className="font-lcars text-sm tracking-wide truncate"
-                    style={{ color: theme.textOnDark }}
+                    className="font-lcars tracking-wide truncate"
+                    style={{ color: theme.textOnDark, ...textStyle(typo.value, typo) }}
                   >
                     {item.text}
                   </span>
@@ -1177,8 +1306,8 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           {/* Top title runner (.imgf-title) */}
           <div className="h-7 flex items-center justify-end pr-8 relative z-10 shrink-0">
             <div
-              className="px-2.5 h-full flex items-center font-lcars text-lg font-bold leading-none tracking-wider truncate"
-              style={{ backgroundColor: theme.background, color: accent }}
+              className="px-2.5 h-full flex items-center font-lcars font-bold leading-none tracking-wider truncate"
+              style={{ backgroundColor: theme.background, color: accent, ...textStyle(typo.label, typo) }}
             >
               {widget.label}
             </div>
@@ -1249,15 +1378,15 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             className="h-[52%] max-h-[110px] w-auto object-contain mb-1.5"
           />
           <div
-            className="font-lcars text-base sm:text-xl font-bold tracking-wider text-center leading-tight truncate max-w-full"
-            style={{ color: primary }}
+            className="font-lcars font-bold tracking-wider text-center leading-tight truncate max-w-full"
+            style={{ color: primary, ...textStyle(typo.label, typo) }}
           >
             {widget.label}
           </div>
           {widget.sublabel && (
             <div
-              className="font-lcars text-xs sm:text-sm tracking-widest text-center mt-0.5 truncate max-w-full opacity-80"
-              style={{ color: secondary }}
+              className="font-lcars tracking-widest text-center mt-0.5 truncate max-w-full opacity-80"
+              style={{ color: secondary, ...textStyle(typo.sublabel, typo) }}
             >
               {widget.sublabel}
             </div>
@@ -1281,16 +1410,27 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           : 'items-start text-left';
       return (
         <div className={`w-full h-full flex flex-col justify-center px-2 select-none ${alignClass}`}>
-          <div
-            className="font-lcars text-2xl sm:text-3xl font-bold leading-none tracking-wider truncate max-w-full"
-            style={{ color: primary }}
-          >
-            {widget.label}
-          </div>
+          {widget.stretch != null ? (
+            <StretchedLabel
+              text={widget.label}
+              fontSize={zoneLabelSize}
+              stretch={widget.stretch}
+              fontWeight={typo.fontWeight ?? 700}
+              className="font-lcars font-bold leading-none tracking-wider truncate max-w-full"
+              style={{ color: primary, lineHeight: typo.lineHeight }}
+            />
+          ) : (
+            <div
+              className="font-lcars font-bold leading-none tracking-wider truncate max-w-full"
+              style={{ color: primary, ...textStyle(zoneLabelSize, typo) }}
+            >
+              {widget.label}
+            </div>
+          )}
           {widget.bodyText && (
             <div
-              className="font-lcars text-xs tracking-widest opacity-80 mt-1 truncate max-w-full"
-              style={{ color: secondary }}
+              className="font-lcars tracking-widest opacity-80 mt-1 truncate max-w-full"
+              style={{ color: secondary, ...textStyle(typo.sublabel, typo) }}
             >
               {widget.bodyText}
             </div>
@@ -1309,15 +1449,15 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           <div className="w-2.5 rounded-full shrink-0" style={{ backgroundColor: primary }} />
           <div className="flex-1 flex flex-col justify-center min-w-0">
             <div
-              className="font-lcars text-sm sm:text-base font-bold tracking-wider truncate"
-              style={{ color: primary }}
+              className="font-lcars font-bold tracking-wider truncate"
+              style={{ color: primary, ...textStyle(typo.label, typo) }}
             >
               {widget.label}
             </div>
             {widget.bodyText && (
               <p
-                className="font-lcars text-xs sm:text-sm tracking-wide mt-1 leading-snug line-clamp-3 opacity-85"
-                style={{ color: secondary }}
+                className="font-lcars tracking-wide mt-1 leading-snug line-clamp-3 opacity-85"
+                style={{ color: secondary, ...textStyle(typo.sublabel, typo) }}
               >
                 {widget.bodyText}
               </p>

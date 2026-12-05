@@ -144,6 +144,26 @@ export interface LcarsWidget {
   cascadeBullets?: boolean;
   bodyText?: string;
   imageUrl?: string;
+
+  // Typography options (Phase 1, §4.1). All optional: unset falls back to
+  // the widget's current hardcoded sizes, so existing layouts don't change.
+  // Sizes are freely adjustable — there is NO hard minimum in code. Below
+  // 16px a readability warning shows; below 12px a stronger accessibility
+  // warning shows. Warnings never block.
+  fontSize?: number; // px, the widget's primary value
+  labelSize?: number; // px, label
+  sublabelSize?: number; // px, sublabel / unit / code
+  fontSizePercent?: number; // zone-fill: capitals fill this % of the zone height (bar labels)
+  stretch?: number; // zone-fill: letters spread across this % of the zone width
+  lineHeight?: number;
+  fontWeight?: 400 | 600 | 700;
+  letterSpacing?: number; // px
+}
+
+/** Global type scale: modular scale off `base` with `ratio`. */
+export interface TypeScale {
+  base: number;
+  ratio: 1.2 | 1.25;
 }
 
 export interface CanvasConfig {
@@ -153,6 +173,11 @@ export interface CanvasConfig {
   rowHeight: number;
   gap: number;
   themeId: LcarsThemeId;
+  /** Global type scale (§4.1). Unset = base 16, ratio 1.25. */
+  typeScale?: TypeScale;
+  /** Canvas preset target size in px (§4.2). Unset = Custom (fluid stage). */
+  targetWidth?: number;
+  targetHeight?: number;
 }
 
 export interface LayoutDocument {

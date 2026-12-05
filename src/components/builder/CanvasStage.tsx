@@ -18,6 +18,8 @@ interface CanvasStageProps {
   selectedId: string | null;
   isPreview: boolean;
   showGrid: boolean;
+  /** Editor-only zoom factor (0.5–1.5). Preview always renders at 1. */
+  zoom: number;
   draggingCatalogType: WidgetType | null;
   onSelectWidget: (id: string | null) => void;
   onDropNewWidget: (type: WidgetType, col: number, row: number) => void;
@@ -57,6 +59,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   selectedId,
   isPreview,
   showGrid,
+  zoom,
   draggingCatalogType,
   onSelectWidget,
   onDropNewWidget,
@@ -69,8 +72,23 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   onClearCatalogDrag,
 }) => {
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
   const [interaction, setInteraction] = useState<InteractionState | null>(null);
   const [catalogGhost, setCatalogGhost] = useState<GridRect | null>(null);
+  // A CSS scale transform does not change layout height, so the wrapper is
+  // sized from the measured frame height times the zoom factor.
+  const [frameHeight, setFrameHeight] = useState(0);
+  const activeZoom = isPreview ? 1 : zoom;
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const update = () => setFrameHeight(el.offsetHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [config, widgets, activeZoom]);
 
   const totalRows = useMemo(() => {
     const base = computeRequiredRows(widgets, config.rows);
@@ -85,18 +103,22 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     return isPreview ? base : base + 1;
   }, [widgets, config.rows, interaction, catalogGhost, isPreview]);
 
+  // Cell metrics in unscaled layout px. Pointer deltas are screen px, so
+  // callers divide them by `zoom` before using these metrics (§4.2).
   const getCellMetrics = useCallback(() => {
     const el = gridRef.current;
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     const totalGapX = config.gap * (config.columns - 1);
-    const colWidth = (rect.width - totalGapX) / config.columns;
+    // offsetWidth is the layout (unscaled) width; rect is the scaled box.
+    const colWidth = (el.offsetWidth - totalGapX) / config.columns;
     return {
       rect,
       colStep: colWidth + config.gap,
       rowStep: config.rowHeight + config.gap,
+      zoom: activeZoom,
     };
-  }, [config.columns, config.gap, config.rowHeight]);
+  }, [config.columns, config.gap, config.rowHeight, activeZoom]);
 
   // Pointer move/up handling for drag-to-move and drag-to-resize
   useEffect(() => {
@@ -106,8 +128,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       const metrics = getCellMetrics();
       if (!metrics) return;
 
-      const dx = e.clientX - interaction.startX;
-      const dy = e.clientY - interaction.startY;
+      const dx = (e.clientX - interaction.startX) / metrics.zoom;
+      const dy = (e.clientY - interaction.startY) / metrics.zoom;
 
       if (interaction.kind === 'move') {
         if (!interaction.moved && Math.hypot(dx, dy) < 5) return;
@@ -213,8 +235,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     if (!metrics) return;
 
     const catalogItem = getCatalogItem(type);
-    const relX = e.clientX - metrics.rect.left;
-    const relY = e.clientY - metrics.rect.top;
+    const relX = (e.clientX - metrics.rect.left) / metrics.zoom;
+    const relY = (e.clientY - metrics.rect.top) / metrics.zoom;
 
     const rawCol = Math.floor(relX / metrics.colStep) + 1;
     const rawRow = Math.floor(relY / metrics.rowStep) + 1;
@@ -250,8 +272,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     const metrics = getCellMetrics();
     if (metrics) {
       const catalogItem = getCatalogItem(type);
-      const relX = e.clientX - metrics.rect.left;
-      const relY = e.clientY - metrics.rect.top;
+      const relX = (e.clientX - metrics.rect.left) / metrics.zoom;
+      const relY = (e.clientY - metrics.rect.top) / metrics.zoom;
       const rawCol = Math.floor(relX / metrics.colStep) + 1;
       const rawRow = Math.floor(relY / metrics.rowStep) + 1;
       const snapped = clampRect(
@@ -291,16 +313,25 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         }
       }}
     >
-      {/* LCARS Stage Frame */}
-      <div
-        className="w-full max-w-[1280px] rounded-xl p-4 sm:p-5 transition-colors duration-200 border border-[#222632] shadow-2xl"
-        style={{ backgroundColor: theme.background }}
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget && !isPreview) {
-            onSelectWidget(null);
-          }
-        }}
-      >
+      {/* LCARS Stage Frame — locked to the preset target width when set,
+          scaled by the editor zoom (editor only; preview is always 100%). */}
+      <div style={{ height: frameHeight > 0 ? frameHeight * activeZoom : undefined }}>
+        <div
+          ref={frameRef}
+          className="rounded-xl p-4 sm:p-5 transition-colors duration-200 border border-[#222632] shadow-2xl"
+          style={{
+            backgroundColor: theme.background,
+            width: config.targetWidth ? `${config.targetWidth}px` : '100%',
+            maxWidth: config.targetWidth ? `${config.targetWidth}px` : '1280px',
+            transform: activeZoom !== 1 ? `scale(${activeZoom})` : undefined,
+            transformOrigin: 'top center',
+          }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !isPreview) {
+              onSelectWidget(null);
+            }
+          }}
+        >
         <div
           ref={gridRef}
           onDragOver={handleGridDragOver}
@@ -440,6 +471,9 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                   widget={widget}
                   theme={theme}
                   isPreview={isPreview}
+                  widgetHeightPx={
+                    widget.rowSpan * config.rowHeight + (widget.rowSpan - 1) * config.gap
+                  }
                   onUpdateWidget={onUpdateWidget}
                   onPlayTone={onPlayTone}
                   onTriggerRedAlert={onTriggerRedAlert}
@@ -580,6 +614,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               </div>
             );
           })}
+        </div>
         </div>
       </div>
     </div>
