@@ -1,6 +1,7 @@
 import React from 'react';
 import { LcarsThemePalette, WidgetType } from '../../types/lcars';
 import { DPAD_SEGMENT_IDS, DPAD_SEGMENT_PATHS } from '../../utils/dpad';
+import { ALERT_SHIELD_PATH } from '../../utils/alertSymbol';
 
 interface WidgetMiniPreviewProps {
   type: WidgetType;
@@ -269,6 +270,13 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
               fill={id === 'center' ? c4 : c1}
             />
           ))}
+        </svg>
+      )}
+      {/* Alert symbol (borrowed from LCARdS): the shield outline in
+          the alert colour. */}
+      {type === 'alert-symbol' && (
+        <svg viewBox="0 0 100 73.49" className="h-full">
+          <path d={ALERT_SHIELD_PATH} fill={theme.colors.alert} />
         </svg>
       )}
     </div>

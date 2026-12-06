@@ -1,5 +1,6 @@
 import { PaletteCatalogItem, WidgetCategory } from '../types/lcars';
 import { defaultDpadSegments } from '../utils/dpad';
+import { ALERT_CONDITION_PRESETS } from '../utils/alertSymbol';
 import { powerFlowPresetEdges, powerFlowPresetNodes } from '../utils/powerFlow';
 
 export const CATEGORY_LABELS: Record<WidgetCategory, string> = {
@@ -251,6 +252,30 @@ export const WIDGET_CATALOG: PaletteCatalogItem[] = [
       sublabelSize: 14,
       color: 'primary',
       dpadSegments: defaultDpadSegments(),
+    }),
+  },
+  {
+    type: 'alert-symbol',
+    name: 'Alert Symbol',
+    category: 'controls',
+    description: 'LCARS alert shield — sweeping bars and condition presets (red, yellow, blue…)',
+    defaultColSpan: 3,
+    defaultRowSpan: 3,
+    createDefault: (id, col, row) => ({
+      id,
+      type: 'alert-symbol',
+      col,
+      row,
+      colSpan: 3,
+      rowSpan: 3,
+      label: 'ALERT',
+      fontSize: 16,
+      labelSize: 16,
+      sublabelSize: 14,
+      color: 'alert',
+      alertCondition: 'red',
+      alertText: ALERT_CONDITION_PRESETS.red.alertText,
+      subText: ALERT_CONDITION_PRESETS.red.subText,
     }),
   },
   {

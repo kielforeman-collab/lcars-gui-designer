@@ -124,6 +124,10 @@ export const WIDGET_TYPOGRAPHY_ROLES: Record<WidgetType, TypographyRole[]> = {
   // D-pad (borrowed from LCARdS): segment labels use the label role,
   // the caption under the pad uses the sublabel role.
   dpad: ['label', 'sublabel'],
+  // Alert symbol (borrowed from LCARdS): the alert line inside the
+  // shield uses the label role, the condition line and the caption
+  // under the symbol use the sublabel role.
+  'alert-symbol': ['label', 'sublabel'],
   // Group wrapper (mini-plan Phase 3): only its label tab renders.
   group: ['label'],
   'hero-readout': ['value', 'label', 'sublabel'],
@@ -175,6 +179,11 @@ export const DEFAULT_ROLE_SIZES: Record<WidgetType, Required<RoleSizes>> = {
   // fit its segment zone when the pad is small — a render-time fit,
   // never a schema floor.
   dpad: { value: 14, label: 16, sublabel: 14 },
+  // Alert symbol (borrowed from LCARdS): the alert line at 16 px (the
+  // Phase 1 label default), the condition line and caption at 14 px.
+  // The renderer shrinks the cavity texts to fit their zones when the
+  // symbol is small — a render-time fit, never a schema floor.
+  'alert-symbol': { value: 14, label: 16, sublabel: 14 },
   // Group wrapper (mini-plan Phase 3): only the label tab renders.
   group: { value: 14, label: 14, sublabel: 11 },
   'hero-readout': { value: 64, label: 16, sublabel: 14 },

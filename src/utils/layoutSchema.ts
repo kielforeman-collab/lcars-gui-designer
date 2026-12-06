@@ -92,6 +92,7 @@ const widgetTypeSchema = z.enum([
   'power-node',
   'flow-line',
   'dpad',
+  'alert-symbol',
   'group',
   'hero-readout',
   'status-strip',
@@ -249,6 +250,19 @@ const powerFlowEdgeSchema = z.object({
 
 const powerFlowPresetSchema = z.enum(['solar-home', 'solar-battery', 'grid-tied']);
 
+// Alert symbol (borrowed from LCARdS — see src/utils/alertSymbol.ts).
+// The six LCARdS condition presets; speed is the sweep multiplier
+// (0.25–4×, unset = 1×). All optional and additive — old documents
+// load unchanged.
+const alertConditionSchema = z.enum([
+  'red',
+  'yellow',
+  'blue',
+  'green',
+  'gray',
+  'black',
+]);
+
 // D-pad (borrowed from LCARdS — see src/utils/dpad.ts). Nine fixed
 // segments; the array holds at most nine, and the renderer fills any
 // missing segment with its default. `action` is a stored tap-action
@@ -403,6 +417,13 @@ const widgetSchema = z.object({
   // additive — old documents load unchanged.
   dpadSegments: z.array(dpadSegmentSchema).max(9).optional(),
   dpadShowLabels: z.boolean().optional(),
+
+  // Alert symbol: condition preset + cavity texts + sweep speed.
+  // All optional and additive — old documents load unchanged.
+  alertCondition: alertConditionSchema.optional(),
+  alertText: z.string().optional(),
+  subText: z.string().optional(),
+  alertSpeed: z.number().min(0.25).max(4).optional(),
 
   // Group wrapper (mini-plan Phase 3): the ids of the widgets inside
   // the group. All optional and additive — old documents load

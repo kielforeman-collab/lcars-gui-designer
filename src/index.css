@@ -87,11 +87,43 @@
   animation: lcars-flow-dash 1.6s linear infinite;
 }
 
+/* Alert-symbol bar sweep (borrowed from LCARdS — see
+   src/utils/alertSymbol.ts): the 12 shield bars flash lead-colour
+   then settle dim, the top cap sweeping down and the bottom cap
+   sweeping up, on a 2 s loop. The lead/trail colours, cycle and
+   per-bar delay ride on CSS variables so one keyframe serves every
+   condition and speed. Matches the standalone HTML export. */
+@keyframes lcars-alert-bar-sweep {
+  0% {
+    stroke: var(--alert-lead);
+    opacity: 1;
+  }
+  20% {
+    stroke: var(--alert-trail);
+    opacity: 1;
+  }
+  100% {
+    stroke: var(--alert-trail);
+    opacity: 0.25;
+  }
+}
+
+.lcars-alert-bar {
+  animation-name: lcars-alert-bar-sweep;
+  animation-duration: var(--alert-cycle, 2s);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-delay: var(--alert-delay, 0s);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-lcars-scan {
     animation: none;
   }
   .animate-flow-dash {
+    animation: none;
+  }
+  .lcars-alert-bar {
     animation: none;
   }
 }

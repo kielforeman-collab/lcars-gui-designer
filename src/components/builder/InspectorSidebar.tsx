@@ -69,6 +69,12 @@ import {
   resolveDpadSegments,
 } from '../../utils/dpad';
 import {
+  ALERT_CONDITIONS,
+  ALERT_CONDITION_NAMES,
+  ALERT_CONDITION_PRESETS,
+} from '../../utils/alertSymbol';
+import type { AlertCondition } from '../../types/lcars';
+import {
   canGroupSelection,
   groupChildren,
   groupIssues,
@@ -1460,6 +1466,122 @@ const PowerNodeSection: React.FC<{
         (next) => update({ powerNodeShowGraph: next }),
         'Renders the widget\u2019s Bars as little rows. No bars, no graph — a graph is never invented data.',
       )}
+    </div>
+  );
+};
+
+/**
+ * Alert symbol section (borrowed from LCARdS — see
+ * src/utils/alertSymbol.ts). Condition picker, the two cavity text
+ * lines, sweep speed and the animation switch. Picking a condition
+ * re-applies that preset's colours and default texts — the texts are
+ * editable after, so a custom wording survives until the condition is
+ * picked again.
+ */
+const AlertSymbolSection: React.FC<{
+  w: LcarsWidget;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+}> = ({ w, update }) => {
+  const condition = w.alertCondition ?? 'red';
+  const preset = ALERT_CONDITION_PRESETS[condition];
+  const selectCls =
+    'bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]';
+  const inputCls =
+    'flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs';
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-[#222632]">
+      <span className="block text-[11px] font-medium text-neutral-400">
+        Alert Symbol
+      </span>
+      <p className="text-[11px] text-neutral-500 leading-relaxed -mt-1">
+        The LCARS alert shield: 12 bars sweep in from the top and bottom
+        caps and converge on the centre. The condition sets the colours
+        and the default texts; red follows the theme&apos;s alert colour.
+      </p>
+
+      <label className="flex items-center justify-between gap-2 text-xs text-neutral-300">
+        <span>Condition</span>
+        <select
+          value={condition}
+          onChange={(e) => {
+            const next = e.target.value as AlertCondition;
+            const nextPreset = ALERT_CONDITION_PRESETS[next];
+            update({
+              alertCondition: next,
+              alertText: nextPreset.alertText,
+              subText: nextPreset.subText,
+            });
+          }}
+          title="Condition preset — re-applies the preset colours and texts"
+          className={selectCls}
+        >
+          {ALERT_CONDITIONS.map((c) => (
+            <option key={c} value={c}>
+              {ALERT_CONDITION_NAMES[c]}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex items-center gap-1.5 text-xs text-neutral-300">
+        <span className="w-[74px] shrink-0 text-[11px] text-neutral-400">
+          Alert text
+        </span>
+        <input
+          type="text"
+          value={w.alertText ?? preset.alertText}
+          onChange={(e) => update({ alertText: e.target.value }, false)}
+          title="Top line inside the shield"
+          className={inputCls}
+        />
+      </label>
+
+      <label className="flex items-center gap-1.5 text-xs text-neutral-300">
+        <span className="w-[74px] shrink-0 text-[11px] text-neutral-400">
+          Sub text
+        </span>
+        <input
+          type="text"
+          value={w.subText ?? preset.subText}
+          onChange={(e) => update({ subText: e.target.value }, false)}
+          title="Lower line inside the shield"
+          className={inputCls}
+        />
+      </label>
+
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Animate bar sweep</span>
+        <input
+          type="checkbox"
+          checked={w.animated !== false}
+          onChange={(e) => update({ animated: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+
+      <label className="block">
+        <span className="flex items-center justify-between text-xs text-neutral-300">
+          <span>Animation speed</span>
+          <span className="text-neutral-500 tabular-nums">
+            ×{w.alertSpeed ?? 1}
+          </span>
+        </span>
+        <input
+          type="range"
+          min={0.25}
+          max={4}
+          step={0.25}
+          value={w.alertSpeed ?? 1}
+          disabled={w.animated === false}
+          onChange={(e) => update({ alertSpeed: Number(e.target.value) })}
+          className="w-full accent-[#FF9900] disabled:opacity-40"
+        />
+        <span className="flex items-center justify-between text-[11px] text-neutral-500">
+          <span>slower</span>
+          <span>faster</span>
+        </span>
+      </label>
     </div>
   );
 };
@@ -3218,6 +3340,11 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         {/* D-pad */}
         {w.type === 'dpad' && (
           <DpadSection w={w} theme={theme} update={update} />
+        )}
+
+        {/* Alert symbol */}
+        {w.type === 'alert-symbol' && (
+          <AlertSymbolSection w={w} update={update} />
         )}
 
         {/* Flow line */}
