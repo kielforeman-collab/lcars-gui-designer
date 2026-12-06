@@ -2646,6 +2646,13 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
       return <PowerNodeWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
     }
 
+    case 'flow-line': {
+      // Mini-plan Phase 2: a flow line spans its endpoints, so it is
+      // rendered by the CanvasStage overlay, not inside a grid cell.
+      // This case only guards other render paths — it draws nothing.
+      return null;
+    }
+
     case 'hero-readout': {
       return <HeroReadoutWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
     }

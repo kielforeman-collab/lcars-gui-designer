@@ -61,11 +61,13 @@ import {
 import { AlignMode, DistributeAxis, describeSubGridOffset, isOffMainGrid } from '../../utils/grid';
 import { playLcarsTone } from '../../utils/sound';
 import {
+  FLOW_LINE_FACES,
   POWER_FLOW_KIND_LABELS,
   POWER_FLOW_NODE_STATES,
   POWER_FLOW_PRESETS,
   POWER_NODE_ROLE_PRESETS,
   STATUS_STRIP_MAX_ITEMS,
+  flowLineReferencesValid,
   powerFlowPresetEdges,
   powerFlowPresetNodes,
   powerNodePresetPatch,
@@ -101,6 +103,8 @@ interface InspectorSidebarProps {
   selectedWidget: LcarsWidget | null;
   /** Full selection, in selection order (last = Inspector's widget). */
   selectedWidgets: LcarsWidget[];
+  /** All widgets on the canvas — endpoint pickers need the full list. */
+  widgets: LcarsWidget[];
   widgetCount: number;
   onUpdateConfig: (patch: Partial<CanvasConfig>) => void;
   onUpdateWidget: (id: string, patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
@@ -1428,6 +1432,200 @@ const PowerNodeSection: React.FC<{
   );
 };
 
+/**
+ * Flow line section (mini-plan Phase 2). Endpoint pickers (any other
+ * widget on the canvas) + connector faces, width, animation speed and
+ * colours. The line follows its endpoints — the Grid Geometry above
+ * only positions the dangling-endpoint warning chip. Colours default
+ * from the source widget (its kind colours for a power node); "Auto"
+ * clears the override. A dangling line warns here, never errors.
+ */
+const FlowLineSection: React.FC<{
+  w: LcarsWidget;
+  widgets: LcarsWidget[];
+  theme: LcarsThemePalette;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+}> = ({ w, widgets, theme, update }) => {
+  const { issues } = flowLineReferencesValid(w, widgets);
+  const candidates = widgets.filter((cand) => cand.id !== w.id);
+  const selectClass =
+    'w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]';
+  const endpointSelect = (
+    label: string,
+    value: string | undefined,
+    onChange: (next: string | undefined) => void,
+  ) => (
+    <label className="block">
+      <span className="block text-[11px] text-neutral-400 mb-1">{label}</span>
+      <select
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value || undefined)}
+        className={selectClass}
+      >
+        <option value="">— pick a widget —</option>
+        {candidates.map((cand) => (
+          <option key={cand.id} value={cand.id}>
+            {cand.label || cand.type} ({cand.type})
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const faceSelect = (
+    label: string,
+    value: string | undefined,
+    onChange: (next: 'top' | 'bottom' | 'left' | 'right') => void,
+  ) => (
+    <label className="block">
+      <span className="block text-[11px] text-neutral-400 mb-1">{label}</span>
+      <select
+        value={value ?? 'right'}
+        onChange={(e) => onChange(e.target.value as 'top' | 'bottom' | 'left' | 'right')}
+        className={selectClass}
+      >
+        {FLOW_LINE_FACES.map((face) => (
+          <option key={face.value} value={face.value}>
+            {face.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const colorSelect = (
+    label: string,
+    value: LcarsColorToken | undefined,
+    onChange: (next: LcarsColorToken | undefined) => void,
+  ) => (
+    <label className="block">
+      <span className="block text-[11px] text-neutral-400 mb-1">{label}</span>
+      <select
+        value={value ?? ''}
+        onChange={(e) =>
+          onChange((e.target.value || undefined) as LcarsColorToken | undefined)
+        }
+        className={selectClass}
+      >
+        <option value="">Auto (from source)</option>
+        {COLOR_TOKENS.map((tok) => (
+          <option key={tok} value={tok}>
+            {theme.colorLabels[tok]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-[#222632]">
+      <span className="block text-[11px] font-medium text-neutral-400">
+        Flow Line
+      </span>
+
+      {issues.length > 0 && (
+        <div
+          className="rounded-md border px-2.5 py-2"
+          style={{
+            borderColor: theme.colors.alert,
+            backgroundColor: 'rgba(255, 68, 68, 0.08)',
+          }}
+        >
+          <p className="text-[11px] leading-relaxed" style={{ color: theme.colors.alert }}>
+            ⚠ {issues.join('; ')} — the line draws nothing until both ends
+            point at widgets.
+          </p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        {endpointSelect('From (source)', w.flowLineFrom, (next) =>
+          update({ flowLineFrom: next }),
+        )}
+        {faceSelect('From connector', w.flowLineFromFace, (next) =>
+          update({ flowLineFromFace: next }),
+        )}
+        {endpointSelect('To (target)', w.flowLineTo, (next) =>
+          update({ flowLineTo: next }),
+        )}
+        {faceSelect('To connector', w.flowLineToFace, (next) =>
+          update({ flowLineToFace: next }),
+        )}
+      </div>
+      <p className="text-[11px] text-neutral-500 leading-relaxed">
+        The line snaps to the midpoint of the chosen face on each widget
+        and re-routes when either widget moves or resizes. Flow power
+        comes from the source widget's value; below 50 W the line dims
+        and stops, and zero flow shows 0 W with the source state word.
+      </p>
+
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Animate flow</span>
+        <input
+          type="checkbox"
+          checked={w.animated !== false}
+          onChange={(e) => update({ animated: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Alternate dash colours</span>
+        <input
+          type="checkbox"
+          checked={w.flowLineAlternateColors !== false}
+          onChange={(e) => update({ flowLineAlternateColors: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+
+      <label className="block">
+        <span className="flex items-center justify-between text-xs text-neutral-300">
+          <span>Line width</span>
+          <span className="text-neutral-500 tabular-nums">+{w.flowLineWidthExtra ?? 0}px</span>
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={4}
+          step={1}
+          value={w.flowLineWidthExtra ?? 0}
+          onChange={(e) => update({ flowLineWidthExtra: Number(e.target.value) })}
+          className="w-full accent-[#FF9900]"
+        />
+      </label>
+
+      <label className="block">
+        <span className="block text-[11px] text-neutral-400 mb-1">
+          Animation speed (seconds per cycle — empty = from power)
+        </span>
+        <input
+          type="number"
+          min={0.2}
+          max={10}
+          step={0.1}
+          value={w.flowLineDuration ?? ''}
+          placeholder="Auto"
+          onChange={(e) =>
+            update({
+              flowLineDuration:
+                e.target.value === '' ? undefined : Number(e.target.value),
+            })
+          }
+          className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+        />
+      </label>
+
+      <div className="grid grid-cols-2 gap-2">
+        {colorSelect('Base colour', w.flowLineColor, (next) =>
+          update({ flowLineColor: next }),
+        )}
+        {colorSelect('Dash colour', w.flowLineAltColor, (next) =>
+          update({ flowLineAltColor: next }),
+        )}
+      </div>
+    </div>
+  );
+};
+
 /** Status-strip section (Phase 3, §3.4): up to 4 items + clock toggle. */
 const StatusStripSection: React.FC<{
   w: LcarsWidget;
@@ -1791,6 +1989,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   theme,
   selectedWidget,
   selectedWidgets,
+  widgets,
   widgetCount,
   onUpdateConfig,
   onUpdateWidget,
@@ -2650,6 +2849,11 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         {/* Generic power node */}
         {w.type === 'power-node' && (
           <PowerNodeSection w={w} update={update} />
+        )}
+
+        {/* Flow line */}
+        {w.type === 'flow-line' && (
+          <FlowLineSection w={w} widgets={widgets} theme={theme} update={update} />
         )}
 
         {/* Status strip */}

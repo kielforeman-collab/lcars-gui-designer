@@ -1210,6 +1210,7 @@ export default function App() {
             theme={theme}
             selectedWidget={selectedWidget}
             selectedWidgets={selectedWidgets}
+            widgets={doc.widgets}
             widgetCount={doc.widgets.length}
             onUpdateConfig={handleUpdateConfig}
             onUpdateWidget={handleUpdateWidget}

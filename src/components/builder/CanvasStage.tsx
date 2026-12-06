@@ -1,12 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Lock, Plus, Trash2 } from 'lucide-react';
 import { getCatalogItem } from '../../data/catalog';
+import { resolveColor } from '../../data/themes';
 import {
   CanvasConfig,
   LcarsThemePalette,
   LcarsWidget,
   WidgetType,
 } from '../../types/lcars';
+import {
+  flowLineColors,
+  flowLineDuration,
+  flowLineLabelText,
+  flowLineReferencesValid,
+  flowLineSourceState,
+  flowLineWatts,
+  flowLineWidth,
+  layoutFlowLine,
+  type FlowLineBox,
+} from '../../utils/powerFlow';
+import { resolveTypography } from '../../utils/typography';
 import {
   clampRect,
   computeRequiredRows,
@@ -454,6 +467,192 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   };
 
   const moveInteraction = interaction?.kind === 'move' ? interaction : null;
+
+  /**
+   * The rect a widget renders at right now — the drag/resize preview
+   * while an interaction is live, the stored rect otherwise — plus the
+   * smooth pointer offset for snap-off drags. The widget map and the
+   * flow-line overlay both use this, so lines follow their endpoints
+   * live, during a drag as well as after it.
+   */
+  const displayRectFor = useCallback(
+    (widget: LcarsWidget): { rect: GridRect; smoothOffset: { x: number; y: number } | null } => {
+      const inMoveGroup =
+        moveInteraction !== null &&
+        moveInteraction.moved &&
+        moveInteraction.groupIds.includes(widget.id);
+      const isBeingResized =
+        interaction?.kind === 'resize' && interaction.widgetId === widget.id;
+      const dCol8 =
+        moveInteraction && inMoveGroup
+          ? rectToEighths(moveInteraction.preview).col8 -
+            rectToEighths(moveInteraction.orig).col8
+          : 0;
+      const dRow8 =
+        moveInteraction && inMoveGroup
+          ? rectToEighths(moveInteraction.preview).row8 -
+            rectToEighths(moveInteraction.orig).row8
+          : 0;
+      const rect =
+        isBeingResized && interaction?.kind === 'resize'
+          ? interaction.preview
+          : inMoveGroup
+            ? shiftRectEighths(widget, dCol8, dRow8)
+            : widget;
+      const smoothOffset =
+        moveInteraction && !moveInteraction.snap && inMoveGroup
+          ? { x: moveInteraction.offsetX, y: moveInteraction.offsetY }
+          : null;
+      return { rect, smoothOffset };
+    },
+    [interaction, moveInteraction],
+  );
+
+  /**
+   * Pixel box of a grid rect, in unscaled canvas px. A widget spanning
+   * colSpan columns is colSpan*colStep − gap wide (the gaps between its
+   * own columns are inside it); sub-grid eighths shift/extend it the
+   * same way subGridPxStyle does for the cell divs.
+   */
+  const widgetPxRect = useCallback(
+    (rect: GridRect): FlowLineBox | null => {
+      if (!cellPx) return null;
+      const x0 =
+        (rect.col - 1) * cellPx.colStep +
+        ((rect.colOff ?? 0) / SUB_GRID_DIVISIONS) * cellPx.colStep;
+      const y0 =
+        (rect.row - 1) * cellPx.rowStep +
+        ((rect.rowOff ?? 0) / SUB_GRID_DIVISIONS) * cellPx.rowStep;
+      const x1 =
+        x0 +
+        rect.colSpan * cellPx.colStep -
+        config.gap +
+        ((rect.colSpanOff ?? 0) / SUB_GRID_DIVISIONS) * cellPx.colStep;
+      const y1 =
+        y0 +
+        rect.rowSpan * cellPx.rowStep -
+        config.gap +
+        ((rect.rowSpanOff ?? 0) / SUB_GRID_DIVISIONS) * cellPx.rowStep;
+      return { x0, y0, x1, y1 };
+    },
+    [cellPx, config.gap],
+  );
+
+  /**
+   * Laid-out flow lines for the overlay (mini-plan Phase 2). Flow lines
+   * are widgets in the document but have no grid cell of their own —
+   * they span their endpoints — so they render here, in an SVG over the
+   * grid, from the endpoints' live pixel boxes. A dangling line (an
+   * endpoint deleted or never picked) renders nothing on the canvas in
+   * preview; in the editor it gets a warning chip at its stored cell so
+   * it stays findable. The overlay sits below the widget cells (z-5
+   * vs their z-10+), so lines run under node boxes, like the old
+   * power-flow widget's edges.
+   */
+  const laidFlowLines = useMemo(() => {
+    if (!cellPx) return [];
+    const byId = new Map(visibleWidgets.map((w) => [w.id, w]));
+    const out: {
+      widget: LcarsWidget;
+      d: string;
+      labelText: string;
+      labelX: number;
+      labelY: number;
+      labelAnchor: 'start' | 'end';
+      labelSize: number;
+      width: number;
+      duration: number | null;
+      idle: boolean;
+      baseColor: string;
+      altColor: string;
+      animate: boolean;
+      alternate: boolean;
+      issues: string[];
+      chipBox: FlowLineBox | null;
+    }[] = [];
+    for (const line of visibleWidgets.filter((w) => w.type === 'flow-line')) {
+      const { valid, issues } = flowLineReferencesValid(line, visibleWidgets);
+      const from = line.flowLineFrom ? byId.get(line.flowLineFrom) : undefined;
+      const to = line.flowLineTo ? byId.get(line.flowLineTo) : undefined;
+      if (!valid || !from || !to) {
+        // Dangling in the editor: a warning chip at the stored cell.
+        // In preview it stays invisible — a broken line is an editing
+        // problem, not something to show on the screen.
+        out.push({
+          widget: line,
+          d: '',
+          labelText: '',
+          labelX: 0,
+          labelY: 0,
+          labelAnchor: 'start',
+          labelSize: 12,
+          width: 3,
+          duration: null,
+          idle: true,
+          baseColor: '',
+          altColor: '',
+          animate: false,
+          alternate: false,
+          issues,
+          chipBox: isPreview ? null : widgetPxRect(line),
+        });
+        continue;
+      }
+      const fromDisp = displayRectFor(from);
+      const toDisp = displayRectFor(to);
+      const fromBox = widgetPxRect(fromDisp.rect);
+      const toBox = widgetPxRect(toDisp.rect);
+      if (!fromBox || !toBox) continue;
+      // Snap-off smooth drag: the endpoint translates with the pointer,
+      // so the line's end moves with it.
+      if (fromDisp.smoothOffset) {
+        fromBox.x0 += fromDisp.smoothOffset.x;
+        fromBox.x1 += fromDisp.smoothOffset.x;
+        fromBox.y0 += fromDisp.smoothOffset.y;
+        fromBox.y1 += fromDisp.smoothOffset.y;
+      }
+      if (toDisp.smoothOffset) {
+        toBox.x0 += toDisp.smoothOffset.x;
+        toBox.x1 += toDisp.smoothOffset.x;
+        toBox.y0 += toDisp.smoothOffset.y;
+        toBox.y1 += toDisp.smoothOffset.y;
+      }
+      const watts = flowLineWatts(line, visibleWidgets, liveData, isPreview);
+      const typo = resolveTypography(line);
+      const labelSize = Math.max(9, typo.sublabel);
+      const labelText = flowLineLabelText(line, watts, flowLineSourceState(line, visibleWidgets));
+      const laid = layoutFlowLine(
+        fromBox,
+        toBox,
+        line.flowLineFromFace ?? 'right',
+        line.flowLineToFace ?? 'left',
+        labelText,
+        labelSize,
+      );
+      const colors = flowLineColors(line, visibleWidgets);
+      const idle = watts < 50;
+      const duration = flowLineDuration(line, watts);
+      out.push({
+        widget: line,
+        d: laid.d,
+        labelText,
+        labelX: laid.labelX,
+        labelY: laid.labelY,
+        labelAnchor: laid.labelAnchor,
+        labelSize,
+        width: flowLineWidth(line, watts),
+        duration,
+        idle,
+        baseColor: resolveColor(theme, colors.base),
+        altColor: resolveColor(theme, colors.alt),
+        animate: line.animated !== false && duration != null,
+        alternate: line.flowLineAlternateColors !== false,
+        issues: [],
+        chipBox: null,
+      });
+    }
+    return out;
+  }, [cellPx, visibleWidgets, displayRectFor, widgetPxRect, liveData, isPreview, theme]);
   const activePreviewRect =
     moveInteraction && moveInteraction.snap ? moveInteraction.preview : catalogGhost;
   const hasOverlapWarning = useMemo(() => {
@@ -651,8 +850,9 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             />
           )}
 
-          {/* Rendered LCARS Widgets */}
-          {visibleWidgets.map((widget, arrayIndex) => {
+          {/* Rendered LCARS Widgets — flow lines are not grid cells;
+              they render in the overlay below, spanning their endpoints. */}
+          {visibleWidgets.filter((w) => w.type !== 'flow-line').map((widget, arrayIndex) => {
             const isSelected = !isPreview && selectedIds.includes(widget.id);
             const isLastSelected =
               !isPreview && selectedIds[selectedIds.length - 1] === widget.id;
@@ -663,28 +863,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             const isBeingResized =
               interaction?.kind === 'resize' && interaction.widgetId === widget.id;
 
-            const dCol8 =
-              moveInteraction && inMoveGroup
-                ? rectToEighths(moveInteraction.preview).col8 -
-                  rectToEighths(moveInteraction.orig).col8
-                : 0;
-            const dRow8 =
-              moveInteraction && inMoveGroup
-                ? rectToEighths(moveInteraction.preview).row8 -
-                  rectToEighths(moveInteraction.orig).row8
-                : 0;
-            const displayRect =
-              isBeingResized && interaction?.kind === 'resize'
-                ? interaction.preview
-                : inMoveGroup
-                  ? shiftRectEighths(widget, dCol8, dRow8)
-                  : widget;
-
-            // Snap-off smooth drag: the widget translates with the pointer.
-            const smoothOffset =
-              moveInteraction && !moveInteraction.snap && inMoveGroup
-                ? { x: moveInteraction.offsetX, y: moveInteraction.offsetY }
-                : null;
+            const { rect: displayRect, smoothOffset } = displayRectFor(widget);
 
             return (
               <div
@@ -901,6 +1080,163 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               </div>
             );
           })}
+
+          {/* Flow-line overlay (mini-plan Phase 2). Lines are drawn in
+              one SVG over the grid, below the widget cells, from the
+              endpoints' live pixel boxes — so a line re-routes the
+              moment either endpoint moves or resizes. Clicking a line
+              (editor only) selects it; the wide transparent hit path
+              makes thin lines clickable. Dangling lines show a warning
+              chip at their stored cell instead of a line. */}
+          {laidFlowLines.length > 0 && (
+            <svg
+              className="absolute inset-0 z-[5] pointer-events-none"
+              width="100%"
+              height="100%"
+              aria-hidden="true"
+            >
+              <defs>
+                {laidFlowLines
+                  .filter((l) => l.d)
+                  .map((l) => (
+                    <marker
+                      key={`arrow-${l.widget.id}`}
+                      id={`fl-arrow-${l.widget.id}`}
+                      viewBox="0 0 14 14"
+                      refX="11"
+                      refY="7"
+                      markerWidth="14"
+                      markerHeight="14"
+                      markerUnits="userSpaceOnUse"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 0 0 L 14 7 L 0 14 z" fill={l.baseColor} />
+                    </marker>
+                  ))}
+              </defs>
+              {laidFlowLines.map((l) => {
+                const isSelected = !isPreview && selectedIds.includes(l.widget.id);
+                if (!l.d) {
+                  // Dangling line: warning chip at the stored cell.
+                  if (!l.chipBox) return null;
+                  return (
+                    <g key={l.widget.id}>
+                      <foreignObject
+                        x={l.chipBox.x0}
+                        y={l.chipBox.y0}
+                        width={Math.max(180, l.chipBox.x1 - l.chipBox.x0)}
+                        height={22}
+                        style={{ pointerEvents: 'auto' }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          onSelectWidgets([l.widget.id]);
+                        }}
+                      >
+                        <div
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/85 text-[10px] font-semibold whitespace-nowrap cursor-pointer"
+                          style={{
+                            color: theme.colors.alert,
+                            border: `1px solid ${theme.colors.alert}`,
+                          }}
+                          title={l.issues.join('; ')}
+                        >
+                          ⚠ FLOW LINE — {l.issues[0] ?? 'missing endpoint'}
+                        </div>
+                      </foreignObject>
+                    </g>
+                  );
+                }
+                return (
+                  <g key={l.widget.id} opacity={l.idle ? 0.35 : 1}>
+                    {isSelected && (
+                      <path
+                        d={l.d}
+                        fill="none"
+                        stroke="#ffffff"
+                        strokeWidth={l.width + 6}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        opacity={0.25}
+                      />
+                    )}
+                    <path
+                      d={l.d}
+                      fill="none"
+                      stroke={l.baseColor}
+                      strokeWidth={l.width}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      strokeDasharray={l.animate && !l.alternate ? '6 6' : undefined}
+                      markerEnd={`url(#fl-arrow-${l.widget.id})`}
+                    >
+                      {l.animate && !l.alternate && l.duration != null && (
+                        <animate
+                          attributeName="stroke-dashoffset"
+                          from="0"
+                          to="-12"
+                          dur={`${l.duration}s`}
+                          repeatCount="indefinite"
+                        />
+                      )}
+                    </path>
+                    {l.animate && l.alternate && l.duration != null && (
+                      <path
+                        d={l.d}
+                        fill="none"
+                        stroke={l.altColor}
+                        strokeWidth={l.width}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        strokeDasharray="6 6"
+                      >
+                        <animate
+                          attributeName="stroke-dashoffset"
+                          from="0"
+                          to="-12"
+                          dur={`${l.duration}s`}
+                          repeatCount="indefinite"
+                        />
+                      </path>
+                    )}
+                    {/* Wide transparent hit path, so a thin line is
+                        clickable (editor only). */}
+                    {!isPreview && (
+                      <path
+                        d={l.d}
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth={Math.max(l.width + 10, 14)}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          onSelectWidgets([l.widget.id]);
+                        }}
+                      />
+                    )}
+                    {l.labelText && (
+                      <text
+                        x={l.labelX}
+                        y={l.labelY}
+                        textAnchor={l.labelAnchor}
+                        fill={theme.textOnDark}
+                        fontSize={l.labelSize}
+                        fontFamily="JetBrains Mono, monospace"
+                        letterSpacing="1"
+                        stroke={theme.background}
+                        strokeWidth="3"
+                        paintOrder="stroke"
+                        style={{ pointerEvents: 'none' }}
+                      >
+                        {l.labelText}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+          )}
         </div>
         </div>
       </div>

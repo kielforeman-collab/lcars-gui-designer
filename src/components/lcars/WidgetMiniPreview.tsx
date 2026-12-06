@@ -213,6 +213,27 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
           </div>
         </div>
       )}
+      {/* Flow line (mini-plan Phase 2): one L-route with a dash overlay. */}
+      {type === 'flow-line' && (
+        <svg viewBox="0 0 40 28" className="w-full h-full">
+          <path
+            d="M 4 8 L 20 8 L 20 20 L 36 20"
+            fill="none"
+            stroke={c1}
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 4 8 L 20 8 L 20 20 L 36 20"
+            fill="none"
+            stroke={c4}
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeDasharray="4 3"
+            className="animate-flow-dash"
+          />
+        </svg>
+      )}
       {/* Phase 3 (§3.3): hero readout — one giant number, unit beside it. */}
       {type === 'hero-readout' && (
         <div className="w-full h-full flex flex-col items-center justify-center">

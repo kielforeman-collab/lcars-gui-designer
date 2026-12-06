@@ -15,14 +15,23 @@ import {
   POWER_FLOW_KIND_COLORS,
   POWER_FLOW_STRING_BAR_H,
   fitStateLine,
+  flowLineColors,
+  flowLineDuration,
+  flowLineLabelText,
+  flowLineReferencesValid,
+  flowLineSourceState,
+  flowLineWatts,
+  flowLineWidth,
   formatPower,
   formatSecondary,
   inverterSpecForModel,
   inverterSpecLines,
+  layoutFlowLine,
   layoutPowerFlow,
   powerNodeSpecLines,
   resolveSolarStrings,
   truncateText,
+  type FlowLineBox,
 } from './powerFlow';
 import { describeSubGridOffset } from './grid';
 import {
@@ -57,7 +66,7 @@ function bindingAttr(binding: WidgetBinding | undefined): string {
  */
 function withSubGridAttr(html: string, w: LcarsWidget): string {
   const desc = describeSubGridOffset(w);
-  if (!desc) return html;
+  if (!desc || html.trimStart().startsWith('<!--')) return html;
   return html.replace(/>/, ` data-sub-grid="${desc}">`);
 }
 
@@ -68,6 +77,29 @@ function typoCss(t: ResolvedTypography, size: number): string {
   if (t.fontWeight != null) s += `font-weight:${t.fontWeight};`;
   if (t.letterSpacing != null) s += `letter-spacing:${t.letterSpacing}px;`;
   return s;
+}
+
+/**
+ * Pixel box of a widget in the export grid. Same convention as the
+ * power-flow export: the preset-derived cell width when targetWidth is
+ * set, else 90 px per column. Sub-grid eighths shift/extend the box
+ * the same way the canvas does.
+ */
+function exportWidgetRect(w: LcarsWidget, doc: LayoutDocument): FlowLineBox {
+  const cellW = doc.config.targetWidth
+    ? (doc.config.targetWidth - (doc.config.columns - 1) * doc.config.gap) /
+      doc.config.columns
+    : 90;
+  const colStep = cellW + doc.config.gap;
+  const rowStep = doc.config.rowHeight + doc.config.gap;
+  const x0 = (w.col - 1) * colStep + ((w.colOff ?? 0) / 8) * colStep;
+  const y0 = (w.row - 1) * rowStep + ((w.rowOff ?? 0) / 8) * rowStep;
+  return {
+    x0,
+    y0,
+    x1: x0 + w.colSpan * cellW + (w.colSpan - 1) * doc.config.gap + ((w.colSpanOff ?? 0) / 8) * colStep,
+    y1: y0 + w.rowSpan * doc.config.rowHeight + (w.rowSpan - 1) * doc.config.gap + ((w.rowSpanOff ?? 0) / 8) * rowStep,
+  };
 }
 
 function renderWidgetHtml(w: LcarsWidget, doc: LayoutDocument): string {
@@ -682,6 +714,61 @@ ${footerHtml}
     </div>`;
     }
 
+    case 'flow-line': {
+      // Flow line (mini-plan Phase 2): same route math as the canvas
+      // overlay, rendered as an absolutely positioned SVG spanning the
+      // two endpoint boxes (the export grid is position: relative).
+      // Static export — no live data, so the source's static value
+      // drives width/speed. A dangling line is a comment, never a
+      // silent drop and never a crash.
+      const { valid, issues } = flowLineReferencesValid(w, doc.widgets);
+      if (!valid) {
+        return `    <!-- flow-line ${w.id}: dangling — ${issues.join('; ')} -->`;
+      }
+      const from = doc.widgets.find((cand) => cand.id === w.flowLineFrom)!;
+      const to = doc.widgets.find((cand) => cand.id === w.flowLineTo)!;
+      const fromBox = exportWidgetRect(from, doc);
+      const toBox = exportWidgetRect(to, doc);
+      const watts = flowLineWatts(w, doc.widgets);
+      const labelText = flowLineLabelText(w, watts, flowLineSourceState(w, doc.widgets));
+      const laid = layoutFlowLine(
+        fromBox,
+        toBox,
+        w.flowLineFromFace ?? 'right',
+        w.flowLineToFace ?? 'left',
+        labelText,
+        Math.max(9, t.sublabel),
+      );
+      const colors = flowLineColors(w, doc.widgets);
+      const baseColor = resolveColor(theme, colors.base);
+      const altColor = resolveColor(theme, colors.alt);
+      const width = flowLineWidth(w, watts);
+      const duration = flowLineDuration(w, watts);
+      const idle = watts < 50;
+      const animate = w.animated !== false && duration != null;
+      const alternate = w.flowLineAlternateColors !== false;
+      // The label can sit a little outside the endpoint boxes (above a
+      // horizontal leg), so the SVG gets a margin around both boxes.
+      const margin = 24;
+      const minX = Math.floor(Math.min(fromBox.x0, toBox.x0) - margin);
+      const minY = Math.floor(Math.min(fromBox.y0, toBox.y0) - margin);
+      const maxX = Math.ceil(Math.max(fromBox.x1, toBox.x1) + margin);
+      const maxY = Math.ceil(Math.max(fromBox.y1, toBox.y1) + margin);
+      const svgW = maxX - minX;
+      const svgH = maxY - minY;
+      const base = `<path d="${laid.d}" fill="none" stroke="${baseColor}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${duration}s"` : ''} marker-end="url(#fl-arrow-${w.id})"/>`;
+      const overlay =
+        animate && alternate
+          ? `<path d="${laid.d}" fill="none" stroke="${altColor}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${duration}s"/>`
+          : '';
+      const labelSvg = labelText
+        ? `<text x="${laid.labelX}" y="${laid.labelY}" text-anchor="${laid.labelAnchor}" fill="${theme.textOnDark}" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace" letter-spacing="1" stroke="${theme.background}" stroke-width="3" paint-order="stroke">${escapeHtml(labelText)}</text>`
+        : '';
+      return `    <div class="lcars-flow-line" style="position:absolute;left:${minX}px;top:${minY}px;width:${svgW}px;height:${svgH}px;pointer-events:none;">
+      <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}"><defs><marker id="fl-arrow-${w.id}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${baseColor}"/></marker></defs><g transform="translate(${-minX} ${-minY})" opacity="${idle ? 0.35 : 1}">${base}${overlay}${labelSvg}</g></svg>
+    </div>`;
+    }
+
     case 'hero-readout': {
       return `    <div class="lcars-panel"${bindingAttr(w.binding)} style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
@@ -753,6 +840,7 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
     }
     .lcars-grid {
       display: grid;
+      position: relative;
       grid-template-columns: repeat(${doc.config.columns}, minmax(0, 1fr));
       grid-auto-rows: ${doc.config.rowHeight}px;
       gap: ${doc.config.gap}px;
@@ -1053,6 +1141,8 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         ? 'custom:lcards-power-flow'
         : w.type === 'power-node'
         ? 'custom:lcards-power-node'
+        : w.type === 'flow-line'
+        ? 'custom:lcards-flow-line'
         : w.type === 'hero-readout'
         ? 'custom:lcards-card'
         : w.type === 'status-strip'
@@ -1155,6 +1245,24 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         lines.push(`          show_state: ${w.powerNodeShowState ? 'true' : 'false'}`);
       }
       if (w.hiddenStrings?.length) lines.push(`          hidden_strings: [${w.hiddenStrings.join(', ')}]`);
+    }
+    if (w.type === 'flow-line') {
+      // Flow line (mini-plan Phase 2): endpoints + faces + per-line
+      // settings, emitted explicitly so they are not silently dropped
+      // (HA has no native flow-line card). A dangling line still emits
+      // its (missing) endpoint ids — the reference is data, not an error.
+      lines.push(`        flow_line:`);
+      if (w.flowLineFrom) lines.push(`          from: ${w.flowLineFrom}`);
+      if (w.flowLineTo) lines.push(`          to: ${w.flowLineTo}`);
+      if (w.flowLineFromFace) lines.push(`          from_face: ${w.flowLineFromFace}`);
+      if (w.flowLineToFace) lines.push(`          to_face: ${w.flowLineToFace}`);
+      if (w.label) lines.push(`          label: "${w.label}"`);
+      if (w.flowLineWidthExtra != null) lines.push(`          width_extra_px: ${w.flowLineWidthExtra}`);
+      if (w.flowLineDuration != null) lines.push(`          duration_s: ${w.flowLineDuration}`);
+      if (w.flowLineColor) lines.push(`          color: ${w.flowLineColor}`);
+      if (w.flowLineAltColor) lines.push(`          alt_color: ${w.flowLineAltColor}`);
+      if (w.flowLineAlternateColors != null) lines.push(`          alternate_colors: ${w.flowLineAlternateColors ? 'true' : 'false'}`);
+      if (w.animated != null) lines.push(`          animated: ${w.animated ? 'true' : 'false'}`);
     }
     if (w.type === 'hero-readout') {
       lines.push(`        value: ${w.value ?? 0}`);
