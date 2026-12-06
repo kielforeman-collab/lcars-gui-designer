@@ -472,6 +472,14 @@ export interface LcarsWidget {
   alertText?: string;
   subText?: string;
   alertSpeed?: number;
+  // Band display mode (LCARdS `display: band` — see
+  // src/utils/alertBand.ts): the same alert content as a row of
+  // flashing dashes across the cell with the emblem in the middle.
+  // `alertBandGrow` is the dash swell as the flash passes (1–4×,
+  // unset = 2×); the speed comes from `alertSpeed` and the master
+  // switch from `animated`, exactly as for the symbol.
+  alertDisplay?: 'symbol' | 'band';
+  alertBandGrow?: number;
 
   // Group wrapper (mini-plan Phase 3). A group holds `children` —
   // the ids of the widgets inside it. Any first-class component can

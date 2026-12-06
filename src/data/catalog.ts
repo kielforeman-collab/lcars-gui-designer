@@ -258,7 +258,7 @@ export const WIDGET_CATALOG: PaletteCatalogItem[] = [
     type: 'alert-symbol',
     name: 'Alert Symbol',
     category: 'controls',
-    description: 'LCARS alert shield — sweeping bars and condition presets (red, yellow, blue…)',
+    description: 'LCARS alert shield — sweeping bars and condition presets (red, yellow, blue…); band display is a row of flashing dashes with the emblem in the middle',
     defaultColSpan: 3,
     defaultRowSpan: 3,
     createDefault: (id, col, row) => ({

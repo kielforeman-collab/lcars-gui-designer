@@ -56,6 +56,14 @@ import {
   alertTrailColor,
 } from './alertSymbol';
 import {
+  ALERT_BAND_DASH_W,
+  alertBandGrow,
+  bandDashDelayMs,
+  bandDashHeight,
+  bandEmblemSize,
+  bandLayout,
+} from './alertBand';
+import {
   ResolvedTypography,
   resolveTypography,
   zoneFillFontSize,
@@ -804,14 +812,51 @@ ${footerHtml}
       const cellW = rect.x1 - rect.x0;
       const cellH = rect.y1 - rect.y0;
       const captionH = w.label ? Math.round(t.sublabel * 1.6) + 4 : 0;
-      const { width: svgW, height: svgH } = alertSvgSize(cellW, cellH, captionH);
+      const cycleMs = alertCycleMs(w.alertSpeed);
+      const animated = w.animated !== false;
       const alertText = w.alertText ?? preset.alertText;
       const subText = w.subText ?? preset.subText;
+      if ((w.alertDisplay ?? 'symbol') === 'band') {
+        // Band display (borrowed from LCARdS — see
+        // src/utils/alertBand.ts): dashes across the cell with the
+        // emblem nested in the middle, same keyframes as the canvas.
+        const { width: emblemW, height: emblemH } = bandEmblemSize(
+          cellW,
+          cellH,
+          captionH,
+        );
+        const layout = bandLayout(cellW, emblemW);
+        const rowH = cellH - captionH;
+        const dashH = bandDashHeight(rowH);
+        const dashY = (rowH - dashH) / 2;
+        const grow = alertBandGrow(w.alertBandGrow);
+        const dashes = layout.dashes
+          .map(
+            (d) =>
+              `<rect x="${d.x}" y="${dashY}" width="${ALERT_BAND_DASH_W}" height="${dashH}" fill="${trail}"${animated ? ` class="lcars-alert-band-dash" style="--band-trail:${trail};--band-cycle:${cycleMs}ms;--band-delay:${bandDashDelayMs(d.indexFromEmblem, layout.dashesPerSide, cycleMs)}ms;--band-grow:${grow};"` : ''}/>`,
+          )
+          .join('');
+        const inner = alertSvgInner({
+          trail,
+          lead: preset.lead,
+          cycleMs,
+          animated,
+          alertText,
+          subText,
+          alertFontUnits: alertTextFontUnits(alertText, 'alertLine', t.label, emblemW),
+          subFontUnits: alertTextFontUnits(subText, 'subLine', t.sublabel, emblemW),
+        });
+        return `    <div class="lcars-alert-symbol" style="${posStyle}display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <svg width="${cellW}" height="${rowH}" viewBox="0 0 ${cellW} ${rowH}" role="img" aria-label="${escapeHtml(w.label || 'Alert band')}">${dashes}<svg x="${layout.emblemX}" y="0" width="${emblemW}" height="${emblemH}" viewBox="0 0 ${ALERT_VIEWBOX_W} ${ALERT_VIEWBOX_H}">${inner}</svg></svg>
+      ${w.label ? `<div style="color:${color};font-family:Antonio,sans-serif;font-weight:700;${typoCss(t, t.sublabel)}">${escapeHtml(w.label)}</div>` : ''}
+    </div>`;
+      }
+      const { width: svgW, height: svgH } = alertSvgSize(cellW, cellH, captionH);
       const inner = alertSvgInner({
         trail,
         lead: preset.lead,
-        cycleMs: alertCycleMs(w.alertSpeed),
-        animated: w.animated !== false,
+        cycleMs,
+        animated,
         alertText,
         subText,
         alertFontUnits: alertTextFontUnits(alertText, 'alertLine', t.label, svgW),
@@ -1103,6 +1148,26 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
     }
     @media (prefers-reduced-motion: reduce) {
       .lcars-alert-bar { animation: none; }
+    }
+    /* Alert-band dash sweep (borrowed from LCARdS — see
+       src/utils/alertBand.ts): same keyframes as src/index.css. */
+    @keyframes lcars-alert-band-sweep {
+      0% { fill: var(--band-trail); transform: scaleY(1); }
+      8% { fill: color-mix(in srgb, var(--band-trail) 35%, white); transform: scaleY(var(--band-grow, 2)); }
+      30% { fill: var(--band-trail); transform: scaleY(1); }
+      100% { fill: var(--band-trail); transform: scaleY(1); }
+    }
+    .lcars-alert-band-dash {
+      animation-name: lcars-alert-band-sweep;
+      animation-duration: var(--band-cycle, 2s);
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+      animation-delay: var(--band-delay, 0s);
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .lcars-alert-band-dash { animation: none; }
     }
   </style>
 </head>
@@ -1462,6 +1527,8 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       lines.push(`        component: alert`);
       lines.push(`        alert:`);
       lines.push(`          condition: condition_${w.alertCondition ?? 'red'}`);
+      if (w.alertDisplay) lines.push(`          display: ${w.alertDisplay}`);
+      if (w.alertBandGrow != null) lines.push(`          band_grow: ${w.alertBandGrow}`);
       if (w.alertText) lines.push(`          alert_text: "${w.alertText}"`);
       if (w.subText) lines.push(`          sub_text: "${w.subText}"`);
       if (w.alertSpeed != null) lines.push(`          speed_x: ${w.alertSpeed}`);

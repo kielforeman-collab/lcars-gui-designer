@@ -1472,11 +1472,13 @@ const PowerNodeSection: React.FC<{
 
 /**
  * Alert symbol section (borrowed from LCARdS — see
- * src/utils/alertSymbol.ts). Condition picker, the two cavity text
- * lines, sweep speed and the animation switch. Picking a condition
+ * src/utils/alertSymbol.ts and src/utils/alertBand.ts). Condition
+ * picker, the two cavity text lines, display mode (symbol or band),
+ * sweep speed and the animation switch. Picking a condition
  * re-applies that preset's colours and default texts — the texts are
  * editable after, so a custom wording survives until the condition is
- * picked again.
+ * picked again. The speed slider drives both displays; the grow
+ * slider only applies to the band.
  */
 const AlertSymbolSection: React.FC<{
   w: LcarsWidget;
@@ -1498,7 +1500,27 @@ const AlertSymbolSection: React.FC<{
         The LCARS alert shield: 12 bars sweep in from the top and bottom
         caps and converge on the centre. The condition sets the colours
         and the default texts; red follows the theme&apos;s alert colour.
+        Band shows the same alert as a row of flashing dashes across
+        the cell with the emblem in the middle — use a wide, short
+        cell for the full-width look.
       </p>
+
+      <label className="flex items-center justify-between gap-2 text-xs text-neutral-300">
+        <span>Display</span>
+        <select
+          value={w.alertDisplay ?? 'symbol'}
+          onChange={(e) =>
+            update({
+              alertDisplay: e.target.value as 'symbol' | 'band',
+            })
+          }
+          title="Symbol: the shield alone. Band: a row of flashing dashes with the emblem in the middle"
+          className={selectCls}
+        >
+          <option value="symbol">Symbol</option>
+          <option value="band">Band</option>
+        </select>
+      </label>
 
       <label className="flex items-center justify-between gap-2 text-xs text-neutral-300">
         <span>Condition</span>
@@ -1582,6 +1604,32 @@ const AlertSymbolSection: React.FC<{
           <span>faster</span>
         </span>
       </label>
+
+      {(w.alertDisplay ?? 'symbol') === 'band' && (
+        <label className="block">
+          <span className="flex items-center justify-between text-xs text-neutral-300">
+            <span>Dash grow</span>
+            <span className="text-neutral-500 tabular-nums">
+              ×{w.alertBandGrow ?? 2}
+            </span>
+          </span>
+          <input
+            type="range"
+            min={1}
+            max={4}
+            step={0.5}
+            value={w.alertBandGrow ?? 2}
+            disabled={w.animated === false}
+            onChange={(e) => update({ alertBandGrow: Number(e.target.value) })}
+            title="How much each dash swells in height as the flash passes"
+            className="w-full accent-[#FF9900] disabled:opacity-40"
+          />
+          <span className="flex items-center justify-between text-[11px] text-neutral-500">
+            <span>subtle</span>
+            <span>bold</span>
+          </span>
+        </label>
+      )}
     </div>
   );
 };

@@ -424,6 +424,8 @@ const widgetSchema = z.object({
   alertText: z.string().optional(),
   subText: z.string().optional(),
   alertSpeed: z.number().min(0.25).max(4).optional(),
+  alertDisplay: z.enum(['symbol', 'band']).optional(),
+  alertBandGrow: z.number().min(1).max(4).optional(),
 
   // Group wrapper (mini-plan Phase 3): the ids of the widgets inside
   // the group. All optional and additive — old documents load
