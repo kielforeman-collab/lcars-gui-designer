@@ -86,15 +86,22 @@ import {
 import type { AlignMode, DistributeAxis } from './utils/grid';
 
 export default function App() {
-  // Named-layout store (§4.4): a map of name → document. The editor holds
-  // the active layout's document; switching layouts swaps it.
-  const [store, setStore] = useState<LayoutStore>(() =>
-    loadLayoutStore(JSON.parse(JSON.stringify(LAYOUT_TEMPLATES[0].document)) as LayoutDocument),
-  );
+  // Named-layout store (§4.4) + undo/redo history kept in one atomic state
+  // so document mutations and history updates stay pure under StrictMode.
+  const [workspace, setWorkspace] = useState<{
+    store: LayoutStore;
+    past: LayoutDocument[];
+    future: LayoutDocument[];
+  }>(() => ({
+    store: loadLayoutStore(
+      JSON.parse(JSON.stringify(LAYOUT_TEMPLATES[0].document)) as LayoutDocument,
+    ),
+    past: [],
+    future: [],
+  }));
+  const { store, past, future } = workspace;
   const doc: LayoutDocument =
     store.layouts[store.activeName] ?? Object.values(store.layouts)[0];
-  const [past, setPast] = useState<LayoutDocument[]>([]);
-  const [future, setFuture] = useState<LayoutDocument[]>([]);
 
   // Multi-select (§4.3). The Inspector shows the last-selected widget;
   // `selectedWidgets` is the full set. Kept in selection order.
@@ -186,98 +193,100 @@ export default function App() {
     [soundEnabled]
   );
 
-  const commitDocument = useCallback((next: LayoutDocument, recordHistory = true) => {
-    setDoc((prev) => {
-      if (recordHistory) {
-        setPast((h) => [...h.slice(-39), prev]);
-        setFuture([]);
-      }
-      return next;
+  const updateDoc = useCallback(
+    (updater: (prev: LayoutDocument) => LayoutDocument, recordHistory = true) => {
+      setWorkspace((ws) => {
+        const prevDoc = ws.store.layouts[ws.store.activeName];
+        const nextDoc = updater(prevDoc);
+        return {
+          store: {
+            ...ws.store,
+            layouts: { ...ws.store.layouts, [ws.store.activeName]: nextDoc },
+          },
+          past: recordHistory ? [...ws.past.slice(-39), prevDoc] : ws.past,
+          future: recordHistory ? [] : ws.future,
+        };
+      });
+    },
+    [],
+  );
+
+  const commitDocument = useCallback(
+    (next: LayoutDocument, recordHistory = true) => {
+      updateDoc(() => next, recordHistory);
+    },
+    [updateDoc],
+  );
+
+  const handleUndo = useCallback(() => {
+    setWorkspace((ws) => {
+      if (ws.past.length === 0) return ws;
+      const current = ws.store.layouts[ws.store.activeName];
+      const previous = ws.past[ws.past.length - 1];
+      return {
+        store: {
+          ...ws.store,
+          layouts: { ...ws.store.layouts, [ws.store.activeName]: previous },
+        },
+        past: ws.past.slice(0, -1),
+        future: [current, ...ws.future.slice(0, 39)],
+      };
     });
   }, []);
 
-  // `doc` is derived from the store; this is the single place that writes
-  // the active layout's document back into the store.
-  function setDoc(updater: (prev: LayoutDocument) => LayoutDocument): void {
-    setStore((prev) => ({
-      ...prev,
-      layouts: { ...prev.layouts, [prev.activeName]: updater(prev.layouts[prev.activeName]) },
-    }));
-  }
-
-  const handleUndo = useCallback(() => {
-    setPast((prevPast) => {
-      if (prevPast.length === 0) return prevPast;
-      const previous = prevPast[prevPast.length - 1];
-      setFuture((f) => [doc, ...f.slice(0, 39)]);
-      setStore((prev) => ({
-        ...prev,
-        layouts: { ...prev.layouts, [prev.activeName]: previous },
-      }));
-      return prevPast.slice(0, -1);
-    });
-  }, [doc]);
-
   const handleRedo = useCallback(() => {
-    setFuture((prevFuture) => {
-      if (prevFuture.length === 0) return prevFuture;
-      const next = prevFuture[0];
-      setPast((p) => [...p.slice(-39), doc]);
-      setStore((prev) => ({
-        ...prev,
-        layouts: { ...prev.layouts, [prev.activeName]: next },
-      }));
-      return prevFuture.slice(1);
+    setWorkspace((ws) => {
+      if (ws.future.length === 0) return ws;
+      const current = ws.store.layouts[ws.store.activeName];
+      const next = ws.future[0];
+      return {
+        store: {
+          ...ws.store,
+          layouts: { ...ws.store.layouts, [ws.store.activeName]: next },
+        },
+        past: [...ws.past.slice(-39), current],
+        future: ws.future.slice(1),
+      };
     });
-  }, [doc]);
+  }, []);
 
   const handleUpdateConfig = useCallback(
     (patch: Partial<CanvasConfig>) => {
-      commitDocument({
-        ...doc,
-        config: { ...doc.config, ...patch },
-      });
+      updateDoc((prev) => ({
+        ...prev,
+        config: { ...prev.config, ...patch },
+      }));
     },
-    [doc, commitDocument]
+    [updateDoc],
   );
 
   const handleUpdateWidget = useCallback(
     (id: string, patch: Partial<LcarsWidget>, recordHistory = true) => {
-      setDoc((prev) => {
+      updateDoc((prev) => {
         const nextWidgets = prev.widgets.map((w) => {
           if (w.id !== id) return w;
           const merged = { ...w, ...patch };
           return mergeRect(merged, clampRect(merged, prev.config));
         });
-        const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
-        if (recordHistory) {
-          setPast((h) => [...h.slice(-39), prev]);
-          setFuture([]);
-        }
-        return nextDoc;
-      });
+        return { ...prev, widgets: nextWidgets };
+      }, recordHistory);
     },
-    []
+    [updateDoc],
   );
 
   /** Apply one patch to several widgets in a single history entry (§4.3). */
   const handleUpdateWidgets = useCallback(
     (ids: string[], patch: Partial<LcarsWidget>, recordHistory = true) => {
-      setDoc((prev) => {
+      updateDoc((prev) => {
         const nextWidgets = prev.widgets.map((w) => {
           if (!ids.includes(w.id)) return w;
           const merged = { ...w, ...patch };
           return mergeRect(merged, clampRect(merged, prev.config));
         });
-        const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
-        if (recordHistory) {
-          setPast((h) => [...h.slice(-39), prev]);
-          setFuture([]);
-        }
-        return nextDoc;
-      });
+        return { ...prev, widgets: nextWidgets };
+      }, recordHistory);
     },
-    []
+    [updateDoc],
   );
 
   /** Move several widgets by the same delta, in sub-grid eighth-steps,
@@ -286,7 +295,7 @@ export default function App() {
   const handleMoveWidgets = useCallback(
     (ids: string[], dColEighths: number, dRowEighths: number) => {
       if (dColEighths === 0 && dRowEighths === 0) return;
-      setDoc((prev) => {
+      updateDoc((prev) => {
         const nextWidgets = prev.widgets.map((w) => {
           if (!ids.includes(w.id) || w.locked) return w;
           return mergeRect(
@@ -294,51 +303,42 @@ export default function App() {
             clampRect(shiftRectEighths(w, dColEighths, dRowEighths), prev.config),
           );
         });
-        const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
-        setPast((h) => [...h.slice(-39), prev]);
-        setFuture([]);
-        return nextDoc;
+        return { ...prev, widgets: nextWidgets };
       });
     },
-    []
+    [updateDoc],
   );
 
   const handleAlignWidgets = useCallback(
     (mode: AlignMode) => {
       const rects = alignRects(doc.widgets, selectedIds, mode, doc.config);
       if (rects.size === 0) return;
-      setDoc((prev) => {
+      updateDoc((prev) => {
         const nextWidgets = prev.widgets.map((w) => {
           const r = rects.get(w.id);
           return r ? { ...w, ...r } : w;
         });
-        const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
-        setPast((h) => [...h.slice(-39), prev]);
-        setFuture([]);
-        return nextDoc;
+        return { ...prev, widgets: nextWidgets };
       });
       triggerTone('tick');
     },
-    [doc, selectedIds, triggerTone]
+    [doc, selectedIds, updateDoc, triggerTone],
   );
 
   const handleDistributeWidgets = useCallback(
     (axis: DistributeAxis) => {
       const rects = distributeRects(doc.widgets, selectedIds, axis, doc.config);
       if (rects.size === 0) return;
-      setDoc((prev) => {
+      updateDoc((prev) => {
         const nextWidgets = prev.widgets.map((w) => {
           const r = rects.get(w.id);
           return r ? { ...w, ...r } : w;
         });
-        const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
-        setPast((h) => [...h.slice(-39), prev]);
-        setFuture([]);
-        return nextDoc;
+        return { ...prev, widgets: nextWidgets };
       });
       triggerTone('tick');
     },
-    [doc, selectedIds, triggerTone]
+    [doc, selectedIds, updateDoc, triggerTone],
   );
 
   /** Z-order (§4.3): paint order is the widgets array order. */
@@ -616,73 +616,78 @@ export default function App() {
   }, [doc, commitDocument, triggerTone]);
 
   const handleTriggerRedAlert = useCallback(() => {
-    setStore((prev) => {
-      const active = prev.layouts[prev.activeName];
-      if (active.config.themeId === 'red-alert') {
-        return {
+    if (doc.config.themeId === 'red-alert') {
+      updateDoc(
+        (prev) => ({
           ...prev,
-          layouts: {
-            ...prev.layouts,
-            [prev.activeName]: {
-              ...active,
-              config: { ...active.config, themeId: previousThemeBeforeAlert },
-            },
-          },
-        };
-      }
-      setPreviousThemeBeforeAlert(active.config.themeId as LcarsThemeId);
-      return {
-        ...prev,
-        layouts: {
-          ...prev.layouts,
-          [prev.activeName]: {
-            ...active,
-            config: { ...active.config, themeId: 'red-alert' },
-          },
-        },
-      };
-    });
-  }, [previousThemeBeforeAlert]);
+          config: { ...prev.config, themeId: previousThemeBeforeAlert },
+        }),
+        false,
+      );
+    } else {
+      setPreviousThemeBeforeAlert(doc.config.themeId as LcarsThemeId);
+      updateDoc(
+        (prev) => ({
+          ...prev,
+          config: { ...prev.config, themeId: 'red-alert' },
+        }),
+        false,
+      );
+    }
+  }, [doc.config.themeId, previousThemeBeforeAlert, updateDoc]);
 
   // --- Named layouts (§4.4) -------------------------------------------------
 
   const handleSwitchLayout = useCallback((name: string) => {
-    setStore((prev) => (prev.layouts[name] ? { ...prev, activeName: name } : prev));
+    setWorkspace((ws) => ({
+      store: ws.store.layouts[name] ? { ...ws.store, activeName: name } : ws.store,
+      past: [],
+      future: [],
+    }));
     setSelectedIds([]);
-    setPast([]);
-    setFuture([]);
   }, []);
 
   const handleCreateLayout = useCallback((name: string) => {
-    setStore((prev) => createLayout(prev, name, prev.layouts[prev.activeName]));
+    setWorkspace((ws) => ({
+      store: createLayout(ws.store, name, ws.store.layouts[ws.store.activeName]),
+      past: [],
+      future: [],
+    }));
     setSelectedIds([]);
-    setPast([]);
-    setFuture([]);
   }, []);
 
   const handleRenameLayout = useCallback((oldName: string, newName: string) => {
-    setStore((prev) => renameLayout(prev, oldName, newName));
+    setWorkspace((ws) => ({
+      ...ws,
+      store: renameLayout(ws.store, oldName, newName),
+    }));
   }, []);
 
   const handleDuplicateLayout = useCallback((name: string) => {
-    setStore((prev) => duplicateLayout(prev, name));
+    setWorkspace((ws) => ({
+      store: duplicateLayout(ws.store, name),
+      past: [],
+      future: [],
+    }));
     setSelectedIds([]);
-    setPast([]);
-    setFuture([]);
   }, []);
 
   const handleDeleteLayout = useCallback((name: string) => {
-    setStore((prev) => deleteLayout(prev, name));
+    setWorkspace((ws) => ({
+      store: deleteLayout(ws.store, name),
+      past: [],
+      future: [],
+    }));
     setSelectedIds([]);
-    setPast([]);
-    setFuture([]);
   }, []);
 
   const handleLoadLayoutDocument = useCallback((name: string, loaded: LayoutDocument) => {
-    setStore((prev) => createLayout(prev, name, loaded));
+    setWorkspace((ws) => ({
+      store: createLayout(ws.store, name, loaded),
+      past: [],
+      future: [],
+    }));
     setSelectedIds([]);
-    setPast([]);
-    setFuture([]);
   }, []);
 
   // --- Linked file (§7.3, Phase 5) -----------------------------------------

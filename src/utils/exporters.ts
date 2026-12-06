@@ -1,5 +1,6 @@
 import { resolveColor, resolveTheme } from '../data/themes';
 import { LcarsWidget, LayoutDocument, WidgetBinding } from '../types/lcars';
+import { starfleetEmblemUrl } from './assets';
 import {
   buildElbowPaths,
   elbowBarSide,
@@ -525,7 +526,7 @@ ${footerHtml}
     }
 
     case 'image-frame': {
-      const imgSrc = escapeHtml(w.imageUrl || '/assets/aistudio/sfcmd_6af63a7a.png');
+      const imgSrc = escapeHtml(w.imageUrl || starfleetEmblemUrl());
       return `    <div class="lcars-image-frame" style="${posStyle}border-color:${color};">
       <div class="lcars-image-top" style="background:${color};">
         <span class="lcars-image-title" style="color:${color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>
@@ -544,7 +545,7 @@ ${footerHtml}
     }
 
     case 'emblem': {
-      const imgSrc = escapeHtml(w.imageUrl || '/assets/aistudio/sfcmd_6af63a7a.png');
+      const imgSrc = escapeHtml(w.imageUrl || starfleetEmblemUrl());
       return `    <div class="lcars-emblem" style="${posStyle}border-color:${color};">
       <img src="${imgSrc}" alt="${escapeHtml(w.label)}" class="lcars-emblem-img" />
       <div class="lcars-emblem-copy">
@@ -1434,6 +1435,11 @@ ${widgetsHtml}
 </html>`;
 }
 
+/** Escape a string as a valid YAML double-quoted scalar. */
+function yamlStr(value: string): string {
+  return JSON.stringify(value);
+}
+
 export function exportToLcardsYaml(doc: LayoutDocument): string {
   const theme = resolveTheme(doc.config);
   const lines: string[] = [
@@ -1442,11 +1448,11 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
     `# Note: per-widget font sizes, the type scale and canvas presets are`,
     `# intentionally NOT exported here — HA themes control text sizes.`,
     `# Font sizes live in the JSON export and the HTML export.`,
-    `title: "${doc.config.title}"`,
+    `title: ${yamlStr(doc.config.title)}`,
     `views:`,
-    `  - title: "${doc.config.title}"`,
+    `  - title: ${yamlStr(doc.config.title)}`,
     `    path: lcars-console`,
-    `    theme: "LCARS ${theme.name}"`,
+    `    theme: ${yamlStr(`LCARS ${theme.name}`)}`,
     `    type: custom:grid-layout`,
     `    layout:`,
     `      grid-template-columns: repeat(${doc.config.columns}, 1fr)`,
@@ -1495,7 +1501,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         : 'custom:lcards-card';
 
     lines.push(`      - type: ${cardType}`);
-    lines.push(`        name: "${w.label}"`);
+    lines.push(`        name: ${yamlStr(w.label)}`);
     // Phase 6, §5.2: a Home Assistant binding is the entity (the
     // Inspector mirrors it into entityId; fall back to the binding
     // path when a doc predates that). Other sources are comments —
@@ -1524,11 +1530,11 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       lines.push(`          nodes:`);
       for (const n of w.nodes ?? []) {
         lines.push(`            - id: ${n.id}`);
-        lines.push(`              label: "${n.label}"`);
+        lines.push(`              label: ${yamlStr(n.label)}`);
         lines.push(`              kind: ${n.kind}`);
         lines.push(`              value: ${n.value}`);
         lines.push(`              state: ${n.state}`);
-        if (n.model) lines.push(`              model: "${n.model}"`);
+        if (n.model) lines.push(`              model: ${yamlStr(n.model)}`);
         if (n.binding?.source === 'home-assistant') {
           lines.push(`              entity: ${n.binding.path}`);
         } else if (n.binding) {
@@ -1541,7 +1547,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       for (const e of w.edges ?? []) {
         lines.push(`            - from: ${e.from}`);
         lines.push(`              to: ${e.to}`);
-        if (e.label) lines.push(`              label: "${e.label}"`);
+        if (e.label) lines.push(`              label: ${yamlStr(e.label)}`);
       }
     }
     if (w.type === 'power-node') {
@@ -1553,18 +1559,18 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       if (w.powerNodeRole) lines.push(`          role: ${w.powerNodeRole}`);
       if (w.powerNodeState) lines.push(`          state: ${w.powerNodeState}`);
       lines.push(`          value: ${w.value ?? 0}`);
-      if (w.unit) lines.push(`          unit: "${w.unit}"`);
-      if (w.sublabel) lines.push(`          sublabel: "${w.sublabel}"`);
-      if (w.powerNodeModel) lines.push(`          model: "${w.powerNodeModel}"`);
+      if (w.unit) lines.push(`          unit: ${yamlStr(w.unit)}`);
+      if (w.sublabel) lines.push(`          sublabel: ${yamlStr(w.sublabel)}`);
+      if (w.powerNodeModel) lines.push(`          model: ${yamlStr(w.powerNodeModel)}`);
       const specLines = powerNodeSpecLines(w);
       if (specLines.length > 0) {
         lines.push(`          spec_lines:`);
-        for (const line of specLines) lines.push(`            - "${line}"`);
+        for (const line of specLines) lines.push(`            - ${yamlStr(line)}`);
       }
       if (w.powerNodeSecondaryValue != null) {
         lines.push(`          secondary_value: ${w.powerNodeSecondaryValue}`);
         if (w.powerNodeSecondaryUnit) {
-          lines.push(`          secondary_unit: "${w.powerNodeSecondaryUnit}"`);
+          lines.push(`          secondary_unit: ${yamlStr(w.powerNodeSecondaryUnit)}`);
         }
       }
       if (w.powerNodeShowIcon != null) {
@@ -1599,7 +1605,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       lines.push(`          segments:`);
       for (const seg of resolveDpadSegments(w.dpadSegments)) {
         lines.push(`            ${seg.id}:`);
-        lines.push(`              label: "${seg.label}"`);
+        lines.push(`              label: ${yamlStr(seg.label)}`);
         if (seg.binding?.source === 'home-assistant') {
           lines.push(`              entity: ${seg.binding.path}`);
         } else if (seg.binding) {
@@ -1631,8 +1637,8 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       if (w.alertDisplay) lines.push(`          display: ${w.alertDisplay}`);
       if (w.alertBandGrow != null) lines.push(`          band_grow: ${w.alertBandGrow}`);
       if (w.alertBandStyle) lines.push(`          band_style: ${w.alertBandStyle}`);
-      if (w.alertText) lines.push(`          alert_text: "${w.alertText}"`);
-      if (w.subText) lines.push(`          sub_text: "${w.subText}"`);
+      if (w.alertText) lines.push(`          alert_text: ${yamlStr(w.alertText)}`);
+      if (w.subText) lines.push(`          sub_text: ${yamlStr(w.subText)}`);
       if (w.alertSpeed != null) lines.push(`          speed_x: ${w.alertSpeed}`);
       if (w.animated != null) lines.push(`          animated: ${w.animated ? 'true' : 'false'}`);
     }
@@ -1646,7 +1652,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       if (w.flowLineTo) lines.push(`          to: ${w.flowLineTo}`);
       if (w.flowLineFromFace) lines.push(`          from_face: ${w.flowLineFromFace}`);
       if (w.flowLineToFace) lines.push(`          to_face: ${w.flowLineToFace}`);
-      if (w.label) lines.push(`          label: "${w.label}"`);
+      if (w.label) lines.push(`          label: ${yamlStr(w.label)}`);
       if (w.flowLineWidthExtra != null) lines.push(`          width_extra_px: ${w.flowLineWidthExtra}`);
       if (w.flowLineDuration != null) lines.push(`          duration_s: ${w.flowLineDuration}`);
       if (w.flowLineSpeed != null) lines.push(`          speed_x: ${w.flowLineSpeed}`);
@@ -1669,14 +1675,14 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
     }
     if (w.type === 'hero-readout') {
       lines.push(`        value: ${w.value ?? 0}`);
-      if (w.unit) lines.push(`        unit: "${w.unit}"`);
-      if (w.sublabel) lines.push(`        direction: "${w.sublabel}"`);
+      if (w.unit) lines.push(`        unit: ${yamlStr(w.unit)}`);
+      if (w.sublabel) lines.push(`        direction: ${yamlStr(w.sublabel)}`);
     }
     if (w.type === 'status-strip') {
       lines.push(`        strip:`);
       for (const item of w.stripItems ?? []) {
-        lines.push(`          - label: "${item.label}"`);
-        lines.push(`            value: "${item.value}"`);
+        lines.push(`          - label: ${yamlStr(item.label)}`);
+        lines.push(`            value: ${yamlStr(item.value)}`);
         lines.push(`            status: ${item.status}`);
         if (item.binding?.source === 'home-assistant') {
           lines.push(`            entity: ${item.binding.path}`);
@@ -1699,8 +1705,8 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       lines.push(`          show_min_max: ${w.chartShowMinMax !== false ? 'true' : 'false'}`);
       lines.push(`          series:`);
       for (const s of w.chartSeries ?? []) {
-        lines.push(`            - label: "${s.label}"`);
-        lines.push(`              color: "${resolveColor(theme, s.color)}"`);
+        lines.push(`            - label: ${yamlStr(s.label)}`);
+        lines.push(`              color: ${yamlStr(resolveColor(theme, s.color))}`);
         if (s.binding?.source === 'home-assistant') {
           lines.push(`              entity: ${s.binding.path}`);
         } else if (s.binding) {
@@ -1711,10 +1717,10 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       }
     }
     if (w.code) {
-      lines.push(`        code: "${w.code}"`);
+      lines.push(`        code: ${yamlStr(w.code)}`);
     }
     if (w.sound) {
-      lines.push(`        sound: "${w.sound}"`);
+      lines.push(`        sound: ${yamlStr(w.sound)}`);
     }
     if (w.type === 'elbow') {
       // LCARdS elbow config (Phase 2, §3.2): type/style/segment keys, so
@@ -1754,9 +1760,9 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       lines.push(`        cap_style: ${w.capStyle}`);
     }
     if (w.imageUrl) {
-      lines.push(`        image: "${w.imageUrl}"`);
+      lines.push(`        image: ${yamlStr(w.imageUrl)}`);
     }
-    lines.push(`        color: "${colorHex}"`);
+    lines.push(`        color: ${yamlStr(colorHex)}`);
     lines.push(`        view_layout:`);
     lines.push(`          grid-column: "${w.col} / span ${w.colSpan}"`);
     lines.push(`          grid-row: "${w.row} / span ${w.rowSpan}"`);
