@@ -71,8 +71,16 @@ describe('Phase 3 schema', () => {
   it('rejects an out-of-range flow width', () => {
     const doc = phase3Doc();
     const pf = doc.widgets.find((w) => w.type === 'power-flow');
-    pf!.flowWidthExtra = 9;
+    pf!.flowWidthExtra = 33;
     expect(() => parseLayoutJson(JSON.stringify(doc))).toThrow();
+  });
+
+  it('accepts the max flow width of 32 through a JSON round trip', () => {
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    pf!.flowWidthExtra = 32;
+    const back = parseLayoutJson(JSON.stringify(doc)).widgets.find((w) => w.type === 'power-flow');
+    expect(back?.flowWidthExtra).toBe(32);
   });
 });
 

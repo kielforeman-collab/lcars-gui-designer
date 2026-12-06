@@ -285,6 +285,16 @@ describe('flowLineColors / flowLineWidth / flowLineDuration / flowLineLabelText'
     expect(flowLineDuration({ ...line, flowLineDuration: 2.5 }, 10)).toBeNull();
   });
 
+  it('adds the max width extra of 32 px, and the schema accepts 32 but rejects 33', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    expect(flowLineWidth({ ...line, flowLineWidthExtra: 32 }, 4820)).toBe(flowLineWidth(line, 4820) + 32);
+    const maxed = JSON.parse(JSON.stringify(doc)) as LayoutDocument;
+    maxed.widgets[2].flowLineWidthExtra = 32;
+    expect(() => parseLayoutJson(JSON.stringify(maxed))).not.toThrow();
+    expect((parseLayoutJson(JSON.stringify(maxed)).widgets[2] as LcarsWidget).flowLineWidthExtra).toBe(32);
+  });
+
   it('labels active flow with the set label only, and idle flow with 0 W + the state word', () => {
     const doc = flowLineDoc();
     const line = doc.widgets[2];
@@ -460,7 +470,7 @@ describe('flow-line schema', () => {
     (bad.widgets[2] as unknown as Record<string, unknown>).flowLineFromFace = 'diagonal';
     expect(() => parseLayoutJson(JSON.stringify(bad))).toThrow();
     const wide = JSON.parse(JSON.stringify(doc)) as LayoutDocument;
-    wide.widgets[2].flowLineWidthExtra = 9;
+    wide.widgets[2].flowLineWidthExtra = 33;
     expect(() => parseLayoutJson(JSON.stringify(wide))).toThrow();
     const slow = JSON.parse(JSON.stringify(doc)) as LayoutDocument;
     slow.widgets[2].flowLineDuration = 20;

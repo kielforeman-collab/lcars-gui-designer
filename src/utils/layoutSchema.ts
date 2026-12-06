@@ -332,7 +332,7 @@ const widgetSchema = z.object({
   edges: z.array(powerFlowEdgeSchema).optional(),
   // Power-flow flow lines + per-string graphs (sub-grid follow-up):
   // all optional, so old documents load unchanged.
-  flowWidthExtra: z.number().min(0).max(4).optional(),
+  flowWidthExtra: z.number().min(0).max(32).optional(),
   flowAlternateColors: z.boolean().optional(),
   stringGraphs: z.boolean().optional(),
   hiddenStrings: z.array(z.number().int().min(0).max(15)).optional(),
@@ -355,14 +355,15 @@ const widgetSchema = z.object({
   // Flow line (mini-plan Phase 2): a standalone line connecting two
   // widgets by id, attached to a connector face on each. All optional
   // and additive — old documents load unchanged. Width extra is px
-  // (0–4, same range as the old widget's flowWidthExtra); duration is
+  // (0–32, step 2 in the Inspector, same range as the old widget's
+  // flowWidthExtra); duration is
   // the animation cycle in seconds (0.2–10, unset = derive from power);
   // speed is the animation speed multiplier (0.25–4×, unset = 1×).
   flowLineFrom: z.string().optional(),
   flowLineTo: z.string().optional(),
   flowLineFromFace: z.enum(['top', 'bottom', 'left', 'right']).optional(),
   flowLineToFace: z.enum(['top', 'bottom', 'left', 'right']).optional(),
-  flowLineWidthExtra: z.number().min(0).max(4).optional(),
+  flowLineWidthExtra: z.number().min(0).max(32).optional(),
   flowLineDuration: z.number().min(0.2).max(10).optional(),
   flowLineSpeed: z.number().min(0.25).max(4).optional(),
   flowLineColor: colorTokenSchema.optional(),
