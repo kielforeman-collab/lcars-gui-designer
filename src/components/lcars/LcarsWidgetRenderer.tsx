@@ -34,6 +34,14 @@ import {
   alertTrailColor,
 } from '../../utils/alertSymbol';
 import {
+  ALERT_BAND_DASH_W,
+  alertBandGrow,
+  bandDashDelayMs,
+  bandDashHeight,
+  bandEmblemSize,
+  bandLayout,
+} from '../../utils/alertBand';
+import {
   buildElbowPaths,
   elbowBarSide,
   elbowPillarSide,
@@ -1686,6 +1694,111 @@ const DpadWidget: React.FC<{
  * keeps its 100:73.49 aspect and is centred, with the widget label as
  * a caption underneath when set.
  */
+/**
+ * The LCARdS shield emblem on its own: outline + 12 sweeping bars +
+ * two cavity texts. Used by the symbol display directly, and nested
+ * inside the band's outer SVG at the emblem position (nested <svg>
+ * with x/y is valid SVG). Font sizes are passed in — they depend on
+ * the emblem's rendered width, which differs between the displays.
+ */
+const AlertEmblemSvg: React.FC<{
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  trail: string;
+  lead: string;
+  cycleMs: number;
+  animated: boolean;
+  alertText: string;
+  subText: string;
+  alertFontUnits: number;
+  subFontUnits: number;
+  label?: string;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  trail,
+  lead,
+  cycleMs,
+  animated,
+  alertText,
+  subText,
+  alertFontUnits,
+  subFontUnits,
+  label,
+}) => {
+  const alertCentre = alertTextCentre('alertLine');
+  const subCentre = alertTextCentre('subLine');
+  return (
+    <svg
+      x={x}
+      y={y}
+      width={width}
+      height={height}
+      viewBox={`0 0 ${ALERT_VIEWBOX_W} ${ALERT_VIEWBOX_H}`}
+      role="img"
+      aria-label={label || 'Alert symbol'}
+      className="shrink-0"
+    >
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d={ALERT_SHIELD_PATH}
+        fill={trail}
+      />
+      {ALERT_BARS.map((bar, i) => (
+        <line
+          key={bar.id}
+          x1={50}
+          y1={bar.y1}
+          x2={50}
+          y2={bar.y2}
+          strokeWidth={ALERT_BAR_STROKE_WIDTH}
+          stroke={trail}
+          className={animated ? 'lcars-alert-bar' : undefined}
+          style={
+            animated
+              ? ({
+                  '--alert-lead': lead,
+                  '--alert-trail': trail,
+                  '--alert-cycle': `${cycleMs}ms`,
+                  '--alert-delay': `${alertBarDelayMs(i, cycleMs)}ms`,
+                } as React.CSSProperties)
+              : undefined
+          }
+        />
+      ))}
+      <text
+        x={alertCentre.x}
+        y={alertCentre.y}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill={trail}
+        fontSize={alertFontUnits}
+        fontWeight={700}
+        fontFamily="Antonio, sans-serif"
+      >
+        {alertText}
+      </text>
+      <text
+        x={subCentre.x}
+        y={subCentre.y}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill={trail}
+        fontSize={subFontUnits}
+        fontWeight={700}
+        fontFamily="Antonio, sans-serif"
+      >
+        {subText}
+      </text>
+    </svg>
+  );
+};
+
 const AlertSymbolWidget: React.FC<{
   widget: LcarsWidget;
   theme: LcarsThemePalette;
@@ -1701,9 +1814,102 @@ const AlertSymbolWidget: React.FC<{
   const alertText = widget.alertText ?? preset.alertText;
   const subText = widget.subText ?? preset.subText;
   const captionH = widget.label ? Math.round(typo.sublabel * 1.6) + 4 : 0;
+  const caption = widget.label && (
+    <div
+      className="font-lcars font-bold tracking-widest text-center truncate max-w-full shrink-0"
+      style={{ color: resolveColor(theme, widget.color), ...textStyle(typo.sublabel, typo) }}
+    >
+      <span className="truncate">{widget.label}</span>
+    </div>
+  );
+
+  // Band display (borrowed from LCARdS — see src/utils/alertBand.ts):
+  // the same alert content as a row of dashes across the cell with
+  // the emblem in the middle. The flash travels outward from the
+  // emblem, one dash after another, on the same cycle as the symbol
+  // sweep; the emblem keeps its own bar sweep. A cell too narrow for
+  // dashes shows the emblem alone.
+  if ((widget.alertDisplay ?? 'symbol') === 'band') {
+    const rowH = height - captionH;
+    const { width: emblemW, height: emblemH } = bandEmblemSize(
+      width,
+      height,
+      captionH,
+    );
+    const layout = bandLayout(width, emblemW);
+    const dashH = bandDashHeight(rowH);
+    const dashY = (rowH - dashH) / 2;
+    const grow = alertBandGrow(widget.alertBandGrow);
+    const alertFontUnits = alertTextFontUnits(
+      alertText,
+      'alertLine',
+      typo.label,
+      emblemW,
+    );
+    const subFontUnits = alertTextFontUnits(
+      subText,
+      'subLine',
+      typo.sublabel,
+      emblemW,
+    );
+    return (
+      <div
+        ref={ref}
+        className="w-full h-full flex flex-col items-center justify-center overflow-hidden select-none"
+      >
+        {width > 0 && rowH > 0 && emblemW > 0 && (
+          <svg
+            width={width}
+            height={rowH}
+            viewBox={`0 0 ${width} ${rowH}`}
+            role="img"
+            aria-label={widget.label || 'Alert band'}
+            className="shrink-0"
+          >
+            {layout.dashes.map((d) => (
+              <rect
+                key={`${d.side}-${d.indexFromEmblem}`}
+                x={d.x}
+                y={dashY}
+                width={ALERT_BAND_DASH_W}
+                height={dashH}
+                fill={trail}
+                className={animated ? 'lcars-alert-band-dash' : undefined}
+                style={
+                  animated
+                    ? ({
+                        '--band-trail': trail,
+                        '--band-cycle': `${cycleMs}ms`,
+                        '--band-delay': `${bandDashDelayMs(d.indexFromEmblem, layout.dashesPerSide, cycleMs)}ms`,
+                        '--band-grow': grow,
+                      } as React.CSSProperties)
+                    : undefined
+                }
+              />
+            ))}
+            <AlertEmblemSvg
+              x={layout.emblemX}
+              y={0}
+              width={emblemW}
+              height={emblemH}
+              trail={trail}
+              lead={lead}
+              cycleMs={cycleMs}
+              animated={animated}
+              alertText={alertText}
+              subText={subText}
+              alertFontUnits={alertFontUnits}
+              subFontUnits={subFontUnits}
+              label={widget.label}
+            />
+          </svg>
+        )}
+        {caption}
+      </div>
+    );
+  }
+
   const { width: svgW, height: svgH } = alertSvgSize(width, height, captionH);
-  const alertCentre = alertTextCentre('alertLine');
-  const subCentre = alertTextCentre('subLine');
   const alertFontUnits = alertTextFontUnits(alertText, 'alertLine', typo.label, svgW);
   const subFontUnits = alertTextFontUnits(subText, 'subLine', typo.sublabel, svgW);
 
@@ -1713,76 +1919,21 @@ const AlertSymbolWidget: React.FC<{
       className="w-full h-full flex flex-col items-center justify-center overflow-hidden select-none"
     >
       {width > 0 && height > 0 && svgW > 0 && (
-        <svg
+        <AlertEmblemSvg
           width={svgW}
           height={svgH}
-          viewBox={`0 0 ${ALERT_VIEWBOX_W} ${ALERT_VIEWBOX_H}`}
-          role="img"
-          aria-label={widget.label || 'Alert symbol'}
-          className="shrink-0"
-        >
-          <path
-            fillRule="evenodd"
-            clipRule="evenodd"
-            d={ALERT_SHIELD_PATH}
-            fill={trail}
-          />
-          {ALERT_BARS.map((bar, i) => (
-            <line
-              key={bar.id}
-              x1={50}
-              y1={bar.y1}
-              x2={50}
-              y2={bar.y2}
-              strokeWidth={ALERT_BAR_STROKE_WIDTH}
-              stroke={trail}
-              className={animated ? 'lcars-alert-bar' : undefined}
-              style={
-                animated
-                  ? ({
-                      '--alert-lead': lead,
-                      '--alert-trail': trail,
-                      '--alert-cycle': `${cycleMs}ms`,
-                      '--alert-delay': `${alertBarDelayMs(i, cycleMs)}ms`,
-                    } as React.CSSProperties)
-                  : undefined
-              }
-            />
-          ))}
-          <text
-            x={alertCentre.x}
-            y={alertCentre.y}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill={trail}
-            fontSize={alertFontUnits}
-            fontWeight={700}
-            fontFamily="Antonio, sans-serif"
-          >
-            {alertText}
-          </text>
-          <text
-            x={subCentre.x}
-            y={subCentre.y}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill={trail}
-            fontSize={subFontUnits}
-            fontWeight={700}
-            fontFamily="Antonio, sans-serif"
-          >
-            {subText}
-          </text>
-        </svg>
+          trail={trail}
+          lead={lead}
+          cycleMs={cycleMs}
+          animated={animated}
+          alertText={alertText}
+          subText={subText}
+          alertFontUnits={alertFontUnits}
+          subFontUnits={subFontUnits}
+          label={widget.label}
+        />
       )}
-      {widget.label && (
-        <div
-          className="font-lcars font-bold tracking-widest text-center truncate max-w-full shrink-0"
-          style={{ color: resolveColor(theme, widget.color), ...textStyle(typo.sublabel, typo) }}
-        >
-          <span className="truncate">{widget.label}</span>
-        </div>
-      )}
+      {caption}
     </div>
   );
 };

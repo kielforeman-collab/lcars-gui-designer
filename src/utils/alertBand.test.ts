@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest';
+import type { LayoutDocument, LcarsWidget } from '../types/lcars';
+import {
+  ALERT_BAND_DASH_W,
+  ALERT_BAND_GAP,
+  ALERT_BAND_GROW_DEFAULT,
+  ALERT_BAND_PITCH,
+  alertBandGrow,
+  bandCycleMs,
+  bandDashDelayMs,
+  bandDashHeight,
+  bandEmblemSize,
+  bandLayout,
+} from './alertBand';
+import { ALERT_VIEWBOX_H, ALERT_VIEWBOX_W } from './alertSymbol';
+import { exportToLcardsYaml, exportToStandaloneHtml } from './exporters';
+import { parseLayoutJson } from './layoutSchema';
+
+/**
+ * Alert-band checks (borrowed from LCARdS — see src/utils/alertBand.ts):
+ * the dash geometry (8 px dashes on a 20 px pitch, outward from the
+ * emblem gap), the outward sweep timing, the grow clamp, the schema
+ * round trip, and the HTML/YAML exports carrying the band.
+ */
+
+function bandDoc(): LayoutDocument {
+  return {
+    version: 2,
+    config: {
+      title: 'Band test',
+      columns: 12,
+      rows: 10,
+      rowHeight: 44,
+      gap: 6,
+      themeId: 'picard',
+    },
+    widgets: [
+      {
+        id: 'w-band',
+        type: 'alert-symbol',
+        col: 1,
+        row: 1,
+        colSpan: 12,
+        rowSpan: 1,
+        label: 'ALERT',
+        color: 'alert',
+        alertCondition: 'red',
+        alertText: 'ALERT',
+        subText: 'CONDITION: RED',
+        alertDisplay: 'band',
+        alertBandGrow: 2,
+      } as LcarsWidget,
+    ],
+  };
+}
+
+describe('Alert band geometry (LCARdS)', () => {
+  it('dash defaults are 8 px wide on a 20 px pitch', () => {
+    expect(ALERT_BAND_DASH_W).toBe(8);
+    expect(ALERT_BAND_GAP).toBe(12);
+    expect(ALERT_BAND_PITCH).toBe(20);
+  });
+
+  it('lays dashes symmetrically, outward from the emblem gap', () => {
+    // A 1024 px cell with a 100 px emblem: 8 px pad each side leaves
+    // 454 px per side, i.e. 23 full dashes per side (446 − 20i ≥ 0
+    // through i = 22).
+    const { dashes, emblemX, dashesPerSide } = bandLayout(1024, 100);
+    expect(emblemX).toBe(462);
+    expect(dashesPerSide).toBe(23);
+    expect(dashes).toHaveLength(46);
+    const left = dashes.filter((d) => d.side === 'left');
+    const right = dashes.filter((d) => d.side === 'right');
+    expect(left).toHaveLength(23);
+    expect(right).toHaveLength(23);
+    // Nearest dash on each side sits one pad from the emblem.
+    const nearestLeft = left.reduce((a, b) => (a.x > b.x ? a : b));
+    const nearestRight = right.reduce((a, b) => (a.x < b.x ? a : b));
+    expect(nearestLeft.x + ALERT_BAND_DASH_W).toBe(emblemX - 8);
+    expect(nearestRight.x).toBe(emblemX + 100 + 8);
+    // Every dash is 8 px wide on the 20 px pitch, in cell bounds.
+    for (const d of dashes) {
+      expect(d.x).toBeGreaterThanOrEqual(0);
+      expect(d.x + ALERT_BAND_DASH_W).toBeLessThanOrEqual(1024);
+    }
+    const leftXs = left.map((d) => d.x).sort((a, b) => a - b);
+    for (let i = 1; i < leftXs.length; i += 1) {
+      expect(leftXs[i] - leftXs[i - 1]).toBe(ALERT_BAND_PITCH);
+    }
+    // No dash overlaps the emblem gap.
+    for (const d of dashes) {
+      expect(d.x + ALERT_BAND_DASH_W <= emblemX - 8 || d.x >= emblemX + 100 + 8).toBe(
+        true,
+      );
+    }
+    // indexFromEmblem is 0 at the emblem and grows outward.
+    expect(left.find((d) => d.indexFromEmblem === 0)?.x).toBe(
+      nearestLeft.x,
+    );
+    expect(right.find((d) => d.indexFromEmblem === 0)?.x).toBe(
+      nearestRight.x,
+    );
+  });
+
+  it('a cell too narrow for dashes shows the emblem alone', () => {
+    const { dashes, dashesPerSide } = bandLayout(120, 100);
+    expect(dashes).toHaveLength(0);
+    expect(dashesPerSide).toBe(0);
+    const tooNarrow = bandLayout(90, 100);
+    expect(tooNarrow.dashes).toHaveLength(0);
+    expect(tooNarrow.emblemX).toBe(0);
+  });
+
+  it('dash height is a short rect, clamped to 8–16 px', () => {
+    expect(bandDashHeight(44)).toBeCloseTo(13.2, 5);
+    expect(bandDashHeight(20)).toBe(8);
+    expect(bandDashHeight(200)).toBe(16);
+  });
+
+  it('emblem keeps the 100:73.49 aspect and never exceeds the cell', () => {
+    const { width, height } = bandEmblemSize(1024, 100, 0);
+    expect(width / height).toBeCloseTo(
+      ALERT_VIEWBOX_W / ALERT_VIEWBOX_H,
+      5,
+    );
+    expect(height).toBe(100);
+    const narrow = bandEmblemSize(50, 100, 0);
+    expect(narrow.width).toBe(50);
+    expect(narrow.height).toBeCloseTo(50 * (ALERT_VIEWBOX_H / ALERT_VIEWBOX_W), 5);
+    const captioned = bandEmblemSize(1024, 100, 20);
+    expect(captioned.height).toBe(80);
+  });
+});
+
+describe('Alert band sweep timing', () => {
+  it('cycle is the 2000 ms symbol base divided by speed', () => {
+    expect(bandCycleMs(undefined)).toBe(2000);
+    expect(bandCycleMs(1)).toBe(2000);
+    expect(bandCycleMs(2)).toBe(1000);
+    expect(bandCycleMs(0.25)).toBe(8000);
+  });
+
+  it('the flash starts at the emblem and crosses the side in one cycle', () => {
+    const cycle = 2000;
+    expect(bandDashDelayMs(0, 23, cycle)).toBe(0);
+    const step = cycle / 23;
+    expect(bandDashDelayMs(1, 23, cycle)).toBeCloseTo(step, 5);
+    expect(bandDashDelayMs(22, 23, cycle)).toBeCloseTo(22 * step, 5);
+    // The last dash always fires strictly before the loop restarts.
+    expect(bandDashDelayMs(22, 23, cycle)).toBeLessThan(cycle);
+    // Delays strictly increase outward.
+    const delays = Array.from({ length: 23 }, (_, i) =>
+      bandDashDelayMs(i, 23, cycle),
+    );
+    for (let i = 1; i < delays.length; i += 1) {
+      expect(delays[i]).toBeGreaterThan(delays[i - 1]);
+    }
+  });
+
+  it('grow defaults to 2 and clamps to 1–4', () => {
+    expect(alertBandGrow(undefined)).toBe(ALERT_BAND_GROW_DEFAULT);
+    expect(alertBandGrow(2)).toBe(2);
+    expect(alertBandGrow(0.5)).toBe(1);
+    expect(alertBandGrow(9)).toBe(4);
+  });
+});
+
+describe('Alert band schema', () => {
+  it('a band widget parses and round-trips its display fields', () => {
+    const parsed = parseLayoutJson(JSON.stringify(bandDoc()));
+    expect(parsed.widgets[0].alertDisplay).toBe('band');
+    expect(parsed.widgets[0].alertBandGrow).toBe(2);
+    expect(parsed.widgets[0].alertCondition).toBe('red');
+  });
+
+  it('rejects an unknown display mode and an out-of-range grow', () => {
+    const badDisplay = bandDoc();
+    (badDisplay.widgets[0] as unknown as Record<string, unknown>).alertDisplay =
+      'overlay';
+    expect(() => parseLayoutJson(JSON.stringify(badDisplay))).toThrow();
+    const badGrow = bandDoc();
+    (badGrow.widgets[0] as unknown as Record<string, unknown>).alertBandGrow = 9;
+    expect(() => parseLayoutJson(JSON.stringify(badGrow))).toThrow();
+  });
+
+  it('a symbol widget without display fields still parses as symbol', () => {
+    const doc = bandDoc();
+    delete (doc.widgets[0] as Partial<LcarsWidget>).alertDisplay;
+    delete (doc.widgets[0] as Partial<LcarsWidget>).alertBandGrow;
+    const parsed = parseLayoutJson(JSON.stringify(doc));
+    expect(parsed.widgets[0].alertDisplay).toBeUndefined();
+  });
+});
+
+describe('Alert band exports', () => {
+  it('HTML export renders dashes with the band keyframe class', () => {
+    const html = exportToStandaloneHtml(bandDoc());
+    expect(html).toContain('lcars-alert-band-dash');
+    expect(html).toContain('@keyframes lcars-alert-band-sweep');
+    expect(html).toContain('--band-grow:2;');
+    // The emblem is nested in the middle of the band.
+    expect(html).toContain('lcars-alert-bar');
+    // A symbol widget exports no band dash rects (the shared style
+    // block still carries the band keyframes, like the symbol's).
+    const symbolDoc = bandDoc();
+    delete (symbolDoc.widgets[0] as Partial<LcarsWidget>).alertDisplay;
+    const symbolHtml = exportToStandaloneHtml(symbolDoc);
+    expect(symbolHtml).not.toContain('class="lcars-alert-band-dash"');
+  });
+
+  it('YAML export carries display and grow explicitly', () => {
+    const yaml = exportToLcardsYaml(bandDoc());
+    expect(yaml).toContain('display: band');
+    expect(yaml).toContain('band_grow: 2');
+    const symbolDoc = bandDoc();
+    delete (symbolDoc.widgets[0] as Partial<LcarsWidget>).alertDisplay;
+    delete (symbolDoc.widgets[0] as Partial<LcarsWidget>).alertBandGrow;
+    const symbolYaml = exportToLcardsYaml(symbolDoc);
+    expect(symbolYaml).not.toContain('display: band');
+    expect(symbolYaml).not.toContain('band_grow');
+  });
+});

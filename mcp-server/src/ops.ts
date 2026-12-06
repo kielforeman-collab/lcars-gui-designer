@@ -245,6 +245,8 @@ export const WIDGET_FIELD_NAMES = new Set([
   'alertText',
   'subText',
   'alertSpeed',
+  'alertDisplay',
+  'alertBandGrow',
   'fontSize',
   'labelSize',
   'sublabelSize',
