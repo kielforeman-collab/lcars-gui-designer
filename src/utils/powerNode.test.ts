@@ -186,7 +186,7 @@ describe('power-node content height', () => {
 });
 
 describe('power-node default size fits its content', () => {
-  // Rows needed for a content height: smallest n with
+  // Rows needed for a content height at full scale: smallest n with
   // n * rowHeight + (n - 1) * gap >= contentH.
   function rowsNeeded(contentH: number, rowHeight: number, gap: number): number {
     let n = 1;
@@ -194,13 +194,23 @@ describe('power-node default size fits its content', () => {
     return n;
   }
 
-  it('default solar node is 3x4 and its content fits in 4 rows', () => {
+  // Height of an n-row cell, and the scale the renderer applies to fit
+  // contentH into it — the same Math.min(1, cellH / contentH) rule as
+  // PowerNodeWidget in LcarsWidgetRenderer.tsx (scale down, never clip).
+  function cellHeight(rows: number, rowHeight: number, gap: number): number {
+    return rows * rowHeight + (rows - 1) * gap;
+  }
+  function fitScale(contentH: number, rows: number, rowHeight: number, gap: number): number {
+    return Math.min(1, cellHeight(rows, rowHeight, gap) / contentH);
+  }
+
+  it('default solar node is 3x2 and its content scales to fit 2 rows', () => {
     const item = getCatalogItem('power-node');
     const node = item.createDefault('solar-default', 1, 1);
     expect(node.label).toBe('SOLAR ARRAY');
     expect(node.colSpan).toBe(3);
-    expect(node.rowSpan).toBe(4);
-    expect(item.defaultRowSpan).toBe(4);
+    expect(node.rowSpan).toBe(2);
+    expect(item.defaultRowSpan).toBe(2);
     // The catalog defaults the value/sublabel sizes the height is built from.
     expect(node.fontSize).toBe(30);
     expect(node.sublabelSize).toBe(14);
@@ -217,11 +227,16 @@ describe('power-node default size fits its content', () => {
     });
     expect(contentH).toBe(175);
 
-    // Kiel's dashboard (rowHeight 44, gap 6) and the 50 px templates:
-    // 4 rows hold the content at both heights; 3 rows would not.
+    // Honest numbers: 175 px of content does NOT fit unscaled in 2 rows —
+    // 4 rows would be needed at full scale. The renderer scales the whole
+    // box down to fit the cell instead of clipping, so the default is 3x2
+    // and the box renders scaled. Kiel verified on screen that it reads
+    // fine at 3x2. At his dashboard's rowHeight 44 the scale is 94/175
+    // (~0.54, effective value size ~16 px); at the 50 px templates it is
+    // 106/175 (~0.61, effective value size ~18 px).
     expect(rowsNeeded(contentH, 44, 6)).toBe(4);
-    expect(rowsNeeded(contentH, 50, 6)).toBe(4);
-    expect(rowsNeeded(contentH, 44, 6)).toBe(item.defaultRowSpan);
+    expect(fitScale(contentH, 2, 44, 6)).toBeCloseTo(94 / 175, 5);
+    expect(fitScale(contentH, 2, 50, 6)).toBeCloseTo(106 / 175, 5);
   });
 });
 
