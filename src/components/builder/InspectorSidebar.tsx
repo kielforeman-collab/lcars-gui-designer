@@ -1532,6 +1532,25 @@ const AlertSymbolSection: React.FC<{
         </select>
       </label>
 
+      {(w.alertDisplay ?? 'symbol') === 'band' && (
+        <label className="flex items-center justify-between gap-2 text-xs text-neutral-300">
+          <span>Animation</span>
+          <select
+            value={w.alertBandStyle ?? 'sweep'}
+            onChange={(e) =>
+              update({
+                alertBandStyle: e.target.value as 'sweep' | 'crawl',
+              })
+            }
+            title="Sweep: dashes flash and swell in height as the flash passes. Crawl: fixed-height dashes, only the colour crawls along the band — the original LCARdS look"
+            className={selectCls}
+          >
+            <option value="sweep">Sweep</option>
+            <option value="crawl">Crawl</option>
+          </select>
+        </label>
+      )}
+
       <label className="flex items-center justify-between gap-2 text-xs text-neutral-300">
         <span>Condition</span>
         <select
@@ -1615,7 +1634,8 @@ const AlertSymbolSection: React.FC<{
         </span>
       </label>
 
-      {(w.alertDisplay ?? 'symbol') === 'band' && (
+      {(w.alertDisplay ?? 'symbol') === 'band' &&
+        (w.alertBandStyle ?? 'sweep') === 'sweep' && (
         <label className="block">
           <span className="flex items-center justify-between text-xs text-neutral-300">
             <span>Dash grow</span>

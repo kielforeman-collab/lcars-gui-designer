@@ -37,6 +37,7 @@ import {
 import {
   ALERT_BAND_DASH_W,
   alertBandGrow,
+  alertBandStyle,
   bandDashDelayMs,
   bandDashHeight,
   bandEmblemSize,
@@ -1854,6 +1855,10 @@ const AlertSymbolWidget: React.FC<{
     const layout = bandLayout(width, emblemW);
     const dashH = bandDashHeight(rowH);
     const dashY = (rowH - dashH) / 2;
+    // `crawl` keeps every dash at a fixed height — no --band-grow
+    // at all — while `sweep` flashes AND swells. Unset = sweep.
+    const bandStyle = alertBandStyle(widget.alertBandStyle);
+    const isCrawl = bandStyle === 'crawl';
     const grow = alertBandGrow(widget.alertBandGrow);
     const alertFontUnits = alertTextFontUnits(
       alertText,
@@ -1889,14 +1894,20 @@ const AlertSymbolWidget: React.FC<{
                 width={ALERT_BAND_DASH_W}
                 height={dashH}
                 fill={trail}
-                className={animated ? 'lcars-alert-band-dash' : undefined}
+                className={
+                  animated
+                    ? isCrawl
+                      ? 'lcars-alert-band-crawl'
+                      : 'lcars-alert-band-dash'
+                    : undefined
+                }
                 style={
                   animated
                     ? ({
                         '--band-trail': trail,
                         '--band-cycle': `${cycleMs}ms`,
                         '--band-delay': `${bandDashDelayMs(d.indexFromEmblem, layout.dashesPerSide, cycleMs)}ms`,
-                        '--band-grow': grow,
+                        ...(isCrawl ? {} : { '--band-grow': grow }),
                       } as React.CSSProperties)
                     : undefined
                 }

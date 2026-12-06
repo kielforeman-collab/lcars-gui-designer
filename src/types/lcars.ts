@@ -525,10 +525,17 @@ export interface LcarsWidget {
   // src/utils/alertBand.ts): the same alert content as a row of
   // flashing dashes across the cell with the emblem in the middle.
   // `alertBandGrow` is the dash swell as the flash passes (1–4×,
-  // unset = 2×); the speed comes from `alertSpeed` and the master
-  // switch from `animated`, exactly as for the symbol.
+  // unset = 2×) and only applies to the `sweep` style; the speed
+  // comes from `alertSpeed` and the master switch from `animated`,
+  // exactly as for the symbol.
   alertDisplay?: 'symbol' | 'band';
   alertBandGrow?: number;
+  // Band animation style (unset = 'sweep', so old layouts are
+  // unchanged): `sweep` flashes each dash toward white AND swells
+  // it in height as the flash passes; `crawl` keeps every dash at a
+  // fixed height and only the colour crawls along the band — the
+  // original LCARdS look Kiel asked for.
+  alertBandStyle?: 'sweep' | 'crawl';
 
   // Group wrapper (mini-plan Phase 3). A group holds `children` —
   // the ids of the widgets inside it. Any first-class component can

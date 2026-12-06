@@ -247,6 +247,7 @@ export const WIDGET_FIELD_NAMES = new Set([
   'alertSpeed',
   'alertDisplay',
   'alertBandGrow',
+  'alertBandStyle',
   // Line / Area Chart (Phase 7, §3.5).
   'chartSeries',
   'chartTimeRange',

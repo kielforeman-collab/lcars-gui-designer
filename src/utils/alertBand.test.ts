@@ -6,6 +6,7 @@ import {
   ALERT_BAND_GROW_DEFAULT,
   ALERT_BAND_PITCH,
   alertBandGrow,
+  alertBandStyle,
   bandCycleMs,
   bandDashDelayMs,
   bandDashHeight,
@@ -52,6 +53,13 @@ function bandDoc(): LayoutDocument {
       } as LcarsWidget,
     ],
   };
+}
+
+/** Same band widget with the crawl style (fixed-height dashes). */
+function crawlDoc(): LayoutDocument {
+  const doc = bandDoc();
+  (doc.widgets[0] as LcarsWidget).alertBandStyle = 'crawl';
+  return doc;
 }
 
 describe('Alert band geometry (LCARdS)', () => {
@@ -163,6 +171,13 @@ describe('Alert band sweep timing', () => {
     expect(alertBandGrow(0.5)).toBe(1);
     expect(alertBandGrow(9)).toBe(4);
   });
+
+  it('style defaults to sweep; only crawl is crawl', () => {
+    expect(alertBandStyle(undefined)).toBe('sweep');
+    expect(alertBandStyle('sweep')).toBe('sweep');
+    expect(alertBandStyle('crawl')).toBe('crawl');
+    expect(alertBandStyle('overlay')).toBe('sweep');
+  });
 });
 
 describe('Alert band schema', () => {
@@ -173,6 +188,12 @@ describe('Alert band schema', () => {
     expect(parsed.widgets[0].alertCondition).toBe('red');
   });
 
+  it('a crawl widget parses and round-trips its style', () => {
+    const parsed = parseLayoutJson(JSON.stringify(crawlDoc()));
+    expect(parsed.widgets[0].alertBandStyle).toBe('crawl');
+    expect(parsed.widgets[0].alertDisplay).toBe('band');
+  });
+
   it('rejects an unknown display mode and an out-of-range grow', () => {
     const badDisplay = bandDoc();
     (badDisplay.widgets[0] as unknown as Record<string, unknown>).alertDisplay =
@@ -181,6 +202,10 @@ describe('Alert band schema', () => {
     const badGrow = bandDoc();
     (badGrow.widgets[0] as unknown as Record<string, unknown>).alertBandGrow = 9;
     expect(() => parseLayoutJson(JSON.stringify(badGrow))).toThrow();
+    const badStyle = bandDoc();
+    (badStyle.widgets[0] as unknown as Record<string, unknown>).alertBandStyle =
+      'pulse';
+    expect(() => parseLayoutJson(JSON.stringify(badStyle))).toThrow();
   });
 
   it('a symbol widget without display fields still parses as symbol', () => {
@@ -208,6 +233,42 @@ describe('Alert band exports', () => {
     expect(symbolHtml).not.toContain('class="lcars-alert-band-dash"');
   });
 
+  it('sweep keyframes swell (scaleY) and crawl keyframes do not', () => {
+    const html = exportToStandaloneHtml(bandDoc());
+    // The shared style block carries both keyframes either way.
+    expect(html).toContain('@keyframes lcars-alert-band-crawl');
+    const sweepBlock = html.slice(
+      html.indexOf('@keyframes lcars-alert-band-sweep'),
+      html.indexOf('.lcars-alert-band-dash'),
+    );
+    expect(sweepBlock).toContain('scaleY');
+    expect(sweepBlock).toContain('color-mix');
+    const crawlBlock = html.slice(
+      html.indexOf('@keyframes lcars-alert-band-crawl'),
+      html.indexOf('.lcars-alert-band-crawl'),
+    );
+    expect(crawlBlock).not.toContain('scaleY');
+    expect(crawlBlock).not.toContain('transform');
+    expect(crawlBlock).toContain('color-mix');
+  });
+
+  it('crawl export uses the crawl class, keeps the delay timing, drops grow', () => {
+    const html = exportToStandaloneHtml(crawlDoc());
+    expect(html).toContain('class="lcars-alert-band-crawl"');
+    expect(html).not.toContain('class="lcars-alert-band-dash"');
+    // No dash rect carries a grow value (the shared style block
+    // still defines the sweep keyframes, so only the inline
+    // `--band-grow:` form is checked here).
+    expect(html).not.toContain('--band-grow:');
+    // Same travelling flash: per-dash delays and the 2000 ms cycle.
+    expect(html).toContain('--band-delay:0ms;');
+    expect(html).toContain('--band-cycle:2000ms;');
+    // The default (no style field) is sweep, with grow.
+    const sweepHtml = exportToStandaloneHtml(bandDoc());
+    expect(sweepHtml).toContain('class="lcars-alert-band-dash"');
+    expect(sweepHtml).toContain('--band-grow:2;');
+  });
+
   it('YAML export carries display and grow explicitly', () => {
     const yaml = exportToLcardsYaml(bandDoc());
     expect(yaml).toContain('display: band');
@@ -218,5 +279,13 @@ describe('Alert band exports', () => {
     const symbolYaml = exportToLcardsYaml(symbolDoc);
     expect(symbolYaml).not.toContain('display: band');
     expect(symbolYaml).not.toContain('band_grow');
+  });
+
+  it('YAML export carries the crawl style only when set', () => {
+    const yaml = exportToLcardsYaml(crawlDoc());
+    expect(yaml).toContain('display: band');
+    expect(yaml).toContain('band_style: crawl');
+    const sweepYaml = exportToLcardsYaml(bandDoc());
+    expect(sweepYaml).not.toContain('band_style');
   });
 });
