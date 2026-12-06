@@ -923,8 +923,8 @@ const PowerFlowSection: React.FC<{
         <input
           type="range"
           min={0}
-          max={4}
-          step={1}
+          max={32}
+          step={2}
           value={w.flowWidthExtra ?? 0}
           onChange={(e) => update({ flowWidthExtra: Number(e.target.value) })}
           className="w-full accent-[#FF9900]"
@@ -1596,8 +1596,8 @@ const FlowLineSection: React.FC<{
         <input
           type="range"
           min={0}
-          max={4}
-          step={1}
+          max={32}
+          step={2}
           value={w.flowLineWidthExtra ?? 0}
           onChange={(e) => update({ flowLineWidthExtra: Number(e.target.value) })}
           className="w-full accent-[#FF9900]"
