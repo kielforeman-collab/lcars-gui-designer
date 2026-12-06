@@ -356,13 +356,15 @@ const widgetSchema = z.object({
   // widgets by id, attached to a connector face on each. All optional
   // and additive — old documents load unchanged. Width extra is px
   // (0–4, same range as the old widget's flowWidthExtra); duration is
-  // the animation cycle in seconds (0.2–10, unset = derive from power).
+  // the animation cycle in seconds (0.2–10, unset = derive from power);
+  // speed is the animation speed multiplier (0.25–4×, unset = 1×).
   flowLineFrom: z.string().optional(),
   flowLineTo: z.string().optional(),
   flowLineFromFace: z.enum(['top', 'bottom', 'left', 'right']).optional(),
   flowLineToFace: z.enum(['top', 'bottom', 'left', 'right']).optional(),
   flowLineWidthExtra: z.number().min(0).max(4).optional(),
   flowLineDuration: z.number().min(0.2).max(10).optional(),
+  flowLineSpeed: z.number().min(0.25).max(4).optional(),
   flowLineColor: colorTokenSchema.optional(),
   flowLineAltColor: colorTokenSchema.optional(),
   flowLineAlternateColors: z.boolean().optional(),

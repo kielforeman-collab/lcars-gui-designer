@@ -345,13 +345,15 @@ export function flowEdgeWidth(watts: number, extraPx = 0): number {
 
 /**
  * Dash-animation cycle in seconds for a flow of `watts`. Faster flow =
- * shorter cycle (1.2 s at reference power), slower flow = longer cycle
- * (up to 3 s). Idle flows do not animate at all.
+ * shorter cycle (0.6 s at reference power), slower flow = longer cycle
+ * (up to 1.5 s). Idle flows do not animate at all. The curve is
+ * deliberately quick: at the old 1.2–3 s range the dashes crawled at
+ * 4–10 px/s and read as a faint shimmer, not a flow.
  */
 export function flowEdgeDuration(watts: number): number | null {
   if (watts < POWER_FLOW_IDLE_WATTS) return null;
   const t = Math.min(1, Math.sqrt(watts / POWER_FLOW_REFERENCE_WATTS));
-  return 3 - 1.8 * t;
+  return 1.5 - 0.9 * t;
 }
 
 /** Is this flow idle (below ~50 W)? Idle edges dim and stop animating. */
@@ -607,12 +609,35 @@ export function flowLineReferencesValid(
 }
 
 /**
+ * A widget's static value converted to watts, from its unit. Flow
+ * lines carry power, and their sources can be any widget — including
+ * readouts that store kW-scale numbers (a "10.40 kW" readout has
+ * value 10.4, unit "kW"). Reading that raw number as watts fed 10 W
+ * into the flow math, so the line went idle, dim and thin, and the
+ * width control's +0–4 px was nearly invisible on a 3 px line at
+ * 35% opacity. Units that are not power (%, V, kWh, …) carry no
+ * power: null, never the raw number dressed up as watts.
+ */
+export function flowSourceWatts(
+  value: number | undefined,
+  unit: string | undefined,
+): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const u = (unit ?? 'W').trim().toLowerCase();
+  if (u === 'w' || u === 'watts') return Math.max(0, value);
+  if (u === 'kw' || u === 'kilowatts') return Math.max(0, value) * 1000;
+  if (u === 'mw' || u === 'megawatts') return Math.max(0, value) * 1_000_000;
+  return null;
+}
+
+/**
  * Flow power (W) for a line, from its source widget's value — lines
  * carry no power of their own. Same live rules as a power node: a
  * bound source follows its binding in preview (unavailable → 0 W, so
  * the line dims instead of showing a frozen number); a percent binding
  * (SoC on a storage node) is not a power, so the static value stands.
- * In the editor (no live data) the static value is the demo value.
+ * In the editor (no live data) the static value is the demo value,
+ * converted to watts from the source's unit.
  */
 export function flowLineWatts(
   line: Pick<LcarsWidget, 'flowLineFrom'>,
@@ -622,7 +647,7 @@ export function flowLineWatts(
 ): number {
   const from = widgets.find((w) => w.id === line.flowLineFrom);
   if (!from) return 0;
-  const staticValue = typeof from.value === 'number' && Number.isFinite(from.value) ? from.value : 0;
+  const staticValue = flowSourceWatts(from.value, from.unit) ?? 0;
   if (!from.binding || !liveData || !isPreview) return staticValue;
   if (liveData.status === 'stale' || liveData.status === 'error' || liveData.snapshot == null) {
     return 0;
@@ -684,7 +709,7 @@ export function flowLineSourceHasPower(
 ): boolean {
   const from = widgets.find((w) => w.id === line.flowLineFrom);
   if (!from) return false;
-  if (typeof from.value === 'number' && Number.isFinite(from.value)) return true;
+  if (flowSourceWatts(from.value, from.unit) != null) return true;
   if (!from.binding) return false;
   const isPercent =
     from.binding.format === 'percent' ||
@@ -755,17 +780,25 @@ export function flowLineWidth(
 
 /**
  * Dash-animation cycle (s) for a line. A set duration overrides the
- * power-derived cycle; unset derives it from the flow (null when idle,
- * so idle lines stop). A non-positive override is ignored.
+ * power-derived cycle (kept for layouts that set one); otherwise the
+ * cycle derives from the flow divided by the speed multiplier
+ * (`flowLineSpeed`, 0.25–4×, unset = 1×). A non-positive override is
+ * ignored. Idle lines stop either way (null).
  */
 export function flowLineDuration(
-  line: Pick<LcarsWidget, 'flowLineDuration'>,
+  line: Pick<LcarsWidget, 'flowLineDuration' | 'flowLineSpeed'>,
   watts: number,
 ): number | null {
   if (line.flowLineDuration != null && line.flowLineDuration > 0) {
     return isFlowIdle(watts) ? null : line.flowLineDuration;
   }
-  return flowEdgeDuration(watts);
+  const base = flowEdgeDuration(watts);
+  if (base == null) return null;
+  const speed =
+    line.flowLineSpeed != null && Number.isFinite(line.flowLineSpeed)
+      ? Math.min(4, Math.max(0.25, line.flowLineSpeed))
+      : 1;
+  return base / speed;
 }
 
 // ---------------------------------------------------------------------------

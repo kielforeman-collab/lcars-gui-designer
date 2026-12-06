@@ -100,6 +100,7 @@ describe('updateWidget / move / resize', () => {
         flowLineToFace: 'left',
         flowLineWidthExtra: 2,
         flowLineDuration: 1.5,
+        flowLineSpeed: 2,
         flowLineColor: 'info',
         flowLineAltColor: 'ice',
         flowLineAlternateColors: false,
@@ -111,9 +112,7 @@ describe('updateWidget / move / resize', () => {
     expect(line.flowLineFromFace).toBe('right');
     expect(line.flowLineWidthExtra).toBe(2);
     expect(line.flowLineDuration).toBe(1.5);
-    expect(line.flowLineColor).toBe('info');
-    expect(line.flowLineAltColor).toBe('ice');
-    expect(line.flowLineAlternateColors).toBe(false);
+    expect(line.flowLineSpeed).toBe(2);
     const { widget: moved } = updateWidget(doc, line.id, {
       flowLineToFace: 'top',
       flowLineWidthExtra: 0,

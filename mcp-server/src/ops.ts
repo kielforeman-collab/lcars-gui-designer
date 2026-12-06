@@ -226,6 +226,7 @@ export const WIDGET_FIELD_NAMES = new Set([
   'flowLineToFace',
   'flowLineWidthExtra',
   'flowLineDuration',
+  'flowLineSpeed',
   'flowLineColor',
   'flowLineAltColor',
   'flowLineAlternateColors',

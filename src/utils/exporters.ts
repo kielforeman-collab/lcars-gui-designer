@@ -1292,6 +1292,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       if (w.label) lines.push(`          label: "${w.label}"`);
       if (w.flowLineWidthExtra != null) lines.push(`          width_extra_px: ${w.flowLineWidthExtra}`);
       if (w.flowLineDuration != null) lines.push(`          duration_s: ${w.flowLineDuration}`);
+      if (w.flowLineSpeed != null) lines.push(`          speed_x: ${w.flowLineSpeed}`);
       if (w.flowLineColor) lines.push(`          color: ${w.flowLineColor}`);
       if (w.flowLineAltColor) lines.push(`          alt_color: ${w.flowLineAltColor}`);
       if (w.flowLineAlternateColors != null) lines.push(`          alternate_colors: ${w.flowLineAlternateColors ? 'true' : 'false'}`);
