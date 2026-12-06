@@ -64,6 +64,18 @@ import {
   bandLayout,
 } from './alertBand';
 import {
+  LINE_CHART_PLOT_PAD,
+  LINE_CHART_TIME_RANGES,
+  formatChartLegendValue,
+  formatChartValue,
+  lineChartDomain,
+  lineChartGeometry,
+  lineChartSeriesValues,
+  lineChartStats,
+  lineChartTicks,
+  lineChartValueY,
+} from './lineChart';
+import {
   ResolvedTypography,
   resolveTypography,
   zoneFillFontSize,
@@ -993,6 +1005,66 @@ ${itemsHtml}
 ${clockHtml}
     </div>`;
     }
+
+    case 'line-chart': {
+      // Line / Area Chart (Phase 7, §3.5): same layout math as the
+      // canvas renderer (src/utils/lineChart.ts), sized for the
+      // preset-derived cell. A static export has no live data, so it
+      // plots each series' demo history — same as the editor.
+      const chartSeries = (w.chartSeries ?? []).slice(0, 4);
+      const timeRange = w.chartTimeRange ?? '24h';
+      const showArea = w.chartShowArea !== false;
+      const showMinMax = w.chartShowMinMax !== false;
+      const cellW = doc.config.targetWidth
+        ? Math.round(
+            ((doc.config.targetWidth - (doc.config.columns - 1) * doc.config.gap) /
+              doc.config.columns) *
+              w.colSpan +
+              (w.colSpan - 1) * doc.config.gap,
+          )
+        : w.colSpan * 90;
+      const cellH =
+        w.rowSpan * doc.config.rowHeight + (w.rowSpan - 1) * doc.config.gap;
+      // Header + legend rows sit above the SVG inside the panel.
+      const svgW = Math.max(60, cellW - 4);
+      const svgH = Math.max(60, cellH - 58);
+      const plotted = chartSeries.map((s, i) => {
+        const values = lineChartSeriesValues(s, i);
+        return { series: s, values, stats: lineChartStats(values) };
+      });
+      const domain = lineChartDomain(plotted.map((p) => p.values));
+      const ticks = lineChartTicks(timeRange);
+      const pad = LINE_CHART_PLOT_PAD;
+      const gridSvg = [domain.min, (domain.min + domain.max) / 2, domain.max]
+        .map((v) => {
+          const y = lineChartValueY(v, svgH, domain);
+          return `<line x1="${pad.left}" x2="${svgW - pad.right}" y1="${y}" y2="${y}" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>`;
+        })
+        .join('');
+      const yLabelsSvg = showMinMax
+        ? `<text x="${pad.left - 4}" y="${lineChartValueY(domain.max, svgH, domain) + 3.5}" text-anchor="end" fill="#888" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace">${formatChartValue(domain.max)}</text><text x="${pad.left - 4}" y="${lineChartValueY(domain.min, svgH, domain) + 3.5}" text-anchor="end" fill="#888" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace">${formatChartValue(domain.min)}</text>`
+        : '';
+      const xLabelsSvg = `<text x="${pad.left}" y="${svgH - 6}" fill="#888" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace">${ticks.start}</text><text x="${svgW / 2}" y="${svgH - 6}" text-anchor="middle" fill="#888" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace">${ticks.mid}</text><text x="${svgW - pad.right}" y="${svgH - 6}" text-anchor="end" fill="#888" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace">${ticks.end}</text>`;
+      const seriesSvg = plotted
+        .map(({ series: s, values }) => {
+          const geom = lineChartGeometry(values, svgW, svgH, domain);
+          const sc = resolveColor(theme, s.color);
+          const last = geom.points[geom.points.length - 1];
+          return `<g>${showArea && geom.area ? `<path d="${geom.area}" fill="${sc}" fill-opacity="0.15"/>` : ''}${geom.line ? `<polyline points="${geom.line}" fill="none" stroke="${sc}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : ''}${last ? `<circle cx="${last.x}" cy="${last.y}" r="3" fill="${sc}"/>` : ''}</g>`;
+        })
+        .join('');
+      const legendHtml = plotted
+        .map(({ series: s, stats }) => {
+          const sc = resolveColor(theme, s.color);
+          return `        <span class="lcars-chart-legend-item"${bindingAttr(s.binding)}><span class="lcars-chart-chip" style="background:${sc};"></span><span style="${typoCss(t, t.sublabel)}">${escapeHtml(s.label)}</span><span class="lcars-chart-val" style="color:${sc};${typoCss(t, t.value)}">${formatChartLegendValue(stats.last, s.binding)}</span></span>`;
+        })
+        .join('\n');
+      return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
+      <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}<span style="float:right;font-family:'JetBrains Mono',monospace;">${LINE_CHART_TIME_RANGES[timeRange].label}</span></div>
+      <div class="lcars-chart-legend">\n${legendHtml}\n      </div>
+      <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}">${gridSvg}${yLabelsSvg}${xLabelsSvg}${seriesSvg}</svg>
+    </div>`;
+    }
   }
 }
 
@@ -1128,6 +1200,10 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
     .lcars-hero-val span { font-size: 0.5em; margin-left: 4px; opacity: 0.85; }
     .lcars-status-strip { border: 2px solid; border-radius: 10px; overflow: hidden; display: flex; align-items: stretch; background: #050507; }
     .lcars-strip-item { flex: 1; display: flex; align-items: center; gap: 8px; padding: 4px 12px; min-width: 0; }
+    .lcars-chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 12px; }
+    .lcars-chart-legend-item { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .lcars-chart-chip { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+    .lcars-chart-val { font-family: 'JetBrains Mono', monospace; }
     .lcars-strip-item + .lcars-strip-item { border-left: 2px solid; border-left-color: inherit; }
     .lcars-strip-label { color: #aaa; letter-spacing: 0.08em; }
     .lcars-strip-val { font-weight: 700; letter-spacing: 0.06em; white-space: nowrap; }
@@ -1383,7 +1459,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         ? 'custom:lcards-card'
         : w.type === 'status-strip'
         ? 'custom:lcards-card'
-        : w.type === 'bar-graph'
+        : w.type === 'bar-graph' || w.type === 'line-chart'
         ? 'custom:lcards-graph'
         : w.type === 'schematic'
         ? 'custom:lcards-msd'
@@ -1585,6 +1661,28 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         }
       }
       lines.push(`        show_clock: ${w.showClock ? 'true' : 'false'}`);
+    }
+    if (w.type === 'line-chart') {
+      // Line / Area Chart (Phase 7, §3.5): the range/area/min-max
+      // options and the series list, so nothing is silently dropped.
+      // HA has no native time-series card here — the graph card type
+      // above carries the series as entities where bound.
+      lines.push(`        line_chart:`);
+      lines.push(`          time_range: ${w.chartTimeRange ?? '24h'}`);
+      lines.push(`          show_area: ${w.chartShowArea !== false ? 'true' : 'false'}`);
+      lines.push(`          show_min_max: ${w.chartShowMinMax !== false ? 'true' : 'false'}`);
+      lines.push(`          series:`);
+      for (const s of w.chartSeries ?? []) {
+        lines.push(`            - label: "${s.label}"`);
+        lines.push(`              color: "${resolveColor(theme, s.color)}"`);
+        if (s.binding?.source === 'home-assistant') {
+          lines.push(`              entity: ${s.binding.path}`);
+        } else if (s.binding) {
+          lines.push(
+            `              # binding: ${s.binding.source}:${s.binding.path} — not a Home Assistant entity; demo history is the fallback`,
+          );
+        }
+      }
     }
     if (w.code) {
       lines.push(`        code: "${w.code}"`);

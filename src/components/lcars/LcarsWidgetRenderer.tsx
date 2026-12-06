@@ -66,6 +66,20 @@ import {
   truncateText,
 } from '../../utils/powerFlow';
 import {
+  LINE_CHART_MAX_SERIES,
+  LINE_CHART_PLOT_PAD,
+  LINE_CHART_TIME_RANGES,
+  formatChartLegendValue,
+  formatChartValue,
+  lineChartDomain,
+  lineChartGeometry,
+  lineChartSeriesValues,
+  lineChartStats,
+  lineChartTicks,
+  lineChartValueY,
+  rollSeriesValues,
+} from '../../utils/lineChart';
+import {
   ResolvedTypography,
   resolveTypography,
   zoneFillFontSize,
@@ -2100,6 +2114,265 @@ const StatusStripWidget: React.FC<{
   );
 };
 
+/**
+ * Line / Area Chart (Phase 7, §3.5). Time-series chart in LCARS styling:
+ * thin coloured line, filled area at low opacity, time axis, min/max
+ * labels. One SVG at 1:1 pixel coordinates (measured with ResizeObserver,
+ * like the power-flow widget).
+ *
+ * Live values (§5.1, Phase 6): a bound series keeps its demo history in
+ * the editor/Demo mode; in Live Preview each new poll appends the live
+ * value as the newest point (rolling 24-point window), so the tail of
+ * the line is live. Stale/error in preview shows `—` in the legend and
+ * dims the series, never a frozen number. Thresholds recolour the
+ * legend value (statusValueColor).
+ */
+const LineChartWidget: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+  typo: ResolvedTypography;
+  liveData?: LiveData;
+  isPreview: boolean;
+}> = ({ widget, theme, typo, liveData, isPreview }) => {
+  const { ref, width, height } = useElementSize();
+  const primary = resolveColor(theme, widget.color);
+  const onBlock = theme.textOnBlock;
+  const series = (widget.chartSeries ?? []).slice(0, LINE_CHART_MAX_SERIES);
+  const timeRange = widget.chartTimeRange ?? '24h';
+  const showArea = widget.chartShowArea !== false;
+  const showMinMax = widget.chartShowMinMax !== false;
+
+  // Rolling live history: one entry per bound series, seeded from its
+  // demo history. Appended once per poll (fetchedAt change) while the
+  // preview is live; cleared when the widget or its series change.
+  const [liveHistory, setLiveHistory] = useState<Record<string, number[]>>({});
+  const seriesKey = series.map((s) => s.id).join(',');
+  const historyKeyRef = useRef(`${widget.id}:${seriesKey}`);
+  useEffect(() => {
+    const key = `${widget.id}:${seriesKey}`;
+    if (historyKeyRef.current !== key) {
+      historyKeyRef.current = key;
+      setLiveHistory({});
+    }
+  }, [widget.id, seriesKey]);
+  const fetchedAt = liveData?.fetchedAt ?? null;
+  useEffect(() => {
+    if (!isPreview || !liveData || liveData.status !== 'live' || liveData.fetchedAt == null) return;
+    setLiveHistory((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      series.forEach((s, i) => {
+        if (!s.binding) return;
+        const live = liveValueFor(s.binding, liveData, true);
+        if (live.displayNumeric == null) return;
+        const base = next[s.id] ?? lineChartSeriesValues(s, i);
+        next[s.id] = rollSeriesValues(base, live.displayNumeric);
+        changed = true;
+      });
+      return changed ? next : prev;
+    });
+    // Runs once per poll (fetchedAt change); `series` is read from the
+    // latest render's closure.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchedAt]);
+
+  const plotted = series.map((s, i) => {
+    const demo = lineChartSeriesValues(s, i);
+    const live = liveValueFor(s.binding, liveData, isPreview);
+    const isLive = isPreview && liveData?.status === 'live' && s.binding != null;
+    const values = isLive ? liveHistory[s.id] ?? demo : demo;
+    const stats = lineChartStats(values);
+    // `live.text` is already formatted from the RAW value (scale
+    // applied once by resolveBinding). Never run formatChartValue on
+    // displayNumeric — that would apply the binding's scale a second
+    // time (10.40 kW → 0.01 kW). The demo fallback formats the plotted
+    // (already display-unit) last value without re-scaling.
+    const valueText = live.unavailable
+      ? '—'
+      : live.text != null
+        ? live.text
+        : formatChartLegendValue(stats.last, s.binding);
+    return {
+      series: s,
+      values,
+      stats,
+      live,
+      valueText,
+      valueColor: statusValueColor(theme, resolveColor(theme, s.color), live.status),
+      unavailable: live.unavailable,
+    };
+  });
+  const anyDemo = !isPreview && plotted.some((p) => p.live.bound && p.live.demo);
+  const domain = lineChartDomain(plotted.map((p) => p.values));
+  const ticks = lineChartTicks(timeRange);
+  const pad = LINE_CHART_PLOT_PAD;
+  const gridValues = [domain.min, (domain.min + domain.max) / 2, domain.max];
+
+  return (
+    <div
+      className="w-full h-full flex flex-col overflow-hidden rounded-[14px] select-none"
+      style={{
+        backgroundColor: '#050507',
+        border: `2px solid ${primary}`,
+      }}
+    >
+      <div
+        className="px-3 py-0.5 flex items-center justify-between font-lcars font-bold shrink-0"
+        style={{ backgroundColor: primary, color: onBlock, ...textStyle(typo.label, typo) }}
+      >
+        <span className="truncate">{widget.label}</span>
+        <span className="flex items-center gap-2 shrink-0">
+          <span className="font-code" style={textStyle(typo.sublabel, typo)}>
+            {LINE_CHART_TIME_RANGES[timeRange].label}
+          </span>
+          {anyDemo && <DemoBadge />}
+        </span>
+      </div>
+      {plotted.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1 shrink-0">
+          {plotted.map(({ series: s, valueText, valueColor, unavailable }) => (
+            <span key={s.id} className="flex items-center gap-1.5 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-[2px] shrink-0"
+                style={{ backgroundColor: resolveColor(theme, s.color), opacity: unavailable ? 0.35 : 1 }}
+              />
+              <span
+                className="font-lcars font-bold tracking-wider whitespace-nowrap"
+                style={{ color: theme.textOnDark, ...textStyle(typo.sublabel, typo) }}
+              >
+                {s.label}
+              </span>
+              <span
+                className="font-code tabular-nums"
+                style={{ color: valueColor, ...textStyle(typo.value, typo) }}
+              >
+                {valueText}
+              </span>
+            </span>
+          ))}
+        </div>
+      )}
+      <div ref={ref} className="flex-1 min-h-0 relative">
+        {series.length === 0 ? (
+          <div className="w-full h-full flex items-center justify-center px-3">
+            <span className="font-code text-neutral-500 text-center" style={textStyle(typo.sublabel, typo)}>
+              No series — add one in the Inspector
+            </span>
+          </div>
+        ) : (
+          width > 0 &&
+          height > 0 && (
+            <svg
+              width={width}
+              height={height}
+              viewBox={`0 0 ${width} ${height}`}
+              className="block"
+              role="img"
+              aria-label={widget.label || 'Line chart'}
+            >
+              {/* Horizontal gridlines at min / mid / max. */}
+              {gridValues.map((v, i) => {
+                const y = lineChartValueY(v, height, domain);
+                return (
+                  <line
+                    key={i}
+                    x1={pad.left}
+                    x2={width - pad.right}
+                    y1={y}
+                    y2={y}
+                    stroke="#ffffff"
+                    strokeOpacity={0.08}
+                    strokeWidth={1}
+                  />
+                );
+              })}
+              {/* Y labels: min / max when enabled. */}
+              {showMinMax && (
+                <>
+                  <text
+                    x={pad.left - 4}
+                    y={lineChartValueY(domain.max, height, domain) + 3.5}
+                    textAnchor="end"
+                    fill="#888"
+                    fontSize={Math.max(9, typo.sublabel)}
+                    fontFamily="'JetBrains Mono',monospace"
+                  >
+                    {formatChartValue(domain.max)}
+                  </text>
+                  <text
+                    x={pad.left - 4}
+                    y={lineChartValueY(domain.min, height, domain) + 3.5}
+                    textAnchor="end"
+                    fill="#888"
+                    fontSize={Math.max(9, typo.sublabel)}
+                    fontFamily="'JetBrains Mono',monospace"
+                  >
+                    {formatChartValue(domain.min)}
+                  </text>
+                </>
+              )}
+              {/* X-axis tick labels: start / mid / end of the range. */}
+              <text
+                x={pad.left}
+                y={height - 6}
+                fill="#888"
+                fontSize={Math.max(9, typo.sublabel)}
+                fontFamily="'JetBrains Mono',monospace"
+              >
+                {ticks.start}
+              </text>
+              <text
+                x={width / 2}
+                y={height - 6}
+                textAnchor="middle"
+                fill="#888"
+                fontSize={Math.max(9, typo.sublabel)}
+                fontFamily="'JetBrains Mono',monospace"
+              >
+                {ticks.mid}
+              </text>
+              <text
+                x={width - pad.right}
+                y={height - 6}
+                textAnchor="end"
+                fill="#888"
+                fontSize={Math.max(9, typo.sublabel)}
+                fontFamily="'JetBrains Mono',monospace"
+              >
+                {ticks.end}
+              </text>
+              {/* One line + area per series. */}
+              {plotted.map(({ series: s, values, unavailable }) => {
+                const geom = lineChartGeometry(values, width, height, domain);
+                const color = resolveColor(theme, s.color);
+                const last = geom.points[geom.points.length - 1];
+                return (
+                  <g key={s.id} opacity={unavailable ? 0.35 : 1}>
+                    {showArea && geom.area && (
+                      <path d={geom.area} fill={color} fillOpacity={0.15} />
+                    )}
+                    {geom.line && (
+                      <polyline
+                        points={geom.line}
+                        fill="none"
+                        stroke={color}
+                        strokeWidth={2}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      />
+                    )}
+                    {last && <circle cx={last.x} cy={last.y} r={3} fill={color} />}
+                  </g>
+                );
+              })}
+            </svg>
+          )
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
   widget,
   theme,
@@ -3154,6 +3427,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
 
     case 'status-strip': {
       return <StatusStripWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
+    }
+
+    case 'line-chart': {
+      return <LineChartWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
     }
   }
 };

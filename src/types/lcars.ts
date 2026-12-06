@@ -63,7 +63,8 @@ export type WidgetType =
   | 'flow-line'
   | 'group'
   | 'hero-readout'
-  | 'status-strip';
+  | 'status-strip'
+  | 'line-chart';
 
 /**
  * Elbow variant (Phase 2, §3.2). The `corner` field holds the full LCARdS
@@ -289,6 +290,28 @@ export interface DpadSegment {
 export type StatusStripItem = StatusListItem;
 
 /**
+ * Line / Area Chart series (Phase 7, §3.5). One time-ordered history,
+ * oldest first. `values` is the demo history (24 points by default —
+ * see `demoSeriesValues`); a bound series keeps that history in the
+ * editor/Demo mode and appends its live value as the newest point in
+ * Live Preview. A series with no stored values plots the generated
+ * demo curve for its index.
+ */
+export type LineChartTimeRange = '1h' | '6h' | '24h' | '7d';
+
+export interface LineChartSeries {
+  id: string;
+  label: string;
+  color: LcarsColorToken;
+  /** Demo history, oldest first. Unset = generated demo curve. */
+  values?: number[];
+  /** Structured live-data binding (§5.1, Phase 6): the newest point
+   *  follows the data source in Live Preview; stale/error shows `—`
+   *  in the legend and dims the series, never a frozen number. */
+  binding?: WidgetBinding;
+}
+
+/**
  * Alert condition (borrowed from LCARdS — see src/utils/alertSymbol.ts
  * for the attribution). The six LCARdS alert presets; the condition
  * drives the symbol's colours and default texts.
@@ -499,6 +522,17 @@ export interface LcarsWidget {
   // clock as the last strip cell. Reuses the StatusListItem shape.
   stripItems?: StatusStripItem[];
   showClock?: boolean;
+
+  // Line / Area Chart (Phase 7, §3.5). `chartSeries` holds up to 4
+  // series (label + colour + optional demo history + optional live
+  // binding each); `chartTimeRange` sets the x-axis labels only — the
+  // plotted points are each series' own history. `chartShowArea`
+  // fills under the line at low opacity (default on); `chartShowMinMax`
+  // shows the min/max labels on the y axis (default on).
+  chartSeries?: LineChartSeries[];
+  chartTimeRange?: LineChartTimeRange;
+  chartShowArea?: boolean;
+  chartShowMinMax?: boolean;
 
   // Typography options (Phase 1, §4.1). All optional: unset falls back to
   // the widget's current hardcoded sizes, so existing layouts don't change.

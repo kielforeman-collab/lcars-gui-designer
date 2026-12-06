@@ -132,6 +132,10 @@ export const WIDGET_TYPOGRAPHY_ROLES: Record<WidgetType, TypographyRole[]> = {
   group: ['label'],
   'hero-readout': ['value', 'label', 'sublabel'],
   'status-strip': ['value', 'label'],
+  // Line / Area Chart (Phase 7, §3.5): the legend values use the value
+  // role, the header and series labels the label role, the axis ticks
+  // and min/max labels the sublabel role.
+  'line-chart': ['value', 'label', 'sublabel'],
   'bullet-list': ['value', 'label'],
   schematic: ['value', 'label'],
   'image-frame': ['label'],
@@ -188,6 +192,10 @@ export const DEFAULT_ROLE_SIZES: Record<WidgetType, Required<RoleSizes>> = {
   group: { value: 14, label: 14, sublabel: 11 },
   'hero-readout': { value: 64, label: 16, sublabel: 14 },
   'status-strip': { value: 16, label: 16, sublabel: 14 },
+  // Line / Area Chart (Phase 7, §3.5): legend values at 16 px (the
+  // Phase 1 label default), header at 16 px, axis ticks at 14 px —
+  // the axis labels are supplementary, so 14 px is the floor.
+  'line-chart': { value: 16, label: 16, sublabel: 14 },
   'bullet-list': { value: 14, label: 12, sublabel: 12 },
   schematic: { value: 11, label: 12, sublabel: 11 },
   'image-frame': { value: 18, label: 18, sublabel: 12 },

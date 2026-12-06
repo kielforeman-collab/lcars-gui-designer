@@ -279,6 +279,33 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
           <path d={ALERT_SHIELD_PATH} fill={theme.colors.alert} />
         </svg>
       )}
+      {/* Line / Area Chart (Phase 7, §3.5): a rising line over a
+          filled area, like the real widget at thumbnail scale. */}
+      {type === 'line-chart' && (
+        <svg viewBox="0 0 48 28" className="w-full h-full" preserveAspectRatio="none">
+          <path
+            d="M 2 24 L 8 20 L 14 21 L 20 14 L 26 10 L 32 12 L 38 6 L 46 4 L 46 26 L 2 26 Z"
+            fill={c1}
+            fillOpacity={0.18}
+          />
+          <polyline
+            points="2,24 8,20 14,21 20,14 26,10 32,12 38,6 46,4"
+            fill="none"
+            stroke={c1}
+            strokeWidth={1.5}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          <polyline
+            points="2,26 10,23 18,24 26,20 34,21 42,17 46,16"
+            fill="none"
+            stroke={c3}
+            strokeWidth={1.5}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
     </div>
   );
 };
