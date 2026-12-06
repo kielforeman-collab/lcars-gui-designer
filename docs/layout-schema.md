@@ -273,7 +273,7 @@ The condition preset drives the colours and the default texts.
 | `alertText` / `subText` | string | The two lines inside the shield cavity (editable — picking a condition re-applies the preset texts). |
 | `alertSpeed` | number 0.25–4 | Sweep speed multiplier; unset = 1×. |
 | `alertDisplay` | `symbol` \| `band` | Band mode shows the same alert as a row of flashing dashes with the emblem in the middle. |
-| `alertBandGrow` | number 1–4 | Dash swell as the flash passes (band only); unset = 2×. The effective swell is capped so the swollen dash still fits its row — in a 1-row band the dash already fills the row, so the effective grow is 1. Dashes are ~4× the old 30%-of-row height, capped at the row and at 64 px. |
+| `alertBandGrow` | number 1–4 | Dash swell as the flash passes (band only); unset = 2×. Dashes rest at one grid row tall (44 px at rowHeight 44 — exactly a 1-row pill button, however tall the band widget is), clamped to the band's drawing area when the widget carries a caption. The effective swell is capped so the swollen dash still fits the band widget's height — in a 1-row band the dash already fills it, so the effective grow is 1. |
 | `alertBandStyle` | `sweep` \\| `crawl` | Band animation style; `sweep` flashes and swells, `crawl` keeps a fixed height and only the colour travels. Unset = `sweep`. |
 
 ### Group wrapper (mini-plan Phase 3)

@@ -1016,6 +1016,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       (config.rowHeight + config.gap) -
                     config.gap
                   }
+                  rowHeightPx={config.rowHeight}
                   onUpdateWidget={onUpdateWidget}
                   onPlayTone={onPlayTone}
                   onTriggerRedAlert={onTriggerRedAlert}

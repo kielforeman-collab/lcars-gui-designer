@@ -59,7 +59,7 @@ import {
   ALERT_BAND_DASH_W,
   alertBandStyle,
   bandDashDelayMs,
-  bandDashHeight,
+  bandDashHeightForWidget,
   bandEffectiveGrow,
   bandEmblemSize,
   bandLayout,
@@ -840,11 +840,15 @@ ${footerHtml}
         );
         const layout = bandLayout(cellW, emblemW);
         const rowH = cellH - captionH;
-        const dashH = bandDashHeight(rowH);
+        // One grid row tall (the layout's rowHeight), clamped to the
+        // drawing area when the widget carries a caption — same rule
+        // as the canvas renderer.
+        const dashH = bandDashHeightForWidget(doc.config.rowHeight, rowH);
         const dashY = (rowH - dashH) / 2;
         // `crawl` keeps every dash at a fixed height — no --band-grow
         // at all — while `sweep` flashes AND swells. Unset = sweep.
-        // The grow is capped so the swollen dash still fits the row.
+        // The grow is capped so the swollen dash still fits the band
+        // widget.
         const isCrawl = alertBandStyle(w.alertBandStyle) === 'crawl';
         const grow = bandEffectiveGrow(w.alertBandGrow, dashH, rowH);
         const dashes = layout.dashes
