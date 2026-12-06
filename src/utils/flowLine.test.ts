@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_TEMPLATES } from '../data/templates';
+import { DEMO_SNAPSHOT, type LiveData } from './bindings';
 import { exportToLcardsYaml, exportToStandaloneHtml } from './exporters';
 import { parseLayoutJson } from './layoutSchema';
 import {
@@ -8,6 +9,8 @@ import {
   flowLineDuration,
   flowLineLabelText,
   flowLineReferencesValid,
+  flowLineSourceHasPower,
+  flowLineSourceStale,
   flowLineSourceState,
   flowLineWatts,
   flowLineWidth,
@@ -284,12 +287,69 @@ describe('flowLineColors / flowLineWidth / flowLineDuration / flowLineLabelText'
   it('labels active flow with the set label only, and idle flow with 0 W + the state word', () => {
     const doc = flowLineDoc();
     const line = doc.widgets[2];
-    // No label and a live flow → no text; the power is carried by the
-    // line's width and dash speed, not by a label.
-    expect(flowLineLabelText(line, 4820, 'active')).toBe('');
+    // No label and a live flow → the source's power; a set label
+    // shows as-is. The `source` param only adds the stale / no-power
+    // overrides (next block).
+    expect(flowLineLabelText(line, 4820, 'active')).toBe('4.82 kW');
     expect(flowLineLabelText({ ...line, label: 'DC BUS' }, 4820, 'active')).toBe('DC BUS');
     expect(flowLineLabelText(line, 0, 'standby')).toBe('0 W · STANDBY');
     expect(flowLineLabelText({ ...line, label: 'DC BUS' }, 0, 'standby')).toBe('DC BUS · 0 W · STANDBY');
+  });
+});
+
+describe('flow-line source power label', () => {
+  it('shows the source widget power on an unlabelled live line, and keeps a set label as-is', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    expect(flowLineSourceHasPower(line, doc.widgets)).toBe(true);
+    expect(flowLineLabelText(line, 4820, 'active', { hasPower: true, stale: false })).toBe('4.82 kW');
+    expect(flowLineLabelText({ ...line, label: 'DC BUS' }, 4820, 'active', { hasPower: true, stale: false })).toBe('DC BUS');
+  });
+
+  it('shows nothing for a line with no source, or a source with no value and no binding', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    const noSource = { ...line, flowLineFrom: 'gone' };
+    expect(flowLineSourceHasPower(noSource, doc.widgets)).toBe(false);
+    expect(flowLineLabelText(noSource, 0, undefined, { hasPower: false, stale: false })).toBe('');
+    const noValue = { ...doc.widgets[0], value: undefined, binding: undefined };
+    expect(flowLineSourceHasPower(line, [noValue, doc.widgets[1]])).toBe(false);
+    expect(flowLineLabelText(line, 0, 'active', { hasPower: false, stale: false })).toBe('');
+  });
+
+  it('renders — for a stale or unresolvable live source, and the live power when it resolves', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    const bound = {
+      ...doc.widgets[0],
+      value: undefined,
+      binding: { source: 'opensolarpi' as const, path: 'totals.pv_power_w' },
+    };
+    const widgets = [bound, doc.widgets[1]];
+    const staleLive: LiveData = { mode: 'opensolarpi', snapshot: DEMO_SNAPSHOT, fetchedAt: Date.now(), status: 'stale' };
+    expect(flowLineSourceStale(line, widgets, staleLive, true)).toBe(true);
+    expect(flowLineSourceHasPower(line, widgets, staleLive, true)).toBe(false);
+    expect(flowLineLabelText(line, 0, 'active', { hasPower: false, stale: true })).toBe('—');
+    expect(flowLineLabelText({ ...line, label: 'DC BUS' }, 0, 'active', { hasPower: false, stale: true })).toBe('DC BUS · —');
+    const liveLive: LiveData = { mode: 'opensolarpi', snapshot: DEMO_SNAPSHOT, fetchedAt: Date.now(), status: 'live' };
+    expect(flowLineSourceStale(line, widgets, liveLive, true)).toBe(false);
+    expect(flowLineSourceHasPower(line, widgets, liveLive, true)).toBe(true);
+    expect(flowLineWatts(line, widgets, liveLive, true)).toBe(10400);
+    expect(flowLineLabelText(line, 10400, 'active', { hasPower: true, stale: false })).toBe('10.40 kW');
+    // A binding that resolves to nothing is stale too, never a number.
+    const missing = {
+      ...doc.widgets[0],
+      value: undefined,
+      binding: { source: 'opensolarpi' as const, path: 'totals.nope' },
+    };
+    expect(flowLineSourceStale(line, [missing, doc.widgets[1]], liveLive, true)).toBe(true);
+    // A percent binding (SoC) is not a power, so it never supplies one.
+    const soc = {
+      ...doc.widgets[0],
+      value: undefined,
+      binding: { source: 'opensolarpi' as const, path: 'totals.battery_soc_pct' },
+    };
+    expect(flowLineSourceHasPower(line, [soc, doc.widgets[1]], liveLive, true)).toBe(false);
   });
 });
 
