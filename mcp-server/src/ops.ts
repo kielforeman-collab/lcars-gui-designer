@@ -229,6 +229,8 @@ export const WIDGET_FIELD_NAMES = new Set([
   'flowLineColor',
   'flowLineAltColor',
   'flowLineAlternateColors',
+  // Group wrapper (mini-plan Phase 3).
+  'groupChildren',
   'stripItems',
   'showClock',
   'fontSize',

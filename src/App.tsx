@@ -43,6 +43,12 @@ import {
 } from './types/lcars';
 import { alignRects, clampRect, createWidgetId, distributeRects, duplicateOffsetSlot, findOpenSlot, mergeRect, shiftRectEighths } from './utils/grid';
 import {
+  canGroupSelection,
+  createGroupWidget,
+  duplicateGroupWidgets,
+  remapPastedGroupChildren,
+} from './utils/groups';
+import {
   hasExternalChange,
   isFileSyncSupported,
   pickLayoutFile,
@@ -345,11 +351,27 @@ export default function App() {
     [doc.widgets, doc.config, handleDropNewWidget]
   );
 
-  /** Duplicate-with-offset (§4.3): one cell down-right when free, else the first open slot. */
+  /** Duplicate-with-offset (§4.3): one cell down-right when free, else the first open slot.
+   *  Duplicating a group clones the frame and every child with it,
+   *  remapping flow-line endpoints inside the clone (Phase 3). */
   const handleDuplicateWidget = useCallback(
     (id: string) => {
       const source = doc.widgets.find((w) => w.id === id);
       if (!source) return;
+      if (source.type === 'group') {
+        const { clones, newGroupId } = duplicateGroupWidgets(
+          source,
+          doc.widgets,
+          doc.config,
+        );
+        commitDocument({
+          ...doc,
+          widgets: [...doc.widgets, ...clones],
+        });
+        setSelectedIds([newGroupId]);
+        triggerTone('confirm');
+        return;
+      }
       const slot = duplicateOffsetSlot(doc.widgets, source, doc.config);
       const newId = createWidgetId(source.type);
       const clone: LcarsWidget = {
@@ -372,9 +394,25 @@ export default function App() {
     (ids: string[]) => {
       let nextDoc = doc;
       const newIds: string[] = [];
+      // Children of a group duplicated in this same call are cloned
+      // with the group — duplicating them again would fork the
+      // membership, leaving two groups pointing at different copies.
+      const skipAsGroupChild = new Set<string>();
       for (const id of ids) {
+        if (skipAsGroupChild.has(id)) continue;
         const source = nextDoc.widgets.find((w) => w.id === id);
         if (!source) continue;
+        if (source.type === 'group') {
+          const { clones, newGroupId } = duplicateGroupWidgets(
+            source,
+            nextDoc.widgets,
+            nextDoc.config,
+          );
+          for (const cid of source.groupChildren ?? []) skipAsGroupChild.add(cid);
+          nextDoc = { ...nextDoc, widgets: [...nextDoc.widgets, ...clones] };
+          newIds.push(newGroupId);
+          continue;
+        }
         const slot = duplicateOffsetSlot(nextDoc.widgets, source, nextDoc.config);
         const newId = createWidgetId(source.type);
         const clone: LcarsWidget = {
@@ -397,11 +435,66 @@ export default function App() {
   const handleDeleteWidgets = useCallback(
     (ids: string[]) => {
       if (ids.length === 0) return;
+      // Deleting a group deletes the frame only — its children stay on
+      // the canvas at their current positions (Ungroup does the same
+      // without deleting). Deleting a child also drops it from its
+      // parent's child list, so no group is left pointing at a
+      // missing widget.
+      const nextWidgets = doc.widgets
+        .filter((w) => !ids.includes(w.id))
+        .map((w) =>
+          w.type === 'group' && w.groupChildren
+            ? {
+                ...w,
+                groupChildren: w.groupChildren.filter((cid) => !ids.includes(cid)),
+              }
+            : w,
+        );
       commitDocument({
         ...doc,
-        widgets: doc.widgets.filter((w) => !ids.includes(w.id)),
+        widgets: nextWidgets,
       });
       setSelectedIds((cur) => cur.filter((id) => !ids.includes(id)));
+      triggerTone('tick');
+    },
+    [doc, commitDocument, triggerTone]
+  );
+
+  /** Group the selection (mini-plan Phase 3): a new group widget whose
+   *  children are the selected widgets. The Inspector disables the
+   *  button when the selection can't group, so the guard here is a
+   *  backstop for the Ctrl+G shortcut. */
+  const handleGroupWidgets = useCallback(
+    (ids: string[]) => {
+      const check = canGroupSelection(doc.widgets, ids);
+      if (!check.ok) return;
+      const id = createWidgetId('group');
+      const group = createGroupWidget(id, 'GROUP', ids, doc.widgets, doc.config);
+      commitDocument({
+        ...doc,
+        widgets: [...doc.widgets, group],
+      });
+      setSelectedIds([id]);
+      triggerTone('confirm');
+    },
+    [doc, commitDocument, triggerTone]
+  );
+
+  /** Ungroup: the frame goes away, the children stay exactly where
+   *  they are — then they are the selection, so they can be regrouped
+   *  or moved on. */
+  const handleUngroupWidget = useCallback(
+    (id: string) => {
+      const group = doc.widgets.find((w) => w.id === id);
+      if (!group || group.type !== 'group') return;
+      const children = [...(group.groupChildren ?? [])].filter((cid) =>
+        doc.widgets.some((w) => w.id === cid),
+      );
+      commitDocument({
+        ...doc,
+        widgets: doc.widgets.filter((w) => w.id !== id),
+      });
+      setSelectedIds(children);
       triggerTone('tick');
     },
     [doc, commitDocument, triggerTone]
@@ -453,16 +546,25 @@ export default function App() {
       }
     }
     if (!widgets || widgets.length === 0) return;
-    const clones: LcarsWidget[] = widgets.map((w) => ({
-      ...JSON.parse(JSON.stringify(w)),
-      id: createWidgetId(w.type),
-    }));
-    const minCol = Math.min(...clones.map((w) => w.col));
-    const minRow = Math.min(...clones.map((w) => w.row));
-    const spanCol = Math.max(...clones.map((w) => w.col + w.colSpan - 1)) - minCol + 1;
-    const spanRow = Math.max(...clones.map((w) => w.row + w.rowSpan - 1)) - minRow + 1;
+    const idMap = new Map<string, string>();
+    const clones: LcarsWidget[] = widgets.map((w) => {
+      const newId = createWidgetId(w.type);
+      idMap.set(w.id, newId);
+      return {
+        ...JSON.parse(JSON.stringify(w)),
+        id: newId,
+      };
+    });
+    // A pasted group's children point at the pasted clones, not the
+    // originals (Phase 3) — children that were not in the pasted set
+    // are dropped from the group.
+    const remapped = remapPastedGroupChildren(clones, idMap);
+    const minCol = Math.min(...remapped.map((w) => w.col));
+    const minRow = Math.min(...remapped.map((w) => w.row));
+    const spanCol = Math.max(...remapped.map((w) => w.col + w.colSpan - 1)) - minCol + 1;
+    const spanRow = Math.max(...remapped.map((w) => w.row + w.rowSpan - 1)) - minRow + 1;
     const slot = findOpenSlot(doc.widgets, spanCol, spanRow, doc.config);
-    const placed = clones.map((w) => ({
+    const placed = remapped.map((w) => ({
       ...w,
       col: slot.col + (w.col - minCol),
       row: slot.row + (w.row - minRow),
@@ -708,6 +810,14 @@ export default function App() {
         handleDuplicateWidgets(selectedIds);
         return;
       }
+      if (mod && e.key.toLowerCase() === 'g' && selectedIds.length > 1 && !isPreview) {
+        // Group the selection (mini-plan Phase 3). The handler itself
+        // refuses selections that can't group (a group, or an
+        // already-grouped widget), so this is a no-op there.
+        e.preventDefault();
+        handleGroupWidgets(selectedIds);
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0 && !isPreview) {
         e.preventDefault();
         handleDeleteWidgets(selectedIds);
@@ -745,6 +855,7 @@ export default function App() {
     handleRedo,
     handleDuplicateWidgets,
     handleDeleteWidgets,
+    handleGroupWidgets,
     handleCopyWidgets,
     handlePasteWidgets,
     handleMoveWidgets,
@@ -1220,6 +1331,8 @@ export default function App() {
             onAlignWidgets={handleAlignWidgets}
             onDistributeWidgets={handleDistributeWidgets}
             onReorderWidget={handleReorderWidget}
+            onGroupWidgets={handleGroupWidgets}
+            onUngroupWidget={handleUngroupWidget}
           />
         )}
       </div>

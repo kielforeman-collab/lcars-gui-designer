@@ -35,6 +35,7 @@ import {
   type FlowLineBox,
 } from './powerFlow';
 import { describeSubGridOffset } from './grid';
+import { groupChildren, groupFrameRect } from './groups';
 import {
   ResolvedTypography,
   resolveTypography,
@@ -107,9 +108,15 @@ function renderWidgetHtml(w: LcarsWidget, doc: LayoutDocument): string {
   const theme = resolveTheme(doc.config);
   const color = resolveColor(theme, w.color);
   const secColor = resolveColor(theme, w.secondaryColor ?? 'accent');
+  // Group wrapper (mini-plan Phase 3): the frame is derived from the
+  // children, so the export positions it where the canvas shows it —
+  // not at the stored rect, which goes stale when a child moves.
+  const frameRect =
+    w.type === 'group' ? groupFrameRect(w, doc.widgets, doc.config) : null;
+  const gw = frameRect ? { ...w, ...frameRect } : w;
   // Phase 4 (§4.3): padding is an inner inset, opacity a multiplier —
   // both ride on the positioned root element so canvas and export agree.
-  const posStyle = `grid-column:${w.col} / span ${w.colSpan};grid-row:${w.row} / span ${w.rowSpan};padding:${w.padding ?? 0}px;opacity:${w.opacity ?? 1};`;
+  const posStyle = `grid-column:${gw.col} / span ${gw.colSpan};grid-row:${gw.row} / span ${gw.rowSpan};padding:${w.padding ?? 0}px;opacity:${w.opacity ?? 1};`;
   const t = resolveTypography(w);
   // Zone-fill label size (bar/text-bar/heading): capitals fill
   // fontSizePercent% of the widget's pixel height in the export grid.
@@ -773,6 +780,22 @@ ${footerHtml}
     </div>`;
     }
 
+    case 'group': {
+      // Group wrapper (mini-plan Phase 3): a dashed frame with a label
+      // tab, at the derived frame rect (posStyle already uses it). The
+      // children render as their own grid items above this frame, the
+      // same as on the canvas. A dangling child is a comment, never a
+      // silent drop and never a crash.
+      const children = groupChildren(w, doc.widgets);
+      const missing = (w.groupChildren ?? []).filter(
+        (id) => !doc.widgets.some((cand) => cand.id === id),
+      );
+      return `    <div class="lcars-group" style="${posStyle}position:relative;border:2px dashed ${color};border-radius:10px;">
+      <div style="position:absolute;top:-11px;left:12px;background:${theme.background};color:${color};border:1px solid ${color};border-radius:4px;padding:0 8px;font-family:Antonio,sans-serif;font-weight:700;font-size:${t.label}px;letter-spacing:1px;white-space:nowrap;">${escapeHtml(w.label || 'GROUP')}${children.length > 0 ? ` · ${children.length}` : ' · EMPTY'}</div>${missing.length > 0 ? `
+      <!-- group ${w.id}: ${missing.length} missing child(ren): ${missing.join(', ')} -->` : ''}
+    </div>`;
+    }
+
     case 'hero-readout': {
       return `    <div class="lcars-panel"${bindingAttr(w.binding)} style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
@@ -809,9 +832,15 @@ ${clockHtml}
 export function exportToStandaloneHtml(doc: LayoutDocument): string {
   const theme = resolveTheme(doc.config);
   // Hidden widgets (§4.3) are excluded from exports but kept in the document.
+  // A group is measured by its derived frame (Phase 3), so the
+  // sub-grid annotation describes the frame the export shows.
   const widgetsHtml = doc.widgets
     .filter((w) => !w.hidden)
-    .map((w) => withSubGridAttr(renderWidgetHtml(w, doc), w))
+    .map((w) => {
+      const eff =
+        w.type === 'group' ? { ...w, ...groupFrameRect(w, doc.widgets, doc.config) } : w;
+      return withSubGridAttr(renderWidgetHtml(w, doc), eff);
+    })
     .join('\n');
 
   return `<!DOCTYPE html>
@@ -1267,6 +1296,14 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       if (w.flowLineAltColor) lines.push(`          alt_color: ${w.flowLineAltColor}`);
       if (w.flowLineAlternateColors != null) lines.push(`          alternate_colors: ${w.flowLineAlternateColors ? 'true' : 'false'}`);
       if (w.animated != null) lines.push(`          animated: ${w.animated ? 'true' : 'false'}`);
+    }
+    if (w.type === 'group') {
+      // Group wrapper (mini-plan Phase 3): the child ids, emitted
+      // explicitly so the membership is not silently dropped (HA has
+      // no native group card — the frame is a visual container).
+      lines.push(`        group:`);
+      lines.push(`          children: [${(w.groupChildren ?? []).join(', ')}]`);
+      if (w.locked != null) lines.push(`          locked: ${w.locked ? 'true' : 'false'}`);
     }
     if (w.type === 'hero-readout') {
       lines.push(`        value: ${w.value ?? 0}`);

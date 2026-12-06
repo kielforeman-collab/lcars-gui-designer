@@ -2653,6 +2653,37 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
       return null;
     }
 
+    case 'group': {
+      // Mini-plan Phase 3: the group frame. The children are separate
+      // grid cells rendered above this frame (CanvasStage forces the
+      // group cell to a low z-index), so the frame is just a border
+      // with a label tab overlapping its top edge — the tab sits on
+      // the padding the derived frame leaves around the children, so
+      // it never covers a child. The frame is pointer-transparent
+      // here; the CanvasStage cell div owns the drag/click handling.
+      const childCount = (widget.groupChildren ?? []).length;
+      return (
+        <div className="w-full h-full relative select-none pointer-events-none">
+          <div
+            className="absolute inset-0 rounded-[10px] border-2 border-dashed"
+            style={{ borderColor: primary }}
+          />
+          <div
+            className="absolute -top-[11px] left-3 px-2 py-px rounded font-lcars font-bold tracking-widest whitespace-nowrap"
+            style={{
+              backgroundColor: theme.background,
+              color: primary,
+              fontSize: Math.max(11, typo.label),
+              border: `1px solid ${primary}`,
+            }}
+          >
+            {widget.label || 'GROUP'}
+            {childCount > 0 ? ` · ${childCount}` : ' · EMPTY'}
+          </div>
+        </div>
+      );
+    }
+
     case 'hero-readout': {
       return <HeroReadoutWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
     }

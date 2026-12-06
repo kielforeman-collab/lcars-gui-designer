@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
+import { LAYOUT_TEMPLATES } from '../../src/data/templates';
 import { buildMcpServer } from '../src/server.js';
 import { LayoutFileStore } from '../src/store.js';
 
@@ -158,5 +159,74 @@ describe('MCP server end-to-end', () => {
     expect(
       (themes.themes as { id: string }[]).some((t) => t.id === 'picard'),
     ).toBe(true);
+  });
+
+  it('patches a group\'s children (mini-plan Phase 3)', async () => {
+    // Seed a layout with two buttons and an empty group, then patch
+    // the membership over MCP — groups are patchable widget types, so
+    // groupChildren validates against the field list and the v2
+    // schema, and the change lands on disk.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-mcp-group-'));
+    const doc = JSON.parse(JSON.stringify(LAYOUT_TEMPLATES[0].document)) as {
+      widgets: Record<string, unknown>[];
+    };
+    doc.widgets = [
+      {
+        id: 'btn-a',
+        type: 'button',
+        label: 'A',
+        col: 1,
+        row: 1,
+        colSpan: 2,
+        rowSpan: 1,
+        color: 'primary',
+      },
+      {
+        id: 'btn-b',
+        type: 'button',
+        label: 'B',
+        col: 3,
+        row: 1,
+        colSpan: 2,
+        rowSpan: 1,
+        color: 'primary',
+      },
+      {
+        id: 'group-1',
+        type: 'group',
+        label: 'GROUP',
+        col: 1,
+        row: 1,
+        colSpan: 4,
+        rowSpan: 1,
+        color: 'primary',
+        groupChildren: [],
+      },
+    ];
+    fs.writeFileSync(
+      path.join(dir, 'current.lcars.json'),
+      JSON.stringify(doc),
+    );
+    const store = new LayoutFileStore(dir);
+    const server = buildMcpServer(store);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    const updated = await call(client, 'lcars_update_widget', {
+      id: 'group-1',
+      patch: { groupChildren: ['btn-a', 'btn-b'] },
+    });
+    expect(updated.ok).toBe(true);
+    const onDisk = JSON.parse(
+      fs.readFileSync(path.join(dir, 'current.lcars.json'), 'utf8'),
+    ) as { widgets: { id: string; groupChildren?: string[] }[] };
+    expect(
+      onDisk.widgets.find((w) => w.id === 'group-1')?.groupChildren,
+    ).toEqual(['btn-a', 'btn-b']);
+    void store;
   });
 });
