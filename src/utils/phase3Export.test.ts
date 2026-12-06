@@ -105,7 +105,16 @@ describe('Phase 3 HTML export', () => {
     expect(html).toContain('4.82 kW');
     expect(html).toContain('0 W');
     expect(html).toContain('STANDBY');
-    expect(html).toContain('lcars-flow-dash');
+    // The animation is SMIL now (one animate per animated edge, with a
+    // per-edge period), not the old CSS class: solar→inverter 4820 W
+    // → 6.8 px line → 7/14 dashes, 21 px period.
+    expect(html).toContain('stroke-dasharray="7 14"');
+    expect(html).toContain('to="-21"');
+    // inverter→home/battery 3580 W → 6.3 px line → 6/12 dashes.
+    expect(html).toContain('stroke-dasharray="6 12"');
+    expect(html).toContain('to="-18"');
+    expect(html).toContain('<animate attributeName="stroke-dashoffset"');
+    expect(html).not.toContain('lcars-flow-dash');
     // No silent drops: node data must appear, not "undefined".
     expect(html).not.toContain('undefined');
   });
@@ -125,6 +134,18 @@ describe('Phase 3 HTML export', () => {
     // their own markers: 3580 W → 38.3 px line → 102 px arrow each.
     expect(html).toMatch(/id="pf-arrow-pf-diagram-inverter-home"[^>]*markerWidth="102"/);
     expect(html).toMatch(/id="pf-arrow-pf-diagram-inverter-battery"[^>]*markerWidth="102"/);
+  });
+
+  it('scales the dash pattern with the edge width at +32 px extra', () => {
+    // 4820 W, +32 extra → 38.8 px line → 39/78 dashes, 117 px period,
+    // so the round caps can no longer close the gaps and the animation
+    // stays visible at the max width.
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    pf!.flowWidthExtra = 32;
+    const html = exportToStandaloneHtml(doc);
+    expect(html).toContain('stroke-dasharray="39 78"');
+    expect(html).toContain('to="-117"');
   });
 
   it('omits all arrowheads when show arrow is off', () => {
@@ -152,9 +173,10 @@ describe('Phase 3 HTML export', () => {
     expect(html).toContain('2.68 kW');
     expect(html).toContain('2.54 kW');
     // Alternating dashes: each animated edge draws its alt-colour
-    // overlay as well as the solid base line.
-    const dashUses = html.split('lcars-flow-dash').length - 1;
-    expect(dashUses).toBeGreaterThanOrEqual(4); // 3 overlays + the CSS rule
+    // overlay as well as the solid base line — one SMIL animate per
+    // animated edge (solar→inverter, inverter→home, inverter→battery).
+    const dashUses = html.split('<animate attributeName="stroke-dashoffset"').length - 1;
+    expect(dashUses).toBe(3);
   });
 
   it('renders the hero readout at 64 px with its unit and direction', () => {

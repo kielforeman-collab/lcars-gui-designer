@@ -520,6 +520,25 @@ describe('flow-line exporters', () => {
     expect(html).toContain('markerWidth="103"');
   });
 
+  it('scales the dash pattern just past the 6 px gap-closure point', () => {
+    // 4820 W, zero extra → 6.8 px line: already past the width where
+    // a fixed 6 6 pattern closes its gaps, so the dashes scale to 7/14.
+    const html = exportToStandaloneHtml(flowLineDoc());
+    expect(html).toContain('stroke-dasharray="7 14"');
+    expect(html).toContain('to="-21"');
+  });
+
+  it('scales the dash pattern with the line width at +32 px extra', () => {
+    // 4820 W, +32 extra → 38.8 px line → 39/78 dashes, 117 px period,
+    // so the round caps can no longer close the gaps and the animation
+    // stays visible at the max width.
+    const doc = flowLineDoc();
+    doc.widgets[2].flowLineWidthExtra = 32;
+    const html = exportToStandaloneHtml(doc);
+    expect(html).toContain('stroke-dasharray="39 78"');
+    expect(html).toContain('to="-117"');
+  });
+
   it('omits the arrowhead entirely when show arrow is off', () => {
     // The scaled-up arrow can look odd at big widths — off means a
     // clean line: no marker, no marker-end, but the line still draws.

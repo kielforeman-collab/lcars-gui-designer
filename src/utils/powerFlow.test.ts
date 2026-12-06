@@ -7,6 +7,7 @@ import {
   edgeFlowWatts,
   fitStateLine,
   flowArrowSize,
+  flowDashPattern,
   flowEdgeDuration,
   flowEdgeWidth,
   formatPower,
@@ -89,6 +90,42 @@ describe('flow arrow size', () => {
     for (const w of [21, 30, 41]) {
       const tipOverhang = (3 / 14) * flowArrowSize(w);
       expect(tipOverhang).toBeGreaterThan(w / 2);
+    }
+  });
+});
+
+describe('flow dash pattern', () => {
+  it('stays exactly 6 6 below 6 px (thin lines do not change)', () => {
+    expect(flowDashPattern(0)).toEqual({ dash: 6, gap: 6, period: 12 });
+    expect(flowDashPattern(3)).toEqual({ dash: 6, gap: 6, period: 12 });
+    expect(flowDashPattern(5)).toEqual({ dash: 6, gap: 6, period: 12 });
+  });
+
+  it('scales with the line width at and above 6 px', () => {
+    expect(flowDashPattern(6)).toEqual({ dash: 6, gap: 12, period: 18 });
+    expect(flowDashPattern(9)).toEqual({ dash: 9, gap: 18, period: 27 });
+    expect(flowDashPattern(41)).toEqual({ dash: 41, gap: 82, period: 123 });
+  });
+
+  it('always leaves a visible gap: round caps eat one line width of it', () => {
+    // A dashed stroke with round caps extends each dash by width/2
+    // on each end, so the visible gap is gap − width. Below 6 px the
+    // fixed 6 6 pattern leaves 6 − width; at 6 px and above the gap
+    // is twice the dash, so the visible gap is a full line width.
+    for (const w of [3, 5, 6, 9, 13, 20, 30, 41]) {
+      const { gap } = flowDashPattern(w);
+      expect(gap - w).toBeGreaterThan(0);
+    }
+    for (const w of [6, 9, 13, 20, 30, 41]) {
+      const { gap } = flowDashPattern(w);
+      expect(gap - w).toBe(w);
+    }
+  });
+
+  it('period is always dash + gap, so one cycle is one seamless loop', () => {
+    for (const w of [0, 3, 6, 9, 13, 20, 30, 41]) {
+      const { dash, gap, period } = flowDashPattern(w);
+      expect(period).toBe(dash + gap);
     }
   });
 });

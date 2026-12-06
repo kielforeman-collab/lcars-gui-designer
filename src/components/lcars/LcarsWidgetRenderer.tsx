@@ -31,6 +31,7 @@ import {
   POWER_FLOW_STRING_BAR_H,
   fitStateLine,
   flowArrowSize,
+  flowDashPattern,
   formatPower,
   formatSecondary,
   inverterSpecForModel,
@@ -940,6 +941,11 @@ const PowerFlowWidget: React.FC<{
             );
             const animate = widget.animated && edge.animated !== false && duration != null;
             const alternate = widget.flowAlternateColors !== false;
+            // The dash pattern scales with the edge width
+            // (flowDashPattern): a fixed 6 6 pattern with round caps
+            // closes its gaps entirely once the line is 6 px wide, and
+            // the animation vanishes into a solid line.
+            const dash = flowDashPattern(edgeW);
             return (
               <g key={`${edge.from}-${edge.to}-${idx}`} opacity={idle ? 0.35 : 1}>
                 <path
@@ -949,7 +955,7 @@ const PowerFlowWidget: React.FC<{
                   strokeWidth={edgeW}
                   strokeLinejoin="round"
                   strokeLinecap="round"
-                  strokeDasharray={animate && !alternate ? '6 6' : undefined}
+                  strokeDasharray={animate && !alternate ? `${dash.dash} ${dash.gap}` : undefined}
                   markerEnd={
                     widget.flowShowArrow !== false
                       ? `url(#pf-arrow-${widget.id}-${edge.from}-${edge.to})`
@@ -960,7 +966,7 @@ const PowerFlowWidget: React.FC<{
                     <animate
                       attributeName="stroke-dashoffset"
                       from="0"
-                      to="-12"
+                      to={`-${dash.period}`}
                       dur={`${duration}s`}
                       repeatCount="indefinite"
                     />
@@ -974,12 +980,12 @@ const PowerFlowWidget: React.FC<{
                     strokeWidth={edgeW}
                     strokeLinejoin="round"
                     strokeLinecap="round"
-                    strokeDasharray="6 6"
+                    strokeDasharray={`${dash.dash} ${dash.gap}`}
                   >
                     <animate
                       attributeName="stroke-dashoffset"
                       from="0"
-                      to="-12"
+                      to={`-${dash.period}`}
                       dur={`${duration}s`}
                       repeatCount="indefinite"
                     />
