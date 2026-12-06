@@ -343,9 +343,12 @@ export interface LcarsWidget {
   // Power-flow flow lines: `flowWidthExtra` adds px to every edge
   // (default 0; the base is 3 px at rest, 9 px at reference power), and
   // `flowAlternateColors` alternates the animated dashes between the
-  // kind colour and a second accent (default on).
+  // kind colour and a second accent (default on). `flowShowArrow`
+  // hides the arrowhead entirely (default on) — at big widths the
+  // scaled-up arrow can look odd, so a clean line is an option.
   flowWidthExtra?: number;
   flowAlternateColors?: boolean;
+  flowShowArrow?: boolean;
   // Per-string solar graphs: `stringGraphs` shows a little bar per MPPT
   // string inside solar nodes (default on); `hiddenStrings` lists the
   // string indexes (0-based) toggled off. The count follows the data
@@ -396,6 +399,9 @@ export interface LcarsWidget {
   // Alternate the animated dashes between the base and alt colours
   // (default on — same as the old power-flow widget).
   flowLineAlternateColors?: boolean;
+  // Hide the arrowhead entirely (default on) — at big widths the
+  // scaled-up arrow can look odd, so a clean line is an option.
+  flowLineShowArrow?: boolean;
 
   // Group wrapper (mini-plan Phase 3). A group holds `children` —
   // the ids of the widgets inside it. Any first-class component can

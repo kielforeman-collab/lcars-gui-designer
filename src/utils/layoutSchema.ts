@@ -334,6 +334,7 @@ const widgetSchema = z.object({
   // all optional, so old documents load unchanged.
   flowWidthExtra: z.number().min(0).max(32).optional(),
   flowAlternateColors: z.boolean().optional(),
+  flowShowArrow: z.boolean().optional(),
   stringGraphs: z.boolean().optional(),
   hiddenStrings: z.array(z.number().int().min(0).max(15)).optional(),
 
@@ -369,6 +370,7 @@ const widgetSchema = z.object({
   flowLineColor: colorTokenSchema.optional(),
   flowLineAltColor: colorTokenSchema.optional(),
   flowLineAlternateColors: z.boolean().optional(),
+  flowLineShowArrow: z.boolean().optional(),
 
   // Group wrapper (mini-plan Phase 3): the ids of the widgets inside
   // the group. All optional and additive — old documents load

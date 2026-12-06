@@ -882,30 +882,34 @@ const PowerFlowWidget: React.FC<{
                 edges at different widths (inverter → home and
                 inverter → battery), and the arrowhead scales with its
                 own edge's line width — a shared marker would size one
-                of them wrong. */}
-            {layout.edges.map((laid) => {
-              const fromNode = nodes.find((n) => n.id === laid.edge.from);
-              const kindColor = resolveColor(
-                theme,
-                POWER_FLOW_KIND_COLORS[fromNode?.kind ?? 'solar'],
-              );
-              const size = flowArrowSize(laid.width);
-              return (
-                <marker
-                  key={`arrow-${laid.edge.from}-${laid.edge.to}`}
-                  id={`pf-arrow-${widget.id}-${laid.edge.from}-${laid.edge.to}`}
-                  viewBox="0 0 14 14"
-                  refX="11"
-                  refY="7"
-                  markerWidth={size}
-                  markerHeight={size}
-                  markerUnits="userSpaceOnUse"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 0 L 14 7 L 0 14 z" fill={kindColor} />
-                </marker>
-              );
-            })}
+                of them wrong. `flowShowArrow: false` hides the
+                arrowheads entirely (default on): at big widths the
+                scaled-up arrow can look odd, so a clean line is an
+                option. */}
+            {widget.flowShowArrow !== false &&
+              layout.edges.map((laid) => {
+                const fromNode = nodes.find((n) => n.id === laid.edge.from);
+                const kindColor = resolveColor(
+                  theme,
+                  POWER_FLOW_KIND_COLORS[fromNode?.kind ?? 'solar'],
+                );
+                const size = flowArrowSize(laid.width);
+                return (
+                  <marker
+                    key={`arrow-${laid.edge.from}-${laid.edge.to}`}
+                    id={`pf-arrow-${widget.id}-${laid.edge.from}-${laid.edge.to}`}
+                    viewBox="0 0 14 14"
+                    refX="11"
+                    refY="7"
+                    markerWidth={size}
+                    markerHeight={size}
+                    markerUnits="userSpaceOnUse"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 0 L 14 7 L 0 14 z" fill={kindColor} />
+                  </marker>
+                );
+              })}
           </defs>
 
           {/* Edges under the nodes. Animated flow reads as moving
@@ -936,7 +940,11 @@ const PowerFlowWidget: React.FC<{
                   strokeLinejoin="round"
                   strokeLinecap="round"
                   strokeDasharray={animate && !alternate ? '6 6' : undefined}
-                  markerEnd={`url(#pf-arrow-${widget.id}-${edge.from}-${edge.to})`}
+                  markerEnd={
+                    widget.flowShowArrow !== false
+                      ? `url(#pf-arrow-${widget.id}-${edge.from}-${edge.to})`
+                      : undefined
+                  }
                 >
                   {animate && !alternate && (
                     <animate
