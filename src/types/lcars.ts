@@ -58,6 +58,7 @@ export type WidgetType =
   | 'blockquote'
   | 'power-flow'
   | 'power-node'
+  | 'flow-line'
   | 'hero-readout'
   | 'status-strip';
 
@@ -231,6 +232,18 @@ export type PowerFlowPreset = 'solar-home' | 'solar-battery' | 'grid-tied';
 export type PowerNodeRole = 'source' | 'sink' | 'storage' | 'converter';
 
 /**
+ * Flow line (mini-plan Phase 2). A flow line is a first-class component
+ * that connects two widgets: it references them by id and attaches to a
+ * connector face (a face midpoint — same rule as the old power-flow
+ * widget, so a taller node still connects exactly at its edge) on each.
+ * The line follows its endpoints: moving or resizing either widget
+ * re-routes it. Deleting an endpoint leaves a dangling line that warns,
+ * never an error. Flow power comes from the source (from) widget's
+ * value — lines carry no power of their own.
+ */
+export type FlowLineFace = 'top' | 'bottom' | 'left' | 'right';
+
+/**
  * Status Strip item (Phase 3, §3.4). Reuses the StatusListItem shape:
  * label + value + severity status + colour token. The strip shows at most
  * 4 items and never becomes an alarm list (see §5.3).
@@ -360,6 +373,27 @@ export interface LcarsWidget {
   powerNodeShowStrings?: boolean;
   powerNodeShowGraph?: boolean;
   powerNodeShowState?: boolean;
+
+  // Flow line (mini-plan Phase 2). A standalone line connecting two
+  // widgets by id, attached to a connector face on each. It is rendered
+  // as an overlay spanning the endpoints (see CanvasStage), not inside
+  // its own grid cell — its stored col/row is only the fallback position
+  // for the dangling-endpoint warning. Width/speed/colour follow the
+  // old power-flow edge rules; `flowLineDuration` overrides the derived
+  // animation cycle (seconds, unset = derive from power). Colours
+  // default from the source widget (its kind colours for a power node,
+  // else its own colour). `animated` is the shared master switch.
+  flowLineFrom?: string;
+  flowLineTo?: string;
+  flowLineFromFace?: FlowLineFace;
+  flowLineToFace?: FlowLineFace;
+  flowLineWidthExtra?: number; // extra px on top of the derived width
+  flowLineDuration?: number; // animation cycle in seconds; unset = derive
+  flowLineColor?: LcarsColorToken;
+  flowLineAltColor?: LcarsColorToken;
+  // Alternate the animated dashes between the base and alt colours
+  // (default on — same as the old power-flow widget).
+  flowLineAlternateColors?: boolean;
 
   // Status strip (Phase 3, §3.4). At most 4 items; `showClock` adds a live
   // clock as the last strip cell. Reuses the StatusListItem shape.

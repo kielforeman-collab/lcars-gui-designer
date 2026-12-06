@@ -117,6 +117,10 @@ export const WIDGET_TYPOGRAPHY_ROLES: Record<WidgetType, TypographyRole[]> = {
   'status-list': ['value', 'label'],
   'power-flow': ['value', 'label', 'sublabel'],
   'power-node': ['value', 'label', 'sublabel'],
+  // Flow line (mini-plan Phase 2): only its label text renders — the
+  // label role is the line label, sized from sublabel like the old
+  // power-flow edge labels.
+  'flow-line': ['label', 'sublabel'],
   'hero-readout': ['value', 'label', 'sublabel'],
   'status-strip': ['value', 'label'],
   'bullet-list': ['value', 'label'],
@@ -158,6 +162,9 @@ export const DEFAULT_ROLE_SIZES: Record<WidgetType, Required<RoleSizes>> = {
   // Generic power node (mini-plan Phase 1): same sizes as a power-flow
   // node, so a node split out of a diagram keeps its look.
   'power-node': { value: 30, label: 16, sublabel: 14 },
+  // Flow line (mini-plan Phase 2): label text at the old edge-label
+  // size (14 px sublabel); value unused.
+  'flow-line': { value: 30, label: 16, sublabel: 14 },
   'hero-readout': { value: 64, label: 16, sublabel: 14 },
   'status-strip': { value: 16, label: 16, sublabel: 14 },
   'bullet-list': { value: 14, label: 12, sublabel: 12 },

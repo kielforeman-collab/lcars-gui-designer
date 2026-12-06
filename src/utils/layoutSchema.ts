@@ -90,6 +90,7 @@ const widgetTypeSchema = z.enum([
   'blockquote',
   'power-flow',
   'power-node',
+  'flow-line',
   'hero-readout',
   'status-strip',
 ]);
@@ -349,6 +350,21 @@ const widgetSchema = z.object({
   powerNodeShowStrings: z.boolean().optional(),
   powerNodeShowGraph: z.boolean().optional(),
   powerNodeShowState: z.boolean().optional(),
+
+  // Flow line (mini-plan Phase 2): a standalone line connecting two
+  // widgets by id, attached to a connector face on each. All optional
+  // and additive — old documents load unchanged. Width extra is px
+  // (0–4, same range as the old widget's flowWidthExtra); duration is
+  // the animation cycle in seconds (0.2–10, unset = derive from power).
+  flowLineFrom: z.string().optional(),
+  flowLineTo: z.string().optional(),
+  flowLineFromFace: z.enum(['top', 'bottom', 'left', 'right']).optional(),
+  flowLineToFace: z.enum(['top', 'bottom', 'left', 'right']).optional(),
+  flowLineWidthExtra: z.number().min(0).max(4).optional(),
+  flowLineDuration: z.number().min(0.2).max(10).optional(),
+  flowLineColor: colorTokenSchema.optional(),
+  flowLineAltColor: colorTokenSchema.optional(),
+  flowLineAlternateColors: z.boolean().optional(),
 
   // Status strip (Phase 3, §3.4)
   stripItems: z.array(statusStripItemSchema).max(STATUS_STRIP_MAX_ITEMS).optional(),

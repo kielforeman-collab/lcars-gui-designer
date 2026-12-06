@@ -1,4 +1,5 @@
 import type {
+  FlowLineFace,
   LcarsColorToken,
   LcarsWidget,
   PowerFlowEdge,
@@ -7,7 +8,7 @@ import type {
   PowerFlowNodeState,
   PowerFlowPreset,
 } from '../types/lcars';
-import { DEMO_SNAPSHOT, getPathValue } from './bindings';
+import { DEMO_SNAPSHOT, getPathValue, knownPathForBinding, resolveBinding, type LiveData } from './bindings';
 
 /**
  * Power-flow schematic model — Phase 3 (§3.1, §3.3, §3.4).
@@ -414,6 +415,303 @@ export function fitStateLine(
 }
 
 // ---------------------------------------------------------------------------
+// Flow line — a component, not an edge (mini-plan Phase 2)
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Flow line — a component, not an edge (mini-plan Phase 2)
+// ---------------------------------------------------------------------------
+
+/** Connector faces, in the order the Inspector lists them. */
+export const FLOW_LINE_FACES: { value: FlowLineFace; label: string }[] = [
+  { value: 'top', label: 'Top' },
+  { value: 'right', label: 'Right' },
+  { value: 'bottom', label: 'Bottom' },
+  { value: 'left', label: 'Left' },
+];
+
+/** A widget's pixel box on the canvas (or in an export). */
+export interface FlowLineBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** One straight leg of a routed line, for label placement. */
+export interface FlowLineLeg {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** The midpoint of a box face — the connector a line attaches to. */
+export function flowLineAnchor(box: FlowLineBox, face: FlowLineFace): { x: number; y: number } {
+  const cx = (box.x0 + box.x1) / 2;
+  const cy = (box.y0 + box.y1) / 2;
+  switch (face) {
+    case 'top':
+      return { x: cx, y: box.y0 };
+    case 'bottom':
+      return { x: cx, y: box.y1 };
+    case 'left':
+      return { x: box.x0, y: cy };
+    case 'right':
+      return { x: box.x1, y: cy };
+  }
+}
+
+/**
+ * Route one flow line between two boxes, attached to a connector face
+ * on each. Orthogonal, like the old power-flow edges: when both faces
+ * are horizontal (or both vertical) the line leaves each face
+ * perpendicular and bends once at the midpoint — a straight line when
+ * the anchors line up. When the faces are mixed (one horizontal, one
+ * vertical) it bends once at the corner, leaving the from-face first.
+ * The same route feeds the canvas overlay and the HTML export, so
+ * they agree; `layoutPowerFlow` routes its edges through here too.
+ */
+export function routeFlowLine(
+  fromBox: FlowLineBox,
+  toBox: FlowLineBox,
+  fromFace: FlowLineFace,
+  toFace: FlowLineFace,
+): { d: string; legs: FlowLineLeg[]; start: { x: number; y: number }; end: { x: number; y: number } } {
+  const start = flowLineAnchor(fromBox, fromFace);
+  const end = flowLineAnchor(toBox, toFace);
+  const fromHorizontal = fromFace === 'left' || fromFace === 'right';
+  const toHorizontal = toFace === 'left' || toFace === 'right';
+  const sx = start.x;
+  const sy = start.y;
+  const tx = end.x;
+  const ty = end.y;
+  if (fromHorizontal && toHorizontal) {
+    if (sy === ty) {
+      return { d: `M ${sx} ${sy} L ${tx} ${ty}`, legs: [{ x1: sx, y1: sy, x2: tx, y2: ty }], start, end };
+    }
+    const mx = (sx + tx) / 2;
+    return {
+      d: `M ${sx} ${sy} L ${mx} ${sy} L ${mx} ${ty} L ${tx} ${ty}`,
+      legs: [
+        { x1: sx, y1: sy, x2: mx, y2: sy },
+        { x1: mx, y1: sy, x2: mx, y2: ty },
+        { x1: mx, y1: ty, x2: tx, y2: ty },
+      ],
+      start,
+      end,
+    };
+  }
+  if (!fromHorizontal && !toHorizontal) {
+    if (sx === tx) {
+      return { d: `M ${sx} ${sy} L ${tx} ${ty}`, legs: [{ x1: sx, y1: sy, x2: tx, y2: ty }], start, end };
+    }
+    const my = (sy + ty) / 2;
+    return {
+      d: `M ${sx} ${sy} L ${sx} ${my} L ${tx} ${my} L ${tx} ${ty}`,
+      legs: [
+        { x1: sx, y1: sy, x2: sx, y2: my },
+        { x1: sx, y1: my, x2: tx, y2: my },
+        { x1: tx, y1: my, x2: tx, y2: ty },
+      ],
+      start,
+      end,
+    };
+  }
+  // Mixed faces: one corner, leaving the from-face first.
+  if (fromHorizontal) {
+    return {
+      d: `M ${sx} ${sy} L ${tx} ${sy} L ${tx} ${ty}`,
+      legs: [
+        { x1: sx, y1: sy, x2: tx, y2: sy },
+        { x1: tx, y1: sy, x2: tx, y2: ty },
+      ],
+      start,
+      end,
+    };
+  }
+  return {
+    d: `M ${sx} ${sy} L ${sx} ${ty} L ${tx} ${ty}`,
+    legs: [
+      { x1: sx, y1: sy, x2: sx, y2: ty },
+      { x1: sx, y1: ty, x2: tx, y2: ty },
+    ],
+    start,
+    end,
+  };
+}
+
+/**
+ * Route a flow line and place its label: the first candidate spot
+ * around the legs that clears both endpoint boxes (same rule as the
+ * old power-flow edges).
+ */
+export function layoutFlowLine(
+  fromBox: FlowLineBox,
+  toBox: FlowLineBox,
+  fromFace: FlowLineFace,
+  toFace: FlowLineFace,
+  label: string,
+  fontSize: number,
+): {
+  d: string;
+  legs: FlowLineLeg[];
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  labelX: number;
+  labelY: number;
+  labelAnchor: 'start' | 'end';
+} {
+  const routed = routeFlowLine(fromBox, toBox, fromFace, toFace);
+  const placed = placeEdgeLabel(routed.legs, label, fontSize, [fromBox, toBox]);
+  return { ...routed, labelX: placed.x, labelY: placed.y, labelAnchor: placed.anchor };
+}
+
+/** The endpoint widgets a flow line references, or null when missing. */
+export function flowLineEndpoints(
+  line: Pick<LcarsWidget, 'flowLineFrom' | 'flowLineTo'>,
+  widgets: LcarsWidget[],
+): { from: LcarsWidget | undefined; to: LcarsWidget | undefined } {
+  return {
+    from: widgets.find((w) => w.id === line.flowLineFrom),
+    to: widgets.find((w) => w.id === line.flowLineTo),
+  };
+}
+
+/**
+ * Reference check for a flow line. A dangling line (missing endpoint,
+ * or both ends on the same widget) warns, never errors — the line
+ * renders nothing on the canvas and the Inspector names the problem.
+ */
+export function flowLineReferencesValid(
+  line: Pick<LcarsWidget, 'flowLineFrom' | 'flowLineTo'>,
+  widgets: LcarsWidget[],
+): { valid: boolean; issues: string[] } {
+  const issues: string[] = [];
+  if (!line.flowLineFrom) issues.push('flow line has no source widget');
+  else if (!widgets.some((w) => w.id === line.flowLineFrom)) {
+    issues.push(`flow line references unknown source widget: ${line.flowLineFrom}`);
+  }
+  if (!line.flowLineTo) issues.push('flow line has no target widget');
+  else if (!widgets.some((w) => w.id === line.flowLineTo)) {
+    issues.push(`flow line references unknown target widget: ${line.flowLineTo}`);
+  }
+  if (
+    line.flowLineFrom &&
+    line.flowLineTo &&
+    line.flowLineFrom === line.flowLineTo
+  ) {
+    issues.push('flow line connects a widget to itself');
+  }
+  return { valid: issues.length === 0, issues };
+}
+
+/**
+ * Flow power (W) for a line, from its source widget's value — lines
+ * carry no power of their own. Same live rules as a power node: a
+ * bound source follows its binding in preview (unavailable → 0 W, so
+ * the line dims instead of showing a frozen number); a percent binding
+ * (SoC on a storage node) is not a power, so the static value stands.
+ * In the editor (no live data) the static value is the demo value.
+ */
+export function flowLineWatts(
+  line: Pick<LcarsWidget, 'flowLineFrom'>,
+  widgets: LcarsWidget[],
+  liveData?: LiveData,
+  isPreview?: boolean,
+): number {
+  const from = widgets.find((w) => w.id === line.flowLineFrom);
+  if (!from) return 0;
+  const staticValue = typeof from.value === 'number' && Number.isFinite(from.value) ? from.value : 0;
+  if (!from.binding || !liveData || !isPreview) return staticValue;
+  if (liveData.status === 'stale' || liveData.status === 'error' || liveData.snapshot == null) {
+    return 0;
+  }
+  const resolved = resolveBinding(from.binding, liveData.snapshot);
+  if (resolved.missing || resolved.numeric == null) return 0;
+  const isPercent =
+    from.binding.format === 'percent' ||
+    (from.binding ? knownPathForBinding(from.binding)?.format === 'percent' : false);
+  // A percent binding reads a state of charge, not a power — the line
+  // keeps the static power value instead of drawing SoC as watts.
+  if (isPercent) return staticValue;
+  return resolved.numeric;
+}
+
+/** Source state word for a line's label, or undefined when unknown. */
+export function flowLineSourceState(
+  line: Pick<LcarsWidget, 'flowLineFrom'>,
+  widgets: LcarsWidget[],
+): PowerFlowNodeState | undefined {
+  const from = widgets.find((w) => w.id === line.flowLineFrom);
+  return from?.powerNodeState;
+}
+
+/**
+ * Line colours as tokens. Explicit per-line colours win; otherwise the
+ * source node's kind colours (a power node looks exactly like the same
+ * node in the old power-flow widget); otherwise the source widget's
+ * own colour, with its secondary colour as the dash accent.
+ */
+export function flowLineColors(
+  line: Pick<LcarsWidget, 'flowLineColor' | 'flowLineAltColor' | 'flowLineFrom'>,
+  widgets: LcarsWidget[],
+): { base: LcarsColorToken; alt: LcarsColorToken } {
+  const from = widgets.find((w) => w.id === line.flowLineFrom);
+  const kind = from?.powerNodeKind;
+  return {
+    base:
+      line.flowLineColor ??
+      (kind ? POWER_FLOW_KIND_COLORS[kind] : (from?.color ?? 'primary')),
+    alt:
+      line.flowLineAltColor ??
+      (kind ? POWER_FLOW_KIND_ALT_COLORS[kind] : (from?.secondaryColor ?? 'highlight')),
+  };
+}
+
+/**
+ * Label text for a line. A set label shows as-is while the flow is
+ * live; idle (< 50 W) and zero flows show `0 W` with the source state
+ * word instead of a frozen number — prefixed by the label when one is
+ * set. No label and a live flow → no text (same as the old edges).
+ */
+export function flowLineLabelText(
+  line: Pick<LcarsWidget, 'label'>,
+  watts: number,
+  sourceState?: PowerFlowNodeState,
+): string {
+  if (isFlowIdle(watts)) {
+    const stateWord = sourceState ? ` · ${POWER_FLOW_STATE_WORDS[sourceState]}` : '';
+    const zero = `0 W${stateWord}`;
+    return line.label ? `${line.label} · ${zero}` : zero;
+  }
+  return line.label ?? '';
+}
+
+/** Pipe thickness for a line (sub-linear √ scale, 3–9 px + extra). */
+export function flowLineWidth(
+  line: Pick<LcarsWidget, 'flowLineWidthExtra'>,
+  watts: number,
+): number {
+  return flowEdgeWidth(watts, line.flowLineWidthExtra ?? 0);
+}
+
+/**
+ * Dash-animation cycle (s) for a line. A set duration overrides the
+ * power-derived cycle; unset derives it from the flow (null when idle,
+ * so idle lines stop). A non-positive override is ignored.
+ */
+export function flowLineDuration(
+  line: Pick<LcarsWidget, 'flowLineDuration'>,
+  watts: number,
+): number | null {
+  if (line.flowLineDuration != null && line.flowLineDuration > 0) {
+    return isFlowIdle(watts) ? null : line.flowLineDuration;
+  }
+  return flowEdgeDuration(watts);
+}
+
+// ---------------------------------------------------------------------------
 // Presets
 // ---------------------------------------------------------------------------
 
@@ -676,45 +974,42 @@ export function layoutPowerFlow(
     if (!a || !b) continue;
     const dx = b.cx - a.cx;
     const dy = b.cy - a.cy;
-    let sx: number, sy: number, tx: number, ty: number;
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      sx = a.cx + (dx >= 0 ? boxW / 2 : -boxW / 2);
-      sy = a.cy;
-      tx = b.cx - (dx >= 0 ? boxW / 2 : -boxW / 2);
-      ty = b.cy;
-    } else {
-      // Vertical route: anchor on each node's own top/bottom face, so a
-      // taller node (inverter, solar with string bars) still connects
-      // exactly at its edge.
-      sx = a.cx;
-      sy = a.cy + (dy >= 0 ? a.boxH / 2 : -a.boxH / 2);
-      tx = b.cx;
-      ty = b.cy - (dy >= 0 ? b.boxH / 2 : -b.boxH / 2);
-    }
-    const mx = (sx + tx) / 2;
-    const my = (sy + ty) / 2;
     const horizontalFirst = Math.abs(dx) >= Math.abs(dy);
-    const d = horizontalFirst
-      ? `M ${sx} ${sy} L ${mx} ${sy} L ${mx} ${ty} L ${tx} ${ty}`
-      : `M ${sx} ${sy} L ${sx} ${my} L ${tx} ${my} L ${tx} ${ty}`;
+    // Facing sides, same rule as before: the dominant axis picks the
+    // faces, so a taller node (inverter, solar with string bars) still
+    // connects exactly at its edge. The route itself is the shared
+    // routeFlowLine — one difference from the old code: anchors that
+    // line up now draw a straight line instead of a zero-length bend
+    // (renders identically, shorter path).
+    const fromFace: FlowLineFace = horizontalFirst
+      ? dx >= 0
+        ? 'right'
+        : 'left'
+      : dy >= 0
+        ? 'bottom'
+        : 'top';
+    const toFace: FlowLineFace = horizontalFirst
+      ? dx >= 0
+        ? 'left'
+        : 'right'
+      : dy >= 0
+        ? 'top'
+        : 'bottom';
+    const routed = routeFlowLine(
+      { x0: a.x0, y0: a.y0, x1: a.x0 + a.boxW, y1: a.y0 + a.boxH },
+      { x0: b.x0, y0: b.y0, x1: b.x0 + b.boxW, y1: b.y0 + b.boxH },
+      fromFace,
+      toFace,
+    );
+    const mx = (routed.start.x + routed.end.x) / 2;
+    const my = (routed.start.y + routed.end.y) / 2;
     // Label placement: try spots around the legs (above horizontal legs,
     // beside vertical legs) and take the first that clears every node box.
     // A label wider than its leg spills over the source box when centred
     // or start-anchored, so candidates also try end-anchored and the other
     // legs (the "DC BUS" / "AC" collisions in the first screenshot rounds).
-    const legs = horizontalFirst
-      ? [
-          { x1: sx, y1: sy, x2: mx, y2: sy },
-          { x1: mx, y1: sy, x2: mx, y2: ty },
-          { x1: mx, y1: ty, x2: tx, y2: ty },
-        ]
-      : [
-          { x1: sx, y1: sy, x2: sx, y2: my },
-          { x1: sx, y1: my, x2: tx, y2: my },
-          { x1: tx, y1: my, x2: tx, y2: ty },
-        ];
     const label = placeEdgeLabel(
-      legs,
+      routed.legs,
       edge.label ?? '',
       sublabelSize,
       placed.map((p) => ({ x0: p.x0, y0: p.y0, x1: p.x0 + p.boxW, y1: p.y0 + p.boxH })),
@@ -722,7 +1017,7 @@ export function layoutPowerFlow(
     const watts = edgeFlowWatts(edge, nodes);
     laidEdges.push({
       edge,
-      d,
+      d: routed.d,
       mx,
       my,
       labelX: label.x,

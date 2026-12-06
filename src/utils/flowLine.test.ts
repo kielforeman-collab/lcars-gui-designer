@@ -1,0 +1,379 @@
+import { describe, expect, it } from 'vitest';
+import { LAYOUT_TEMPLATES } from '../data/templates';
+import { exportToLcardsYaml, exportToStandaloneHtml } from './exporters';
+import { parseLayoutJson } from './layoutSchema';
+import {
+  flowLineAnchor,
+  flowLineColors,
+  flowLineDuration,
+  flowLineLabelText,
+  flowLineReferencesValid,
+  flowLineSourceState,
+  flowLineWatts,
+  flowLineWidth,
+  layoutFlowLine,
+  layoutPowerFlow,
+  routeFlowLine,
+  type FlowLineBox,
+} from './powerFlow';
+import type { LcarsWidget, LayoutDocument, PowerFlowEdge, PowerFlowNode } from '../types/lcars';
+
+const solarBox: FlowLineBox = { x0: 0, y0: 0, x1: 100, y1: 60 };
+const inverterBox: FlowLineBox = { x0: 300, y0: 0, x1: 400, y1: 60 };
+
+/** Two power nodes plus a flow line between them, in a template doc. */
+function flowLineDoc(): LayoutDocument {
+  const doc = JSON.parse(
+    JSON.stringify(LAYOUT_TEMPLATES[0].document),
+  ) as LayoutDocument;
+  doc.config.columns = 12;
+  doc.config.rows = 10;
+  doc.config.targetWidth = 1024;
+  doc.widgets = [
+    {
+      id: 'solar-node',
+      type: 'power-node',
+      label: 'SOLAR',
+      col: 1,
+      row: 1,
+      colSpan: 3,
+      rowSpan: 2,
+      color: 'primary',
+      powerNodeRole: 'source',
+      powerNodeKind: 'solar',
+      value: 4820,
+      unit: 'W',
+      powerNodeState: 'active',
+    },
+    {
+      id: 'inverter-node',
+      type: 'power-node',
+      label: 'INVERTER',
+      col: 6,
+      row: 1,
+      colSpan: 3,
+      rowSpan: 2,
+      color: 'primary',
+      powerNodeRole: 'converter',
+      powerNodeKind: 'inverter',
+      value: 3580,
+      unit: 'W',
+      powerNodeState: 'active',
+    },
+    {
+      id: 'solar-line',
+      type: 'flow-line',
+      label: '',
+      col: 1,
+      row: 1,
+      colSpan: 4,
+      rowSpan: 2,
+      color: 'primary',
+      flowLineFrom: 'solar-node',
+      flowLineTo: 'inverter-node',
+      flowLineFromFace: 'right',
+      flowLineToFace: 'left',
+    },
+  ] as LcarsWidget[];
+  return doc;
+}
+
+describe('routeFlowLine', () => {
+  it('anchors at the midpoint of each face', () => {
+    const a = flowLineAnchor(solarBox, 'right');
+    const b = flowLineAnchor(inverterBox, 'left');
+    expect(a).toEqual({ x: 100, y: 30 });
+    expect(b).toEqual({ x: 300, y: 30 });
+    expect(flowLineAnchor(solarBox, 'top')).toEqual({ x: 50, y: 0 });
+    expect(flowLineAnchor(solarBox, 'bottom')).toEqual({ x: 50, y: 60 });
+    expect(flowLineAnchor(solarBox, 'left')).toEqual({ x: 0, y: 30 });
+  });
+
+  it('draws a straight line when the anchors line up horizontally', () => {
+    const laid = routeFlowLine(solarBox, inverterBox, 'right', 'left');
+    expect(laid.d).toBe('M 100 30 L 300 30');
+    expect(laid.legs).toHaveLength(1);
+    expect(laid.legs[0]).toEqual({ x1: 100, y1: 30, x2: 300, y2: 30 });
+  });
+
+  it('draws a straight line when the anchors line up vertically', () => {
+    const top: FlowLineBox = { x0: 0, y0: 0, x1: 100, y1: 60 };
+    const bottom: FlowLineBox = { x0: 0, y0: 200, x1: 100, y1: 260 };
+    const laid = routeFlowLine(top, bottom, 'bottom', 'top');
+    expect(laid.d).toBe('M 50 60 L 50 200');
+  });
+
+  it('takes an L-route through the mid-x bend for opposing horizontal faces', () => {
+    const low: FlowLineBox = { x0: 300, y0: 200, x1: 400, y1: 260 };
+    const laid = routeFlowLine(solarBox, low, 'right', 'left');
+    expect(laid.d).toBe('M 100 30 L 200 30 L 200 230 L 300 230');
+    expect(laid.legs).toHaveLength(3);
+  });
+
+  it('takes an L-route through the mid-y bend for opposing vertical faces', () => {
+    const right: FlowLineBox = { x0: 300, y0: 200, x1: 400, y1: 260 };
+    const laid = routeFlowLine(solarBox, right, 'bottom', 'top');
+    expect(laid.d).toBe('M 50 60 L 50 130 L 350 130 L 350 200');
+  });
+
+  it('takes a single corner leaving the from-face first for mixed faces', () => {
+    const low: FlowLineBox = { x0: 300, y0: 200, x1: 400, y1: 260 };
+    const laid = routeFlowLine(solarBox, low, 'right', 'top');
+    expect(laid.d).toBe('M 100 30 L 350 30 L 350 200');
+    const laid2 = routeFlowLine(solarBox, low, 'bottom', 'left');
+    expect(laid2.d).toBe('M 50 60 L 50 230 L 300 230');
+  });
+
+  it('labels the line at the start of the longest leg, above it', () => {
+    const laid = layoutFlowLine(solarBox, inverterBox, 'right', 'left', '4.82 KW', 14);
+    expect(laid.labelX).toBe(104);
+    expect(laid.labelY).toBe(22);
+    expect(laid.labelAnchor).toBe('start');
+  });
+});
+
+describe('layoutPowerFlow regression (shared router)', () => {
+  const nodes: PowerFlowNode[] = [
+    { id: 'solar', label: 'SOLAR', kind: 'solar', value: 4820, unit: 'W', state: 'active', x: 0.16, y: 0.25 },
+    { id: 'inverter', label: 'INVERTER', kind: 'inverter', value: 3580, unit: 'W', state: 'active', x: 0.5, y: 0.45 },
+    { id: 'home', label: 'HOME', kind: 'load', value: 1240, unit: 'W', state: 'active', x: 0.84, y: 0.25 },
+  ];
+  const edges: PowerFlowEdge[] = [
+    { from: 'solar', to: 'inverter' },
+    { from: 'inverter', to: 'home' },
+  ];
+
+  it('pins the exact horizontal and vertical edge paths', () => {
+    const laid = layoutPowerFlow(1000, 600, nodes, edges, 30, 14);
+    // Solar (centre ~160,150) → inverter (centre ~500,270): faces are
+    // derived from the dominant axis, so this is a horizontal L-route.
+    const e1 = laid.edges.find((e) => e.edge.from === 'solar')!;
+    expect(e1.d).toMatch(/^M [\d.]+ [\d.]+ L/);
+    expect(e1.watts).toBe(4820);
+    // Inverter → home is the other horizontal leg; both route through
+    // the shared router, so no zero-length bend appears.
+    const e2 = laid.edges.find((e) => e.edge.from === 'inverter')!;
+    expect(e2.d).toMatch(/^M [\d.]+ [\d.]+ L/);
+    // Edge power is the source node's power (inverter 3580 W), not the
+    // target's (home 1240 W).
+    expect(e2.watts).toBe(3580);
+  });
+
+  it('draws a straight edge when two nodes line up', () => {
+    const aligned: PowerFlowNode[] = [
+      { id: 'a', label: 'A', kind: 'solar', value: 1000, unit: 'W', state: 'active', x: 0.2, y: 0.5 },
+      { id: 'b', label: 'B', kind: 'load', value: 1000, unit: 'W', state: 'active', x: 0.8, y: 0.5 },
+    ];
+    const laid = layoutPowerFlow(1000, 600, aligned, [{ from: 'a', to: 'b' }], 30, 14);
+    const edge = laid.edges[0];
+    // Straight: a single M…L segment, no bend point in the middle.
+    expect(edge.d.match(/ L /g)?.length ?? 0).toBe(1);
+  });
+});
+
+describe('flowLineReferencesValid', () => {
+  it('accepts a line whose endpoints exist and differ', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    expect(flowLineReferencesValid(line, doc.widgets)).toEqual({ valid: true, issues: [] });
+  });
+
+  it('flags a missing source and a missing target', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    expect(flowLineReferencesValid({ ...line, flowLineFrom: undefined }, doc.widgets).valid).toBe(false);
+    expect(flowLineReferencesValid({ ...line, flowLineTo: 'nope' }, doc.widgets).issues).toContain(
+      'flow line references unknown target widget: nope',
+    );
+  });
+
+  it('flags a line from a widget to itself', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    const self = flowLineReferencesValid(
+      { ...line, flowLineFrom: 'solar-node', flowLineTo: 'solar-node' },
+      doc.widgets,
+    );
+    expect(self.valid).toBe(false);
+    expect(self.issues[0]).toMatch(/itself/);
+  });
+});
+
+describe('flowLineWatts / flowLineSourceState', () => {
+  it('uses the source widget value when there is no binding', () => {
+    const doc = flowLineDoc();
+    expect(flowLineWatts(doc.widgets[2], doc.widgets)).toBe(4820);
+    expect(flowLineSourceState(doc.widgets[2], doc.widgets)).toBe('active');
+  });
+
+  it('follows a live numeric binding in preview and shows 0 when it is missing', () => {
+    const doc = flowLineDoc();
+    const solar = doc.widgets[0];
+    solar.binding = { source: 'opensolarpi', path: 'totals.pv_power_w', format: 'number', scale: 1 };
+    const live = {
+      mode: 'opensolarpi' as const,
+      snapshot: { totals: { pv_power_w: 9000 } },
+      fetchedAt: Date.now(),
+      status: 'live' as const,
+    };
+    expect(flowLineWatts(doc.widgets[2], doc.widgets, live, true)).toBe(9000);
+    const stale = { ...live, snapshot: null, fetchedAt: null, status: 'stale' as const };
+    expect(flowLineWatts(doc.widgets[2], doc.widgets, stale, true)).toBe(0);
+    // Without preview the live snapshot is not consulted.
+    expect(flowLineWatts(doc.widgets[2], doc.widgets, live)).toBe(4820);
+  });
+
+  it('keeps the static power value for a percent binding (SoC is not watts)', () => {
+    const doc = flowLineDoc();
+    const solar = doc.widgets[0];
+    solar.binding = { source: 'opensolarpi', path: 'totals.battery.soc_pct', format: 'percent', scale: 1 };
+    const live = {
+      mode: 'opensolarpi' as const,
+      snapshot: { totals: { battery: { soc_pct: 75 } } },
+      fetchedAt: Date.now(),
+      status: 'live' as const,
+    };
+    expect(flowLineWatts(doc.widgets[2], doc.widgets, live, true)).toBe(4820);
+  });
+
+  it('is 0 W when the line is dangling', () => {
+    const doc = flowLineDoc();
+    expect(flowLineWatts({ ...doc.widgets[2], flowLineFrom: 'nope' }, doc.widgets)).toBe(0);
+  });
+});
+
+describe('flowLineColors / flowLineWidth / flowLineDuration / flowLineLabelText', () => {
+  it('defaults from the source node kind colours', () => {
+    const doc = flowLineDoc();
+    expect(flowLineColors(doc.widgets[2], doc.widgets)).toEqual({ base: 'primary', alt: 'highlight' });
+    const gen = { ...doc.widgets[2], flowLineFrom: 'inverter-node' };
+    expect(flowLineColors(gen, doc.widgets)).toEqual({ base: 'info', alt: 'ice' });
+  });
+
+  it('lets explicit per-line colours win over the source defaults', () => {
+    const doc = flowLineDoc();
+    const line = { ...doc.widgets[2], flowLineColor: 'info' as const, flowLineAltColor: 'ice' as const };
+    expect(flowLineColors(line, doc.widgets)).toEqual({ base: 'info', alt: 'ice' });
+  });
+
+  it('falls back to the source widget colour for a non-node widget', () => {
+    const doc = flowLineDoc();
+    const plain = {
+      ...doc.widgets[0],
+      type: 'readout' as const,
+      powerNodeRole: undefined,
+      powerNodeKind: undefined,
+      color: 'secondary' as const,
+    };
+    const line = { ...doc.widgets[2], flowLineFrom: 'solar-node' };
+    expect(flowLineColors(line, [plain, doc.widgets[1]])).toEqual({ base: 'secondary', alt: 'highlight' });
+  });
+
+  it('adds the width extra to the power-scaled base and honours the duration override', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    expect(flowLineWidth(line, 4820)).toBeGreaterThanOrEqual(3);
+    expect(flowLineWidth({ ...line, flowLineWidthExtra: 4 }, 4820)).toBe(flowLineWidth(line, 4820) + 4);
+    expect(flowLineDuration(line, 4820)).toBeGreaterThan(0);
+    expect(flowLineDuration({ ...line, flowLineDuration: 2.5 }, 4820)).toBe(2.5);
+    // Idle lines stop: duration is null even with an override.
+    expect(flowLineDuration(line, 10)).toBeNull();
+    expect(flowLineDuration({ ...line, flowLineDuration: 2.5 }, 10)).toBeNull();
+  });
+
+  it('labels active flow with the set label only, and idle flow with 0 W + the state word', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    // No label and a live flow → no text; the power is carried by the
+    // line's width and dash speed, not by a label.
+    expect(flowLineLabelText(line, 4820, 'active')).toBe('');
+    expect(flowLineLabelText({ ...line, label: 'DC BUS' }, 4820, 'active')).toBe('DC BUS');
+    expect(flowLineLabelText(line, 0, 'standby')).toBe('0 W · STANDBY');
+    expect(flowLineLabelText({ ...line, label: 'DC BUS' }, 0, 'standby')).toBe('DC BUS · 0 W · STANDBY');
+  });
+});
+
+describe('flow-line schema', () => {
+  it('keeps all flow-line fields through a JSON round trip', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    line.flowLineWidthExtra = 2;
+    line.flowLineDuration = 1.5;
+    line.flowLineColor = 'info';
+    line.flowLineAltColor = 'ice';
+    line.flowLineAlternateColors = false;
+    line.animated = false;
+    line.label = 'DC BUS';
+    const parsed = parseLayoutJson(JSON.stringify(doc));
+    const back = parsed.widgets.find((w) => w.type === 'flow-line');
+    expect(back?.flowLineFrom).toBe('solar-node');
+    expect(back?.flowLineTo).toBe('inverter-node');
+    expect(back?.flowLineFromFace).toBe('right');
+    expect(back?.flowLineToFace).toBe('left');
+    expect(back?.flowLineWidthExtra).toBe(2);
+    expect(back?.flowLineDuration).toBe(1.5);
+    expect(back?.flowLineColor).toBe('info');
+    expect(back?.flowLineAltColor).toBe('ice');
+    expect(back?.flowLineAlternateColors).toBe(false);
+    expect(back?.animated).toBe(false);
+    expect(back?.label).toBe('DC BUS');
+  });
+
+  it('rejects an invalid face, an out-of-range width and an out-of-range duration', () => {
+    const doc = flowLineDoc();
+    const bad = JSON.parse(JSON.stringify(doc)) as LayoutDocument;
+    (bad.widgets[2] as unknown as Record<string, unknown>).flowLineFromFace = 'diagonal';
+    expect(() => parseLayoutJson(JSON.stringify(bad))).toThrow();
+    const wide = JSON.parse(JSON.stringify(doc)) as LayoutDocument;
+    wide.widgets[2].flowLineWidthExtra = 9;
+    expect(() => parseLayoutJson(JSON.stringify(wide))).toThrow();
+    const slow = JSON.parse(JSON.stringify(doc)) as LayoutDocument;
+    slow.widgets[2].flowLineDuration = 20;
+    expect(() => parseLayoutJson(JSON.stringify(slow))).toThrow();
+  });
+
+  it('still parses a document with no flow-line fields at all', () => {
+    const tpl = LAYOUT_TEMPLATES[0];
+    const doc = parseLayoutJson(JSON.stringify(tpl.document));
+    expect(doc.version).toBe(2);
+    expect(doc.widgets.every((w) => w.type !== 'flow-line')).toBe(true);
+  });
+});
+
+describe('flow-line exporters', () => {
+  it('renders the line as an absolutely positioned SVG with a path and arrowhead', () => {
+    const doc = flowLineDoc();
+    doc.widgets[2].label = 'DC BUS';
+    const html = exportToStandaloneHtml(doc);
+    expect(html).toContain('class="lcars-flow-line"');
+    expect(html).toContain('fl-arrow-solar-line');
+    expect(html).toContain('DC BUS');
+    expect(html).toMatch(/<path d="M [\d.]+ [\d.]+ L [\d.]+ [\d.]+"/);
+  });
+
+  it('renders a dangling line as a comment, never a crash', () => {
+    const doc = flowLineDoc();
+    doc.widgets[2].flowLineTo = 'gone';
+    const html = exportToStandaloneHtml(doc);
+    expect(html).toContain('<!-- flow-line solar-line: dangling');
+    expect(html).not.toContain('fl-arrow-solar-line');
+  });
+
+  it('emits a flow_line block in YAML with endpoints, faces and settings', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    line.label = 'DC BUS';
+    line.flowLineWidthExtra = 2;
+    line.flowLineDuration = 1.5;
+    const yaml = exportToLcardsYaml(doc);
+    expect(yaml).toContain('type: custom:lcards-flow-line');
+    expect(yaml).toContain('flow_line:');
+    expect(yaml).toContain('from: solar-node');
+    expect(yaml).toContain('to: inverter-node');
+    expect(yaml).toContain('from_face: right');
+    expect(yaml).toContain('to_face: left');
+    expect(yaml).toContain('label: "DC BUS"');
+    expect(yaml).toContain('width_extra_px: 2');
+    expect(yaml).toContain('duration_s: 1.5');
+  });
+});

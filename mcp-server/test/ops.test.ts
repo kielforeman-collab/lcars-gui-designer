@@ -89,6 +89,40 @@ describe('updateWidget / move / resize', () => {
     expect(widget.binding).toEqual({ source: 'opensolarpi', path: 'totals.pv_power_w' });
   });
 
+  it('patches flow-line endpoints and settings (mini-plan Phase 2)', () => {
+    const doc = freshDoc();
+    const { widget: line } = addWidget(doc, {
+      type: 'flow-line',
+      props: {
+        flowLineFrom: doc.widgets[0].id,
+        flowLineTo: doc.widgets[1].id,
+        flowLineFromFace: 'right',
+        flowLineToFace: 'left',
+        flowLineWidthExtra: 2,
+        flowLineDuration: 1.5,
+        flowLineColor: 'info',
+        flowLineAltColor: 'ice',
+        flowLineAlternateColors: false,
+        animated: true,
+      },
+    });
+    expect(line.flowLineFrom).toBe(doc.widgets[0].id);
+    expect(line.flowLineTo).toBe(doc.widgets[1].id);
+    expect(line.flowLineFromFace).toBe('right');
+    expect(line.flowLineWidthExtra).toBe(2);
+    expect(line.flowLineDuration).toBe(1.5);
+    expect(line.flowLineColor).toBe('info');
+    expect(line.flowLineAltColor).toBe('ice');
+    expect(line.flowLineAlternateColors).toBe(false);
+    const { widget: moved } = updateWidget(doc, line.id, {
+      flowLineToFace: 'top',
+      flowLineWidthExtra: 0,
+    });
+    expect(moved.flowLineToFace).toBe('top');
+    expect(moved.flowLineWidthExtra).toBe(0);
+    expect(moved.flowLineFrom).toBe(doc.widgets[0].id);
+  });
+
   it('refuses to edit a locked widget', () => {
     const doc = freshDoc();
     const target = doc.widgets[0];
