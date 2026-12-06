@@ -36,10 +36,10 @@ import {
 } from '../../utils/alertSymbol';
 import {
   ALERT_BAND_DASH_W,
-  alertBandGrow,
   alertBandStyle,
   bandDashDelayMs,
   bandDashHeight,
+  bandEffectiveGrow,
   bandEmblemSize,
   bandLayout,
 } from '../../utils/alertBand';
@@ -1859,7 +1859,9 @@ const AlertSymbolWidget: React.FC<{
     // at all — while `sweep` flashes AND swells. Unset = sweep.
     const bandStyle = alertBandStyle(widget.alertBandStyle);
     const isCrawl = bandStyle === 'crawl';
-    const grow = alertBandGrow(widget.alertBandGrow);
+    // Capped so the swollen dash still fits the row (in a 1-row band
+    // the dash already fills it, so the effective grow is 1).
+    const grow = bandEffectiveGrow(widget.alertBandGrow, dashH, rowH);
     const alertFontUnits = alertTextFontUnits(
       alertText,
       'alertLine',

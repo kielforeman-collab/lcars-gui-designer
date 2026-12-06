@@ -273,7 +273,8 @@ The condition preset drives the colours and the default texts.
 | `alertText` / `subText` | string | The two lines inside the shield cavity (editable — picking a condition re-applies the preset texts). |
 | `alertSpeed` | number 0.25–4 | Sweep speed multiplier; unset = 1×. |
 | `alertDisplay` | `symbol` \| `band` | Band mode shows the same alert as a row of flashing dashes with the emblem in the middle. |
-| `alertBandGrow` | number 1–4 | Dash swell as the flash passes (band only); unset = 2×. |
+| `alertBandGrow` | number 1–4 | Dash swell as the flash passes (band only); unset = 2×. The effective swell is capped so the swollen dash still fits its row — in a 1-row band the dash already fills the row, so the effective grow is 1. Dashes are ~4× the old 30%-of-row height, capped at the row and at 64 px. |
+| `alertBandStyle` | `sweep` \\| `crawl` | Band animation style; `sweep` flashes and swells, `crawl` keeps a fixed height and only the colour travels. Unset = `sweep`. |
 
 ### Group wrapper (mini-plan Phase 3)
 
@@ -483,5 +484,6 @@ Known gaps (Phase 8, not yet done):
 - The OpenSolarPi PWA route, layout picker, and native renderer do
   not exist yet — they are OpenSolarPi-repo work.
 - The Crawl band animation style for the alert symbol (PR #28 in the
-  Studio repo) is not merged, so it is not in v2. `alertDisplay` is
-  `symbol` | `band` only, with the sweep grow in `alertBandGrow`.
+  Studio repo) is merged, so it is in v2. `alertDisplay` is
+  `symbol` | `band`, `alertBandStyle` is `sweep` | `crawl`, with the
+  sweep grow in `alertBandGrow`.

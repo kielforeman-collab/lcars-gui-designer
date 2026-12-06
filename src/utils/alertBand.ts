@@ -156,12 +156,35 @@ export function alertBandGrow(grow: number | undefined): number {
 }
 
 /**
- * Dash height in px for a band row `rowHeightPx` tall: a short
- * rect, 30% of the row, clamped to 8–16 px so it reads as a dash at
- * one-row height without dominating a taller cell.
+ * Dash height in px for a band row `rowHeightPx` tall: roughly four
+ * times the old rule (30% of the row, clamped to 8–16 px) — 120% of
+ * the row, capped at 64 px (4× the old 16 px cap) and at the row
+ * itself, so a dash never exceeds its own row. In a 1-row band the
+ * dash fills the row (44 px at the dashboard's 44 px rowHeight,
+ * 3.33× the old 13.2 px); in a tall row it is 64 px, exactly 4× the
+ * old 16 px.
  */
 export function bandDashHeight(rowHeightPx: number): number {
-  return Math.min(16, Math.max(8, rowHeightPx * 0.3));
+  return Math.min(rowHeightPx, Math.min(64, rowHeightPx * 1.2));
+}
+
+/**
+ * Effective swell for a dash `dashHeightPx` tall in a row
+ * `rowHeightPx` tall: the widget's grow, capped so the swollen dash
+ * (dash × grow, about its own centre — see the `scaleY` keyframes)
+ * still fits the row. In a 1-row band the dash already fills the
+ * row, so the effective grow is 1 (no visible swell); taller rows
+ * keep up to the full grow. Only the `sweep` style reads this —
+ * `crawl` never swells.
+ */
+export function bandEffectiveGrow(
+  grow: number | undefined,
+  dashHeightPx: number,
+  rowHeightPx: number,
+): number {
+  const base = alertBandGrow(grow);
+  if (dashHeightPx <= 0 || rowHeightPx <= 0) return base;
+  return Math.min(base, rowHeightPx / dashHeightPx);
 }
 
 /**

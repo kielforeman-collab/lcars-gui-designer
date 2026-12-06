@@ -57,10 +57,10 @@ import {
 } from './alertSymbol';
 import {
   ALERT_BAND_DASH_W,
-  alertBandGrow,
   alertBandStyle,
   bandDashDelayMs,
   bandDashHeight,
+  bandEffectiveGrow,
   bandEmblemSize,
   bandLayout,
 } from './alertBand';
@@ -844,8 +844,9 @@ ${footerHtml}
         const dashY = (rowH - dashH) / 2;
         // `crawl` keeps every dash at a fixed height — no --band-grow
         // at all — while `sweep` flashes AND swells. Unset = sweep.
+        // The grow is capped so the swollen dash still fits the row.
         const isCrawl = alertBandStyle(w.alertBandStyle) === 'crawl';
-        const grow = alertBandGrow(w.alertBandGrow);
+        const grow = bandEffectiveGrow(w.alertBandGrow, dashH, rowH);
         const dashes = layout.dashes
           .map(
             (d) =>
