@@ -13,6 +13,8 @@ import {
   flowLineDuration,
   flowLineLabelText,
   flowLineReferencesValid,
+  flowLineSourceHasPower,
+  flowLineSourceStale,
   flowLineSourceState,
   flowLineWatts,
   flowLineWidth,
@@ -620,7 +622,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       const watts = flowLineWatts(line, visibleWidgets, liveData, isPreview);
       const typo = resolveTypography(line);
       const labelSize = Math.max(9, typo.sublabel);
-      const labelText = flowLineLabelText(line, watts, flowLineSourceState(line, visibleWidgets));
+      const labelText = flowLineLabelText(line, watts, flowLineSourceState(line, visibleWidgets), {
+        hasPower: flowLineSourceHasPower(line, visibleWidgets, liveData, isPreview),
+        stale: flowLineSourceStale(line, visibleWidgets, liveData, isPreview),
+      });
       const laid = layoutFlowLine(
         fromBox,
         toBox,

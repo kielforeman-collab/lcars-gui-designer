@@ -648,6 +648,55 @@ export function flowLineSourceState(
 }
 
 /**
+ * Whether the source widget's live power is unknown in preview (§5.2:
+ * stale/error feed, no snapshot, or a binding that resolves to nothing).
+ * Unbound sources are never stale — their static value stands.
+ */
+export function flowLineSourceStale(
+  line: Pick<LcarsWidget, 'flowLineFrom'>,
+  widgets: LcarsWidget[],
+  liveData?: LiveData,
+  isPreview?: boolean,
+): boolean {
+  if (!isPreview || !liveData) return false;
+  const from = widgets.find((w) => w.id === line.flowLineFrom);
+  if (!from?.binding) return false;
+  if (liveData.status === 'stale' || liveData.status === 'error' || liveData.snapshot == null) {
+    return true;
+  }
+  const resolved = resolveBinding(from.binding, liveData.snapshot);
+  return resolved.missing || resolved.numeric == null;
+}
+
+/**
+ * Whether the source widget has a power value the line can show. A
+ * finite static value always counts; otherwise only a binding that
+ * resolves to a number in preview counts (a percent binding reads a
+ * state of charge, not a power, so it never counts on its own). A
+ * source with neither has no power — the line shows nothing rather
+ * than inventing a number.
+ */
+export function flowLineSourceHasPower(
+  line: Pick<LcarsWidget, 'flowLineFrom'>,
+  widgets: LcarsWidget[],
+  liveData?: LiveData,
+  isPreview?: boolean,
+): boolean {
+  const from = widgets.find((w) => w.id === line.flowLineFrom);
+  if (!from) return false;
+  if (typeof from.value === 'number' && Number.isFinite(from.value)) return true;
+  if (!from.binding) return false;
+  const isPercent =
+    from.binding.format === 'percent' ||
+    knownPathForBinding(from.binding)?.format === 'percent';
+  if (isPercent) return false;
+  if (!liveData || !isPreview) return false;
+  if (flowLineSourceStale(line, widgets, liveData, isPreview)) return false;
+  const resolved = resolveBinding(from.binding, liveData.snapshot);
+  return !resolved.missing && resolved.numeric != null;
+}
+
+/**
  * Line colours as tokens. Explicit per-line colours win; otherwise the
  * source node's kind colours (a power node looks exactly like the same
  * node in the old power-flow widget); otherwise the source widget's
@@ -673,19 +722,27 @@ export function flowLineColors(
  * Label text for a line. A set label shows as-is while the flow is
  * live; idle (< 50 W) and zero flows show `0 W` with the source state
  * word instead of a frozen number — prefixed by the label when one is
- * set. No label and a live flow → no text (same as the old edges).
+ * set. A live flow with no label shows the source's power, same format
+ * as the old power-flow edge labels ("4.82 kW"). `source` (from
+ * `flowLineSourceHasPower` / `flowLineSourceStale`) is optional:
+ * without it the label is computed from the watts alone, while with
+ * it stale live data renders `—` and a source with no power renders
+ * nothing rather than an invented number.
  */
 export function flowLineLabelText(
   line: Pick<LcarsWidget, 'label'>,
   watts: number,
   sourceState?: PowerFlowNodeState,
+  source?: { hasPower: boolean; stale: boolean },
 ): string {
+  if (source?.stale) return line.label ? `${line.label} · —` : '—';
+  if (source && !source.hasPower) return line.label ?? '';
   if (isFlowIdle(watts)) {
     const stateWord = sourceState ? ` · ${POWER_FLOW_STATE_WORDS[sourceState]}` : '';
     const zero = `0 W${stateWord}`;
     return line.label ? `${line.label} · ${zero}` : zero;
   }
-  return line.label ?? '';
+  return line.label ? line.label : formatPower(watts);
 }
 
 /** Pipe thickness for a line (sub-linear √ scale, 3–9 px + extra). */

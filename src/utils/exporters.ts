@@ -19,6 +19,7 @@ import {
   flowLineDuration,
   flowLineLabelText,
   flowLineReferencesValid,
+  flowLineSourceHasPower,
   flowLineSourceState,
   flowLineWatts,
   flowLineWidth,
@@ -730,7 +731,10 @@ ${footerHtml}
       const fromBox = exportWidgetRect(from, doc);
       const toBox = exportWidgetRect(to, doc);
       const watts = flowLineWatts(w, doc.widgets);
-      const labelText = flowLineLabelText(w, watts, flowLineSourceState(w, doc.widgets));
+      const labelText = flowLineLabelText(w, watts, flowLineSourceState(w, doc.widgets), {
+        hasPower: flowLineSourceHasPower(w, doc.widgets),
+        stale: false,
+      });
       const laid = layoutFlowLine(
         fromBox,
         toBox,
