@@ -10,6 +10,7 @@ import {
 import { clampRect, computeRequiredRows, GridRect, rectsOverlap } from '../../utils/grid';
 import { LcarsTone } from '../../utils/sound';
 import { LcarsWidgetRenderer } from '../lcars/LcarsWidgetRenderer';
+import type { LiveData } from '../../utils/bindings';
 
 interface CanvasStageProps {
   config: CanvasConfig;
@@ -33,6 +34,9 @@ interface CanvasStageProps {
   onTriggerRedAlert: () => void;
   onOpenTemplates: () => void;
   onClearCatalogDrag: () => void;
+  /** Live data state (§5.2, Phase 6). Only set in Live Preview; the
+   *  editor renders demo values (with a DEMO marker on bound widgets). */
+  liveData?: LiveData;
 }
 
 type InteractionState =
@@ -90,6 +94,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   onTriggerRedAlert,
   onOpenTemplates,
   onClearCatalogDrag,
+  liveData,
 }) => {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
@@ -642,6 +647,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                   onUpdateWidget={onUpdateWidget}
                   onPlayTone={onPlayTone}
                   onTriggerRedAlert={onTriggerRedAlert}
+                  liveData={liveData}
                 />
 
                 {/* Edit-Mode Selection & Hover Frame */}

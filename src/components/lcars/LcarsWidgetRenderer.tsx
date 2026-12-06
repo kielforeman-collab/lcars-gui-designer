@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveColor } from '../../data/themes';
-import { CapStyle, LcarsThemePalette, LcarsWidget } from '../../types/lcars';
+import { CapStyle, LcarsThemePalette, LcarsWidget, WidgetBinding } from '../../types/lcars';
 import { LcarsTone } from '../../utils/sound';
+import {
+  DEMO_SNAPSHOT,
+  knownPathForBinding,
+  resolveBinding,
+  worstStatus,
+  type LiveData,
+} from '../../utils/bindings';
 import {
   buildElbowPaths,
   elbowBarSide,
@@ -31,7 +38,162 @@ interface LcarsWidgetRendererProps {
   onTriggerRedAlert?: () => void;
   /** Rendered pixel height of this widget's grid cell (for zone-fill sizing). */
   widgetHeightPx?: number;
+  /** Live data state (§5.2, Phase 6). Undefined in the editor — bound
+   *  widgets show their demo value with a DEMO marker there. In Live
+   *  Preview the renderer resolves bindings against `liveData.snapshot`. */
+  liveData?: LiveData;
 }
+
+/**
+ * Live value resolution for one binding (§5.1, Phase 6).
+ *
+ * - No binding → `bound: false`, the widget keeps its demo value.
+ * - Editor (no `liveData`) or Demo mode → the demo snapshot; the
+ *   widget shows its demo value and the caller renders a DEMO marker.
+ * - Preview with a live/stale/error snapshot → the live value, or
+ *   `unavailable: true` (preview shows `—`, never a frozen number).
+ * - Thresholds drive `status`, which the caller maps to a colour.
+ */
+interface LiveValue {
+  bound: boolean;
+  /** Formatted display text when a live value is available. */
+  text: string | null;
+  /** Numeric live value (null for word bindings / missing values). */
+  numeric: number | null;
+  /** Scaled numeric value in the displayed unit (kW for power paths) —
+   *  what readouts, gauges, sliders and hero readouts print. */
+  displayNumeric: number | null;
+  /** Unit for the numeric value (null = keep the widget's unit). */
+  unit: string | null;
+  status: 'nominal' | 'caution' | 'alert';
+  /** No live value available in preview — show `—`. */
+  unavailable: boolean;
+  /** Bound but showing the demo value (editor, or demo source). */
+  demo: boolean;
+}
+
+function liveValueFor(
+  binding: WidgetBinding | undefined,
+  liveData: LiveData | undefined,
+  isPreview: boolean,
+): LiveValue {
+  const none: LiveValue = {
+    bound: false,
+    text: null,
+    numeric: null,
+    displayNumeric: null,
+    unit: null,
+    status: 'nominal',
+    unavailable: false,
+    demo: false,
+  };
+  if (!binding) return none;
+  const demo: LiveValue = {
+    bound: true,
+    text: null,
+    numeric: null,
+    displayNumeric: null,
+    unit: null,
+    status: 'nominal',
+    unavailable: false,
+    demo: true,
+  };
+  if (!liveData || liveData.mode === 'demo') {
+    // Editor, or Demo preview: resolve against the demo snapshot so a
+    // binding that points at a demo path shows the demo value. The
+    // widget still counts as "demo" (marker in the editor).
+    if (!liveData) return demo;
+    const resolved = resolveBinding(binding, DEMO_SNAPSHOT);
+    if (resolved.missing) return demo;
+    return {
+      bound: true,
+      text: resolved.text,
+      numeric: resolved.numeric,
+      displayNumeric: resolved.displayNumeric,
+      unit: binding.unit ?? knownPathForBinding(binding)?.unit ?? null,
+      status: resolved.status,
+      unavailable: false,
+      demo: true,
+    };
+  }
+  // Live modes: stale/error/idle, or no snapshot yet, means no live
+  // value. The editor falls back to the demo value; preview shows `—`.
+  if (
+    liveData.status === 'stale' ||
+    liveData.status === 'error' ||
+    liveData.status === 'idle' ||
+    !liveData.snapshot
+  ) {
+    if (!isPreview) return demo;
+    return {
+      bound: true,
+      text: '—',
+      numeric: null,
+      displayNumeric: null,
+      unit: null,
+      status: 'nominal',
+      unavailable: true,
+      demo: false,
+    };
+  }
+  const resolved = resolveBinding(binding, liveData.snapshot);
+  if (resolved.missing) {
+    if (!isPreview) return demo;
+    return {
+      bound: true,
+      text: '—',
+      numeric: null,
+      displayNumeric: null,
+      unit: null,
+      status: 'nominal',
+      unavailable: true,
+      demo: false,
+    };
+  }
+  return {
+    bound: true,
+    text: resolved.text,
+    numeric: resolved.numeric,
+    displayNumeric: resolved.displayNumeric,
+    unit: binding.unit ?? knownPathForBinding(binding)?.unit ?? null,
+    status: resolved.status,
+    unavailable: false,
+    demo: false,
+  };
+}
+
+/** Decimals for formatting a live numeric value: the binding's own
+ *  decimals, else the known path's, else whole numbers for integers. */
+function liveDecimals(binding: WidgetBinding | undefined, numeric: number): number {
+  if (binding?.decimals != null) return binding.decimals;
+  const known = binding ? knownPathForBinding(binding)?.decimals : undefined;
+  if (known != null) return known;
+  return Number.isInteger(numeric) ? 0 : 1;
+}
+
+/** Value colour from a threshold status: nominal keeps the widget's
+ *  own colour, caution goes highlight, alert goes alert (§5.1). */
+function statusValueColor(
+  theme: LcarsThemePalette,
+  fallback: string,
+  status: 'nominal' | 'caution' | 'alert',
+): string {
+  if (status === 'alert') return resolveColor(theme, 'alert');
+  if (status === 'caution') return resolveColor(theme, 'highlight');
+  return fallback;
+}
+
+/** Tiny "DEMO" marker for bound widgets showing demo values in the
+ *  editor (§5.1): the value is static, not live — say so on screen. */
+const DemoBadge: React.FC = () => (
+  <span
+    className="font-code shrink-0 px-1.5 py-px rounded-sm border border-dashed border-neutral-500 text-neutral-400"
+    style={{ fontSize: 9, letterSpacing: '0.08em' }}
+    title="Bound to a data source — showing the demo value in the editor"
+  >
+    DEMO
+  </span>
+);
 
 /** Inline text style from resolved typography: size + optional line/weight/spacing. */
 function textStyle(
@@ -622,11 +784,45 @@ const PowerFlowWidget: React.FC<{
   widget: LcarsWidget;
   theme: LcarsThemePalette;
   typo: ResolvedTypography;
-}> = ({ widget, theme, typo }) => {
+  liveData?: LiveData;
+  isPreview: boolean;
+}> = ({ widget, theme, typo, liveData, isPreview }) => {
   const { ref, width, height } = useElementSize();
-  const nodes = widget.nodes ?? [];
+  const rawNodes = widget.nodes ?? [];
   const edges = widget.edges ?? [];
-  const { valid } = powerFlowReferencesValid(nodes, edges);
+  const { valid } = powerFlowReferencesValid(rawNodes, edges);
+
+  // Live values (§5.1, Phase 6): a bound node's value follows its
+  // binding. A battery node bound to a percent path (SoC) resolves into
+  // the secondary value instead of the power value. An unavailable
+  // value (stale/error in preview) renders `—` and feeds 0 W into the
+  // flow math, so edges dim instead of showing a frozen number. A
+  // threshold breach renders the node as a fault.
+  const effectiveNodes = rawNodes.map((node) => {
+    const live = liveValueFor(node.binding, liveData, isPreview);
+    if (!live.bound) return { node, unavailable: false, demo: false };
+    if (live.unavailable) {
+      return { node: { ...node, value: 0 }, unavailable: true, demo: false };
+    }
+    if (live.numeric == null) return { node, unavailable: false, demo: live.demo };
+    const isPercent =
+      node.binding?.format === 'percent' ||
+      (node.binding ? knownPathForBinding(node.binding)?.format === 'percent' : false);
+    const state = live.status === 'alert' ? 'fault' : node.state;
+    if (node.kind === 'battery' && isPercent) {
+      return {
+        node: { ...node, secondaryValue: live.displayNumeric ?? undefined, secondaryUnit: '%', state },
+        unavailable: false,
+        demo: live.demo,
+      };
+    }
+    return { node: { ...node, value: live.numeric, state }, unavailable: false, demo: live.demo };
+  });
+  const nodes = effectiveNodes.map((e) => e.node);
+  const unavailableIds = new Set(
+    effectiveNodes.filter((e) => e.unavailable).map((e) => e.node.id),
+  );
+  const anyDemoNode = !isPreview && effectiveNodes.some((e) => e.demo);
 
   // Shared layout math (also used by the HTML export): node boxes scale
   // with the widget, edges are orthogonal L-shaped routes between the
@@ -760,7 +956,7 @@ const PowerFlowWidget: React.FC<{
                   fontWeight="700"
                   fontFamily="Antonio, sans-serif"
                 >
-                  {formatPower(node.value)}
+                  {unavailableIds.has(node.id) ? '—' : formatPower(node.value)}
                 </text>
                 {secondary && (
                   <text
@@ -820,6 +1016,11 @@ const PowerFlowWidget: React.FC<{
           </span>
         </div>
       )}
+      {anyDemoNode && (
+        <div className="absolute top-1 right-1">
+          <DemoBadge />
+        </div>
+      )}
     </div>
   );
 };
@@ -835,12 +1036,22 @@ const HeroReadoutWidget: React.FC<{
   widget: LcarsWidget;
   theme: LcarsThemePalette;
   typo: ResolvedTypography;
-}> = ({ widget, theme, typo }) => {
+  liveData?: LiveData;
+  isPreview: boolean;
+}> = ({ widget, theme, typo, liveData, isPreview }) => {
   const primary = resolveColor(theme, widget.color);
   const secondary = resolveColor(theme, widget.secondaryColor ?? 'primary');
   const { ref, width } = useElementSize();
-  const valueText = String(widget.value ?? 0);
-  const unitText = widget.unit ?? '';
+  // Live value (§5.1, Phase 6): a bound hero readout follows its
+  // binding in preview; stale/error shows `—`, never a frozen number.
+  const live = liveValueFor(widget.binding, liveData, isPreview);
+  const valueText = live.unavailable
+    ? '—'
+    : live.displayNumeric != null
+      ? live.displayNumeric.toFixed(liveDecimals(widget.binding, live.displayNumeric))
+      : live.text ?? String(widget.value ?? 0);
+  const unitText = live.unavailable ? '' : live.unit ?? widget.unit ?? '';
+  const valueColor = statusValueColor(theme, secondary, live.status);
   // Rough Antonio advance (~0.55 em per char): shrink the value to fit
   // rather than clipping it, never growing past the configured size.
   const approxWidth = (valueText.length + unitText.length * 0.55) * typo.value * 0.55;
@@ -860,11 +1071,12 @@ const HeroReadoutWidget: React.FC<{
         style={{ backgroundColor: primary, color: theme.textOnBlock, ...textStyle(typo.label, typo) }}
       >
         <span className="truncate">{widget.label}</span>
+        {!isPreview && live.bound && live.demo && <DemoBadge />}
       </div>
       <div className="flex-1 flex flex-col items-center justify-center px-2 py-1 min-h-0">
         <div
           className="font-lcars font-bold leading-none tabular-nums whitespace-nowrap"
-          style={{ color: secondary, ...textStyle(fittedValue, typo) }}
+          style={{ color: valueColor, ...textStyle(fittedValue, typo) }}
         >
           {valueText}
           {unitText && (
@@ -895,7 +1107,9 @@ const StatusStripWidget: React.FC<{
   widget: LcarsWidget;
   theme: LcarsThemePalette;
   typo: ResolvedTypography;
-}> = ({ widget, theme, typo }) => {
+  liveData?: LiveData;
+  isPreview: boolean;
+}> = ({ widget, theme, typo, liveData, isPreview }) => {
   const primary = resolveColor(theme, widget.color);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -903,19 +1117,34 @@ const StatusStripWidget: React.FC<{
     return () => window.clearInterval(interval);
   }, []);
   const items = (widget.stripItems ?? []).slice(0, 4);
+  // Live values (§5.1/§5.3, Phase 6): a bound strip item follows its
+  // binding; stale/error shows `—`. The worst severity across the
+  // items tints the strip border — the strip shows the worst active
+  // alarm, never an alarm list.
+  const liveItems = items.map((item) => {
+    const live = liveValueFor(item.binding, liveData, isPreview);
+    return {
+      item,
+      live,
+      value: live.unavailable ? '—' : live.text ?? item.value,
+      status: live.status !== 'nominal' ? live.status : item.status,
+    };
+  });
+  const worst = worstStatus(liveItems.map((l) => l.status));
+  const borderColor = worst === 'alert' ? resolveColor(theme, 'alert') : primary;
 
   return (
     <div
       className="w-full h-full flex items-stretch overflow-hidden rounded-[10px] select-none"
-      style={{ backgroundColor: '#050507', border: `2px solid ${primary}` }}
+      style={{ backgroundColor: '#050507', border: `2px solid ${borderColor}` }}
     >
-      {items.map((item, idx) => {
-        const itemColor = resolveColor(theme, item.color);
+      {liveItems.map(({ item, live, value, status }, idx) => {
+        const itemColor = statusValueColor(theme, resolveColor(theme, item.color), status);
         return (
           <div
             key={item.id}
             className="flex-1 flex items-center gap-2 px-3 min-w-0"
-            style={{ borderRight: idx < items.length - 1 || widget.showClock ? `2px solid ${primary}` : undefined }}
+            style={{ borderRight: idx < liveItems.length - 1 || widget.showClock ? `2px solid ${borderColor}` : undefined }}
           >
             <span
               className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -931,8 +1160,9 @@ const StatusStripWidget: React.FC<{
               className="font-lcars font-bold tracking-wider truncate"
               style={{ color: itemColor, ...textStyle(typo.value, typo) }}
             >
-              {item.value}
+              {value}
             </span>
+            {!isPreview && live.bound && live.demo && <DemoBadge />}
           </div>
         );
       })}
@@ -965,6 +1195,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
   onPlayTone,
   onTriggerRedAlert,
   widgetHeightPx,
+  liveData,
 }) => {
   const primary = resolveColor(theme, widget.color);
   const secondary = resolveColor(theme, widget.secondaryColor ?? 'accent');
@@ -1338,13 +1569,22 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
     case 'slider': {
       const min = widget.min ?? 0;
       const max = widget.max ?? 100;
-      const value = widget.value ?? 50;
+      // Live value (§5.1, Phase 6): a bound slider is read-only in
+      // preview — it follows its binding, stale/error shows `—`.
+      const live = liveValueFor(widget.binding, liveData, isPreview);
+      const value = live.unavailable ? min : live.displayNumeric ?? widget.value ?? 50;
+      const valueText = live.unavailable
+        ? '—'
+        : live.displayNumeric != null
+          ? live.displayNumeric.toFixed(liveDecimals(widget.binding, live.displayNumeric))
+          : live.text ?? String(widget.value ?? 50);
+      const unitText = live.unavailable ? '' : live.unit ?? widget.unit ?? '%';
       const pct = Math.max(0, Math.min(100, ((value - min) / (max - min || 1)) * 100));
       const segments = 20;
       const filledSegments = Math.round((pct / 100) * segments);
 
       const handlePointerValue = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (!isPreview) return;
+        if (!isPreview || widget.binding) return;
         const rect = e.currentTarget.getBoundingClientRect();
         const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         const nextVal = Math.round(min + ratio * (max - min));
@@ -1396,10 +1636,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
 
           <span
             className="font-code font-semibold tabular-nums whitespace-nowrap shrink-0 min-w-[42px] text-right"
-            style={{ color: secondary, ...textStyle(typo.value, typo) }}
+            style={{ color: statusValueColor(theme, secondary, live.status), ...textStyle(typo.value, typo) }}
           >
-            {value}
-            {widget.unit ?? '%'}
+            {valueText}
+            {unitText}
           </span>
         </div>
       );
@@ -1495,6 +1735,17 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
     }
 
     case 'readout': {
+      // Live value (§5.1, Phase 6): a bound readout follows its binding
+      // in preview; stale/error shows `—`, never a frozen number. The
+      // editor shows the demo value with a DEMO marker.
+      const live = liveValueFor(widget.binding, liveData, isPreview);
+      const valueText = live.unavailable
+        ? '—'
+        : live.displayNumeric != null
+          ? live.displayNumeric.toFixed(liveDecimals(widget.binding, live.displayNumeric))
+          : live.text ?? String(widget.value ?? 0);
+      const unitText = live.unavailable ? '' : live.unit ?? widget.unit ?? '';
+      const valueColor = statusValueColor(theme, secondary, live.status);
       return (
         <div
           className="w-full h-full flex flex-col overflow-hidden rounded-[14px] select-none"
@@ -1508,16 +1759,17 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             style={{ backgroundColor: primary, color: onBlock, ...textStyle(typo.label, typo) }}
           >
             <span className="truncate">{widget.label}</span>
+            {!isPreview && live.bound && live.demo && <DemoBadge />}
           </div>
           <div className="flex-1 flex flex-col items-center justify-center px-2 py-1 min-h-0">
             <div
               className="font-lcars font-bold leading-none tabular-nums"
-              style={{ color: secondary, ...textStyle(typo.value, typo) }}
+              style={{ color: valueColor, ...textStyle(typo.value, typo) }}
             >
-              {widget.value ?? 0}
-              {widget.unit && (
+              {valueText}
+              {unitText && (
                 <span className="ml-1 opacity-80" style={{ fontSize: Math.max(10, Math.round(typo.value * 0.55)) }}>
-                  {widget.unit}
+                  {unitText}
                 </span>
               )}
             </div>
@@ -1578,7 +1830,19 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
     case 'gauge': {
       const min = widget.min ?? 0;
       const max = widget.max ?? 100;
-      const value = widget.value ?? 50;
+      // Live value (§5.1, Phase 6): a bound gauge follows its binding
+      // in preview; stale/error shows `—` on the dial.
+      const live = liveValueFor(widget.binding, liveData, isPreview);
+      const value = live.unavailable
+        ? min
+        : live.displayNumeric ?? widget.value ?? 50;
+      const valueText = live.unavailable
+        ? '—'
+        : live.displayNumeric != null
+          ? live.displayNumeric.toFixed(liveDecimals(widget.binding, live.displayNumeric))
+          : live.text ?? String(widget.value ?? 50);
+      const unitText = live.unavailable ? '' : live.unit ?? widget.unit ?? '%';
+      const gaugeColor = statusValueColor(theme, secondary, live.status);
       const pct = Math.max(0, Math.min(1, (value - min) / (max - min || 1)));
       const radius = 42;
       const circumference = 2 * Math.PI * radius;
@@ -1598,6 +1862,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             style={{ backgroundColor: primary, color: onBlock, ...textStyle(typo.label, typo) }}
           >
             <span className="truncate">{widget.label}</span>
+            {!isPreview && live.bound && live.demo && <DemoBadge />}
           </div>
           <div className="flex-1 flex items-center justify-center p-1.5 min-h-0 relative">
             <svg viewBox="0 0 110 100" className="w-full h-full max-w-[140px] max-h-[120px]">
@@ -1617,7 +1882,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                 cy="56"
                 r={radius}
                 fill="none"
-                stroke={pct > 0.85 ? primary : secondary}
+                stroke={live.status === 'alert' ? resolveColor(theme, 'alert') : pct > 0.85 ? primary : gaugeColor}
                 strokeWidth="10"
                 strokeDasharray={`${arcSpan} ${circumference}`}
                 strokeDashoffset={dashOffset}
@@ -1634,8 +1899,8 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                 fontWeight="700"
                 fontFamily="Antonio, sans-serif"
               >
-                {value}
-                {widget.unit ?? '%'}
+                {valueText}
+                {unitText}
               </text>
               <text
                 x="55"
@@ -1674,7 +1939,12 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           </div>
           <div className="flex-1 flex flex-col justify-center gap-1.5 px-3 py-1.5 overflow-hidden">
             {items.map((item) => {
-              const rowColor = resolveColor(theme, item.color);
+              // Live value (§5.1, Phase 6): a bound row follows its
+              // binding; stale/error shows `—`; thresholds recolour it.
+              const live = liveValueFor(item.binding, liveData, isPreview);
+              const value = live.unavailable ? '—' : live.text ?? item.value;
+              const status = live.status !== 'nominal' ? live.status : item.status;
+              const rowColor = statusValueColor(theme, resolveColor(theme, item.color), status);
               return (
                 <div key={item.id} className="flex items-center gap-2 min-w-0">
                   <span className="w-4 h-2 rounded-full shrink-0" style={{ backgroundColor: rowColor }} />
@@ -1685,8 +1955,9 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
                     className="font-code font-semibold tabular-nums whitespace-nowrap shrink-0"
                     style={{ color: rowColor, ...textStyle(typo.value, typo) }}
                   >
-                    {item.value}
+                    {value}
                   </span>
+                  {!isPreview && live.bound && live.demo && <DemoBadge />}
                 </div>
               );
             })}
@@ -1907,15 +2178,15 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
     }
 
     case 'power-flow': {
-      return <PowerFlowWidget widget={widget} theme={theme} typo={typo} />;
+      return <PowerFlowWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
     }
 
     case 'hero-readout': {
-      return <HeroReadoutWidget widget={widget} theme={theme} typo={typo} />;
+      return <HeroReadoutWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
     }
 
     case 'status-strip': {
-      return <StatusStripWidget widget={widget} theme={theme} typo={typo} />;
+      return <StatusStripWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
     }
   }
 };

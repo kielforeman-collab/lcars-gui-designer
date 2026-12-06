@@ -151,6 +151,7 @@ export const WIDGET_FIELD_NAMES = new Set([
   'sublabel',
   'code',
   'entityId',
+  'binding',
   'color',
   'secondaryColor',
   'sound',

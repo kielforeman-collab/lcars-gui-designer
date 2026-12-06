@@ -108,6 +108,9 @@ export interface StatusListItem {
   value: string;
   status: 'nominal' | 'caution' | 'alert';
   color: LcarsColorToken;
+  /** Optional live binding (§5.1, Phase 6): the value follows the data
+   *  source in Live Preview; the static `value` is the demo value. */
+  binding?: WidgetBinding;
 }
 
 export interface AccordionItem {
@@ -126,8 +129,9 @@ export interface BulletItem {
 /**
  * Power-Flow Schematic node (Phase 3, §3.1). Positions are relative (0–1)
  * so the diagram scales with the widget's grid span. `binding` is a
- * free-text data-source path for now (the structured binding model of §5.1
- * lands in Phase 6); unbound nodes show their demo values.
+ * structured data binding (§5.1, Phase 6); unbound nodes show their demo
+ * values. A legacy free-text binding string from Phase 3/5 documents is
+ * migrated to `{ source: 'demo', path }` on import (see layoutSchema).
  */
 export type PowerFlowNodeKind =
   | 'solar'
@@ -138,6 +142,44 @@ export type PowerFlowNodeKind =
   | 'grid';
 
 export type PowerFlowNodeState = 'active' | 'idle' | 'standby' | 'fault';
+
+/**
+ * Structured data binding (Phase 6, §5.1). Replaces the free-text
+ * `binding?` string the power-flow nodes carried in Phase 3.
+ *
+ * - `source`: which live data source the path reads from.
+ * - `path`: a dot-path into the source's snapshot (`totals.pv_power_w`,
+ *   `battery_bank.soc_pct`, `inverters[0].pv_total_power_w` for
+ *   OpenSolarPi; a Home Assistant entity id for `home-assistant`;
+ *   a demo-snapshot key for `demo`).
+ * - `format`: how the raw value is displayed. `number` formats with
+ *   `decimals` + `unit`; `percent` appends `%`; `word` shows the raw
+ *   value as text (modes, states, names).
+ * - `thresholds`: numeric warn/alert levels that drive the widget's
+ *   status colour (value >= alert → alert, >= warn → caution).
+ *
+ * A widget with a binding and no live connection shows its demo value
+ * with a "demo" marker in the editor, and `—` (not a frozen number) in
+ * Live Preview when the data is stale. Never present stale data as live.
+ */
+export type BindingSource = 'home-assistant' | 'opensolarpi' | 'demo';
+export type BindingFormat = 'number' | 'percent' | 'word';
+
+export interface WidgetBinding {
+  source: BindingSource;
+  path: string;
+  format?: BindingFormat;
+  unit?: string;
+  decimals?: number;
+  /**
+   * Multiply the raw value by this before display (0.001 renders API
+   * watts as kW). Thresholds apply to the scaled value. Percent/word
+   * bindings never scale. Adopted from the known-path catalog when a
+   * path is picked in the Inspector.
+   */
+  scale?: number;
+  thresholds?: { warn?: number; alert?: number };
+}
 
 export interface PowerFlowNode {
   id: string;
@@ -154,7 +196,7 @@ export interface PowerFlowNode {
   secondaryValue?: number;
   secondaryUnit?: string;
   state: PowerFlowNodeState;
-  binding?: string;
+  binding?: WidgetBinding;
   /** Relative position in the widget, 0–1 (node centre). */
   x: number;
   y: number;
@@ -188,6 +230,11 @@ export interface LcarsWidget {
   sublabel?: string;
   code?: string;
   entityId?: string;
+  /** Structured live-data binding (§5.1, Phase 6). `entityId` is kept
+   *  for the Home Assistant YAML export and for older documents; when
+   *  the binding source is `home-assistant`, the Inspector keeps
+   *  `entityId` in sync with the binding path. */
+  binding?: WidgetBinding;
   color: LcarsColorToken;
   secondaryColor?: LcarsColorToken;
   sound?: SoundPreset;
