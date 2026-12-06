@@ -133,6 +133,122 @@ export function inverterSpecLines(spec: InverterModelSpec): string[] {
 }
 
 // ---------------------------------------------------------------------------
+// Generic power node (mini-plan Phase 1)
+// ---------------------------------------------------------------------------
+
+/** Semantic role of a standalone power node. */
+export type PowerNodeRole = 'source' | 'sink' | 'storage' | 'converter';
+
+/**
+ * One-click preset for a power node: the six old node kinds, each
+ * filling in role, label, colour and content defaults. Colours are the
+ * same fixed per-kind colours as POWER_FLOW_KIND_COLORS above, so a
+ * node built from a preset looks exactly like the same node in the old
+ * power-flow widget.
+ */
+export interface PowerNodeRolePreset {
+  role: PowerNodeRole;
+  label: string;
+  color: LcarsColorToken;
+  /** Show the inverter pictogram (converter preset only — it is the only
+   *  icon drawing that exists). */
+  showIcon: boolean;
+  /** Show the per-string bars (solar preset only — MPPT data is solar). */
+  showStrings: boolean;
+}
+
+export const POWER_NODE_ROLE_PRESETS: Record<PowerFlowNodeKind, PowerNodeRolePreset> = {
+  solar: { role: 'source', label: 'SOLAR ARRAY', color: 'primary', showIcon: false, showStrings: true },
+  battery: { role: 'storage', label: 'BATTERY BANK', color: 'ice', showIcon: false, showStrings: false },
+  inverter: { role: 'converter', label: 'INVERTER', color: 'info', showIcon: true, showStrings: false },
+  generator: { role: 'source', label: 'GENERATOR', color: 'highlight', showIcon: false, showStrings: false },
+  load: { role: 'sink', label: 'HOME LOAD', color: 'secondary', showIcon: false, showStrings: false },
+  grid: { role: 'sink', label: 'GRID', color: 'muted', showIcon: false, showStrings: false },
+};
+
+/**
+ * Widget patch a role preset applies: preset kind + role + colour +
+ * label + content defaults. The user can change any of them afterwards;
+ * the preset only fills in the starting point.
+ */
+export function powerNodePresetPatch(kind: PowerFlowNodeKind): Partial<LcarsWidget> {
+  const p = POWER_NODE_ROLE_PRESETS[kind];
+  return {
+    powerNodeKind: kind,
+    powerNodeRole: p.role,
+    color: p.color,
+    label: p.label,
+    powerNodeShowIcon: p.showIcon,
+    powerNodeShowStrings: p.showStrings,
+  };
+}
+
+/**
+ * The nameplate spec lines for a model, one spec per line — the fix for
+ * the overflowing inverter text, where `OUT 11.4 kW · PV MAX 17.1 kW`
+ * was a single long line. Unlike inverterSpecLines (kept unchanged for
+ * the old power-flow widget), each spec gets its own line.
+ */
+export function inverterSpecLinesPerLine(spec: InverterModelSpec): string[] {
+  return [
+    `OUT ${spec.outputKw} kW`,
+    `PV MAX ${spec.pvMaxKw} kW`,
+    `BATT ${spec.batteryAmps} A`,
+    `${spec.mppts} MPPT`,
+  ];
+}
+
+/**
+ * Effective spec lines for a power node, one spec per line. Explicit
+ * `powerNodeSpecLines` win; otherwise a known model contributes its
+ * nameplate lines (falling back to the sublabel for the model, as the
+ * old node does); unknown models get none — specs are never invented.
+ */
+export function powerNodeSpecLines(
+  widget: Pick<LcarsWidget, 'powerNodeModel' | 'powerNodeSpecLines' | 'sublabel'>,
+): string[] {
+  if (widget.powerNodeSpecLines && widget.powerNodeSpecLines.length > 0) {
+    return widget.powerNodeSpecLines;
+  }
+  const spec = inverterSpecForModel(widget.powerNodeModel ?? widget.sublabel);
+  return spec ? inverterSpecLinesPerLine(spec) : [];
+}
+
+/** Content blocks of a power node, for the height calculation. */
+export interface PowerNodeContentOptions {
+  showIcon: boolean;
+  showSecondary: boolean;
+  specLineCount: number;
+  stringBarCount: number;
+  graphRowCount: number;
+  showState: boolean;
+}
+
+/**
+ * Stacked content height (px) of a power node: header + icon + value +
+ * secondary + one line per spec + one row per string bar / graph row +
+ * state line + padding. The renderer sizes the node box to this height
+ * (scaling down only if the grid cell is shorter), so text never
+ * overflows the box. Mirrors the old powerFlowNodeBoxHeight proportions
+ * (header 24, value ~1.15×, sublabel lines 1.5×).
+ */
+export function powerNodeContentHeight(
+  valueSize: number,
+  sublabelSize: number,
+  opts: PowerNodeContentOptions,
+): number {
+  let height = 24; // header bar
+  if (opts.showIcon) height += POWER_FLOW_INVERTER_ICON_H + 6;
+  height += Math.round(valueSize * 1.15);
+  if (opts.showSecondary) height += sublabelSize * 1.5;
+  height += opts.specLineCount * sublabelSize * 1.5;
+  if (opts.stringBarCount > 0) height += opts.stringBarCount * POWER_FLOW_STRING_BAR_H + 6;
+  if (opts.graphRowCount > 0) height += opts.graphRowCount * POWER_FLOW_STRING_BAR_H + 6;
+  if (opts.showState) height += sublabelSize * 1.5 + 8;
+  return Math.round(height + 8);
+}
+
+// ---------------------------------------------------------------------------
 // Per-string solar graphs
 // ---------------------------------------------------------------------------
 

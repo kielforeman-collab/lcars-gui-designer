@@ -20,6 +20,7 @@ import {
   inverterSpecForModel,
   inverterSpecLines,
   layoutPowerFlow,
+  powerNodeSpecLines,
   resolveSolarStrings,
   truncateText,
 } from './powerFlow';
@@ -611,6 +612,76 @@ ${footerHtml}
     </div>`;
     }
 
+    case 'power-node': {
+      // Generic power node (mini-plan Phase 1): a static snapshot of the
+      // node box — same content as the canvas renderer (header, big
+      // value, secondary, one spec per line, string bars, state line).
+      // Live bindings ride on the root as data-binding attributes.
+      const fault = (w.powerNodeState ?? 'active') === 'fault';
+      const border = fault ? resolveColor(theme, 'alert') : color;
+      const showIcon = w.powerNodeShowIcon !== false && w.powerNodeRole === 'converter';
+      const specLines = powerNodeSpecLines(w);
+      const secondary = formatSecondary(w.powerNodeSecondaryValue, w.powerNodeSecondaryUnit);
+      const showSecondary = w.powerNodeShowSecondary !== false && secondary !== '';
+      // Per-string solar graphs use the demo snapshot in a static
+      // export (no live data here), same as the power-flow export.
+      const solarStrings = resolveSolarStrings(w, null, false);
+      const showStrings = w.powerNodeKind === 'solar' && w.powerNodeShowStrings !== false;
+      const visibleStrings = showStrings
+        ? solarStrings.values
+            .map((v, i) => ({ index: i, value: v }))
+            .filter((s) => solarStrings.visible[s.index])
+        : [];
+      const stringMax = Math.max(
+        0,
+        ...solarStrings.values.map((v, i) => (solarStrings.visible[i] && v != null ? v : 0)),
+      );
+      const graphRows = w.powerNodeShowGraph === true ? (w.bars ?? []) : [];
+      const graphMax = Math.max(0, ...graphRows.map((b) => b.value));
+      const showState = w.powerNodeShowState !== false;
+      const cellW = doc.config.targetWidth
+        ? Math.round(
+            ((doc.config.targetWidth - (doc.config.columns - 1) * doc.config.gap) /
+              doc.config.columns) *
+              w.colSpan +
+              (w.colSpan - 1) * doc.config.gap,
+          )
+        : w.colSpan * 90;
+      const stateLine = fitStateLine(
+        w.sublabel,
+        w.powerNodeState ?? 'active',
+        Math.max(40, cellW - 16),
+        Math.max(9, t.sublabel - 2),
+      );
+      const iconSvg = showIcon
+        ? `<svg width="44" height="30" viewBox="0 0 44 30" style="display:block;margin:0 auto 6px;"><rect x="0" y="0" width="44" height="26" rx="3" fill="#050507" stroke="${color}" stroke-width="1.5"/><rect x="14" y="4" width="16" height="7" rx="1" fill="${color}" opacity="0.3" stroke="${color}" stroke-width="0.75"/><circle cx="7" cy="7.5" r="1.2" fill="${color}"/><circle cx="37" cy="7.5" r="1.2" fill="${color}"/><line x1="6" y1="15" x2="38" y2="15" stroke="${color}" stroke-width="1" opacity="0.5"/><line x1="6" y1="18" x2="38" y2="18" stroke="${color}" stroke-width="1" opacity="0.5"/><line x1="6" y1="21" x2="38" y2="21" stroke="${color}" stroke-width="1" opacity="0.5"/><rect x="10" y="26" width="5" height="3" fill="${color}" opacity="0.7"/><rect x="29" y="26" width="5" height="3" fill="${color}" opacity="0.7"/></svg>`
+        : '';
+      const stringsHtml = visibleStrings
+        .map(({ index: i, value: v }) => {
+          const fillPct = stringMax > 0 && v != null ? (v / stringMax) * 100 : 0;
+          return `<div style="display:flex;align-items:center;gap:8px;width:100%;height:13px;"><span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:${theme.textOnDark};width:20px;flex-shrink:0;">S${i + 1}</span><div style="flex:1;height:5px;border-radius:9999px;background:rgba(255,255,255,0.08);overflow:hidden;">${fillPct > 0 ? `<div style="height:100%;width:${fillPct}%;background:${color};border-radius:9999px;"></div>` : ''}</div><span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:${theme.textOnDark};width:52px;flex-shrink:0;text-align:right;">${v == null ? '—' : formatPower(v)}</span></div>`;
+        })
+        .join('');
+      const graphHtml = graphRows
+        .map((bar) => {
+          const fillPct = graphMax > 0 ? (bar.value / graphMax) * 100 : 0;
+          return `<div style="display:flex;align-items:center;gap:8px;width:100%;height:13px;"><span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:${theme.textOnDark};width:44px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(bar.label)}</span><div style="flex:1;height:5px;border-radius:9999px;background:rgba(255,255,255,0.08);overflow:hidden;">${fillPct > 0 ? `<div style="height:100%;width:${fillPct}%;background:${resolveColor(theme, bar.color)};border-radius:9999px;"></div>` : ''}</div><span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:${theme.textOnDark};width:40px;flex-shrink:0;text-align:right;">${Number.isInteger(bar.value) ? String(bar.value) : bar.value.toFixed(1)}</span></div>`;
+        })
+        .join('');
+      return `    <div class="lcars-power-node"${bindingAttr(w.binding)} style="${posStyle}border:2px solid ${border};border-radius:10px;background:#050507;overflow:hidden;display:flex;flex-direction:column;opacity:${w.powerNodeState === 'idle' ? 0.7 : 1};">
+      <div style="background:${border};color:${theme.textOnBlock};height:24px;display:flex;align-items:center;padding:0 8px;font-family:Antonio,sans-serif;font-weight:700;${typoCss(t, t.label)}">${escapeHtml(truncateText(w.label, Math.max(40, cellW - 16), t.label))}</div>
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 8px;">
+        ${iconSvg}
+        <div style="color:${fault ? resolveColor(theme, 'alert') : color};font-family:Antonio,sans-serif;font-weight:700;font-size:${t.value}px;line-height:${Math.round(t.value * 1.15)}px;">${formatPower(w.value ?? 0)}</div>
+        ${showSecondary ? `<div style="color:${theme.textOnDark};font-family:'JetBrains Mono',monospace;font-size:${t.sublabel}px;line-height:${t.sublabel * 1.5}px;">${escapeHtml(secondary)}</div>` : ''}
+        ${specLines.map((line) => `<div style="color:${theme.textOnDark};font-family:'JetBrains Mono',monospace;font-size:${t.sublabel}px;line-height:${t.sublabel * 1.5}px;">${escapeHtml(line)}</div>`).join('')}
+        ${stringsHtml}
+        ${graphHtml}
+      </div>
+      ${showState ? `<div style="color:${fault ? resolveColor(theme, 'alert') : theme.textOnDark};font-family:Antonio,sans-serif;font-size:${Math.max(9, t.sublabel - 2)}px;line-height:${t.sublabel * 1.5}px;letter-spacing:1.5px;text-align:center;padding-bottom:8px;">${escapeHtml(stateLine)}</div>` : ''}
+    </div>`;
+    }
+
     case 'hero-readout': {
       return `    <div class="lcars-panel"${bindingAttr(w.binding)} style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
@@ -980,6 +1051,8 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         ? 'custom:lcards-gauge'
         : w.type === 'power-flow'
         ? 'custom:lcards-power-flow'
+        : w.type === 'power-node'
+        ? 'custom:lcards-power-node'
         : w.type === 'hero-readout'
         ? 'custom:lcards-card'
         : w.type === 'status-strip'
@@ -1042,6 +1115,46 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         lines.push(`              to: ${e.to}`);
         if (e.label) lines.push(`              label: "${e.label}"`);
       }
+    }
+    if (w.type === 'power-node') {
+      // Generic power node (mini-plan Phase 1): the node fields are
+      // emitted explicitly so the new fields are not silently dropped
+      // (HA has no native power-node card).
+      lines.push(`        power_node:`);
+      if (w.powerNodeKind) lines.push(`          kind: ${w.powerNodeKind}`);
+      if (w.powerNodeRole) lines.push(`          role: ${w.powerNodeRole}`);
+      if (w.powerNodeState) lines.push(`          state: ${w.powerNodeState}`);
+      lines.push(`          value: ${w.value ?? 0}`);
+      if (w.unit) lines.push(`          unit: "${w.unit}"`);
+      if (w.sublabel) lines.push(`          sublabel: "${w.sublabel}"`);
+      if (w.powerNodeModel) lines.push(`          model: "${w.powerNodeModel}"`);
+      const specLines = powerNodeSpecLines(w);
+      if (specLines.length > 0) {
+        lines.push(`          spec_lines:`);
+        for (const line of specLines) lines.push(`            - "${line}"`);
+      }
+      if (w.powerNodeSecondaryValue != null) {
+        lines.push(`          secondary_value: ${w.powerNodeSecondaryValue}`);
+        if (w.powerNodeSecondaryUnit) {
+          lines.push(`          secondary_unit: "${w.powerNodeSecondaryUnit}"`);
+        }
+      }
+      if (w.powerNodeShowIcon != null) {
+        lines.push(`          show_icon: ${w.powerNodeShowIcon ? 'true' : 'false'}`);
+      }
+      if (w.powerNodeShowSecondary != null) {
+        lines.push(`          show_secondary: ${w.powerNodeShowSecondary ? 'true' : 'false'}`);
+      }
+      if (w.powerNodeShowStrings != null) {
+        lines.push(`          show_strings: ${w.powerNodeShowStrings ? 'true' : 'false'}`);
+      }
+      if (w.powerNodeShowGraph != null) {
+        lines.push(`          show_graph: ${w.powerNodeShowGraph ? 'true' : 'false'}`);
+      }
+      if (w.powerNodeShowState != null) {
+        lines.push(`          show_state: ${w.powerNodeShowState ? 'true' : 'false'}`);
+      }
+      if (w.hiddenStrings?.length) lines.push(`          hidden_strings: [${w.hiddenStrings.join(', ')}]`);
     }
     if (w.type === 'hero-readout') {
       lines.push(`        value: ${w.value ?? 0}`);

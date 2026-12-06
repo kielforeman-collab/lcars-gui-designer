@@ -26,6 +26,8 @@ import {
   inverterSpecLines,
   layoutPowerFlow,
   powerFlowReferencesValid,
+  powerNodeContentHeight,
+  powerNodeSpecLines,
   resolveSolarStrings,
   truncateText,
 } from '../../utils/powerFlow';
@@ -1192,6 +1194,299 @@ const PowerFlowWidget: React.FC<{
 };
 
 /**
+ * Generic power node (mini-plan Phase 1). One standalone node box: a
+ * source, sink, storage or converter with toggleable content blocks.
+ * Same visual language as a node in the old power-flow widget (header
+ * bar, big value, secondary, spec lines, string bars, state line) but
+ * rendered as HTML, so it is a first-class widget — freely placed,
+ * resized and grouped. The box is sized to its content height
+ * (powerNodeContentHeight) and scaled down only when the grid cell is
+ * shorter, so text never overflows — the same scale-to-fit rule as the
+ * hero readout.
+ */
+const PowerNodeWidget: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+  typo: ResolvedTypography;
+  liveData?: LiveData;
+  isPreview: boolean;
+}> = ({ widget, theme, typo, liveData, isPreview }) => {
+  const { ref, width, height } = useElementSize();
+  const primary = resolveColor(theme, widget.color);
+
+  // Live value (§5.1, Phase 6): same rules as a node in the old widget —
+  // a bound value follows its binding; a percent binding on a storage
+  // node resolves into the secondary value; stale/error in preview
+  // renders `—`; a threshold breach renders the node as a fault.
+  const live = liveValueFor(widget.binding, liveData, isPreview);
+  let value = widget.value ?? 0;
+  let secondaryValue = widget.powerNodeSecondaryValue;
+  let secondaryUnit = widget.powerNodeSecondaryUnit;
+  let state = widget.powerNodeState ?? 'active';
+  let unavailable = false;
+  if (live.bound) {
+    if (live.unavailable) {
+      value = 0;
+      unavailable = true;
+    } else if (live.numeric != null) {
+      const isPercent =
+        widget.binding?.format === 'percent' ||
+        (widget.binding ? knownPathForBinding(widget.binding)?.format === 'percent' : false);
+      if (widget.powerNodeRole === 'storage' && isPercent) {
+        secondaryValue = live.displayNumeric ?? undefined;
+        secondaryUnit = '%';
+      } else {
+        value = live.numeric;
+      }
+      if (live.status === 'alert') state = 'fault';
+    }
+  }
+  const fault = state === 'fault';
+  const border = fault ? resolveColor(theme, 'alert') : primary;
+
+  const showIcon = widget.powerNodeShowIcon !== false && widget.powerNodeRole === 'converter';
+  const specLines = powerNodeSpecLines(widget);
+  const secondary = formatSecondary(secondaryValue, secondaryUnit);
+  const showSecondary = widget.powerNodeShowSecondary !== false && secondary !== '';
+
+  // Per-string solar graphs: resolved once per render from the live
+  // snapshot (the demo snapshot in the editor). Only a solar node shows
+  // them — MPPT data is solar. Stale/error in preview → nulls, so the
+  // bars show `—` instead of a frozen number.
+  const stringsUnavailable =
+    liveData != null &&
+    (liveData.status === 'stale' || liveData.status === 'error' || liveData.snapshot == null);
+  const solarStrings = resolveSolarStrings(
+    widget,
+    liveData?.snapshot ?? null,
+    stringsUnavailable,
+  );
+  const showStrings = widget.powerNodeKind === 'solar' && widget.powerNodeShowStrings !== false;
+  const visibleStrings = showStrings
+    ? solarStrings.values
+        .map((v, i) => ({ index: i, value: v }))
+        .filter((s) => solarStrings.visible[s.index])
+    : [];
+  const stringMax = Math.max(
+    0,
+    ...solarStrings.values.map((v, i) => (solarStrings.visible[i] && v != null ? v : 0)),
+  );
+
+  // Mini graph: an opt-in block rendering the widget's `bars` as little
+  // rows. No bars, no block — a graph is never invented data.
+  const graphRows = widget.powerNodeShowGraph === true ? (widget.bars ?? []) : [];
+  const graphMax = Math.max(0, ...graphRows.map((b) => b.value));
+
+  const showState = widget.powerNodeShowState !== false;
+  const contentH = powerNodeContentHeight(typo.value, typo.sublabel, {
+    showIcon,
+    showSecondary,
+    specLineCount: specLines.length,
+    stringBarCount: visibleStrings.length,
+    graphRowCount: graphRows.length,
+    showState,
+  });
+  // Scale the whole box down when the grid cell is shorter than the
+  // content — never clip. (Same rule as the hero readout.)
+  const scale = width > 0 && height > 0 ? Math.min(1, height / contentH) : 1;
+
+  const valueText =
+    unavailable
+      ? '—'
+      : live.numeric == null && live.text != null
+        ? live.text
+        : formatPower(value);
+  const valueColor = fault ? resolveColor(theme, 'alert') : primary;
+  const stateLine = fitStateLine(
+    widget.sublabel,
+    state,
+    Math.max(40, width - 16),
+    Math.max(9, typo.sublabel - 2),
+  );
+
+  return (
+    <div ref={ref} className="w-full h-full flex items-center justify-center overflow-hidden select-none">
+      {width > 0 && height > 0 && (
+        <div
+          className="w-full shrink-0"
+          style={{
+            height: contentH,
+            transform: scale < 1 ? `scale(${scale})` : undefined,
+            transformOrigin: 'center center',
+          }}
+        >
+          <div
+            className="w-full h-full flex flex-col rounded-[10px] overflow-hidden"
+            style={{
+              backgroundColor: '#050507',
+              border: `2px solid ${border}`,
+              opacity: state === 'idle' ? 0.7 : 1,
+            }}
+          >
+            <div
+              className="px-2 flex items-center justify-between font-lcars font-bold shrink-0"
+              style={{
+                backgroundColor: border,
+                color: theme.textOnBlock,
+                height: 24,
+                ...textStyle(typo.label, typo),
+              }}
+            >
+              <span className="truncate">
+                {truncateText(widget.label, Math.max(40, width - 16), typo.label)}
+              </span>
+              {!isPreview && live.bound && live.demo && <DemoBadge />}
+            </div>
+            <div className="flex-1 flex flex-col items-center justify-center px-2 min-h-0">
+              {showIcon && (
+                <svg
+                  width="44"
+                  height="30"
+                  viewBox="0 0 44 30"
+                  className="shrink-0 mb-1.5"
+                  aria-hidden="true"
+                >
+                  {/* Mini pictogram of the physical inverter unit —
+                      same drawing as the inverter node in PowerFlowWidget:
+                      wall-mount box with display + LEDs, vent lines and
+                      cable glands below. */}
+                  <rect x="0" y="0" width="44" height="26" rx="3" fill="#050507" stroke={primary} strokeWidth="1.5" />
+                  <rect x="14" y="4" width="16" height="7" rx="1" fill={primary} opacity="0.3" stroke={primary} strokeWidth="0.75" />
+                  <circle cx="7" cy="7.5" r="1.2" fill={primary} />
+                  <circle cx="37" cy="7.5" r="1.2" fill={primary} />
+                  <line x1="6" y1="15" x2="38" y2="15" stroke={primary} strokeWidth="1" opacity="0.5" />
+                  <line x1="6" y1="18" x2="38" y2="18" stroke={primary} strokeWidth="1" opacity="0.5" />
+                  <line x1="6" y1="21" x2="38" y2="21" stroke={primary} strokeWidth="1" opacity="0.5" />
+                  <rect x="10" y="26" width="5" height="3" fill={primary} opacity="0.7" />
+                  <rect x="29" y="26" width="5" height="3" fill={primary} opacity="0.7" />
+                </svg>
+              )}
+              <div
+                className="font-lcars font-bold tabular-nums text-center leading-none"
+                style={{
+                  color: valueColor,
+                  fontSize: typo.value,
+                  lineHeight: `${Math.round(typo.value * 1.15)}px`,
+                }}
+              >
+                {valueText}
+              </div>
+              {showSecondary && (
+                <div
+                  className="font-code text-center"
+                  style={{
+                    color: theme.textOnDark,
+                    fontSize: typo.sublabel,
+                    lineHeight: `${typo.sublabel * 1.5}px`,
+                  }}
+                >
+                  {secondary}
+                </div>
+              )}
+              {specLines.map((line) => (
+                <div
+                  key={line}
+                  className="font-code text-center truncate max-w-full"
+                  style={{
+                    color: theme.textOnDark,
+                    fontSize: typo.sublabel,
+                    lineHeight: `${typo.sublabel * 1.5}px`,
+                  }}
+                >
+                  {line}
+                </div>
+              ))}
+              {visibleStrings.map(({ index: i, value: v }) => {
+                const fillPct = stringMax > 0 && v != null ? (v / stringMax) * 100 : 0;
+                return (
+                  <div
+                    key={`string-${i}`}
+                    className="w-full flex items-center gap-2"
+                    style={{ height: POWER_FLOW_STRING_BAR_H }}
+                  >
+                    <span
+                      className="font-code shrink-0"
+                      style={{ fontSize: 10, color: theme.textOnDark, width: 20 }}
+                    >
+                      {`S${i + 1}`}
+                    </span>
+                    <div
+                      className="flex-1 h-[5px] rounded-full overflow-hidden"
+                      style={{ backgroundColor: 'rgba(255,255,255,0.08)' }}
+                    >
+                      {fillPct > 0 && (
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${fillPct}%`, backgroundColor: primary }}
+                        />
+                      )}
+                    </div>
+                    <span
+                      className="font-code shrink-0 text-right"
+                      style={{ fontSize: 10, color: theme.textOnDark, width: 52 }}
+                    >
+                      {v == null ? '—' : formatPower(v)}
+                    </span>
+                  </div>
+                );
+              })}
+              {graphRows.map((bar, rowIdx) => {
+                const fillPct = graphMax > 0 ? (bar.value / graphMax) * 100 : 0;
+                return (
+                  <div
+                    key={`${bar.label}-${rowIdx}`}
+                    className="w-full flex items-center gap-2"
+                    style={{ height: POWER_FLOW_STRING_BAR_H }}
+                  >
+                    <span
+                      className="font-code shrink-0 truncate"
+                      style={{ fontSize: 10, color: theme.textOnDark, width: 44 }}
+                    >
+                      {bar.label}
+                    </span>
+                    <div
+                      className="flex-1 h-[5px] rounded-full overflow-hidden"
+                      style={{ backgroundColor: 'rgba(255,255,255,0.08)' }}
+                    >
+                      {fillPct > 0 && (
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${fillPct}%`, backgroundColor: resolveColor(theme, bar.color) }}
+                        />
+                      )}
+                    </div>
+                    <span
+                      className="font-code shrink-0 text-right"
+                      style={{ fontSize: 10, color: theme.textOnDark, width: 40 }}
+                    >
+                      {Number.isInteger(bar.value) ? String(bar.value) : bar.value.toFixed(1)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            {showState && (
+              <div
+                className="font-lcars text-center shrink-0 truncate px-2"
+                style={{
+                  color: fault ? resolveColor(theme, 'alert') : theme.textOnDark,
+                  fontSize: Math.max(9, typo.sublabel - 2),
+                  lineHeight: `${typo.sublabel * 1.5}px`,
+                  letterSpacing: '1.5px',
+                  paddingBottom: 8,
+                }}
+              >
+                {stateLine}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
  * Big Number / Hero Readout (Phase 3, §3.3). The value is the largest type
  * on the screen by design: its default is 64 px (the 56–72 px hero range
  * at 1024×600) and the Inspector's typography controls scale it. Label
@@ -2345,6 +2640,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
 
     case 'power-flow': {
       return <PowerFlowWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
+    }
+
+    case 'power-node': {
+      return <PowerNodeWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
     }
 
     case 'hero-readout': {

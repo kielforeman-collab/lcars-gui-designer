@@ -64,9 +64,11 @@ import {
   POWER_FLOW_KIND_LABELS,
   POWER_FLOW_NODE_STATES,
   POWER_FLOW_PRESETS,
+  POWER_NODE_ROLE_PRESETS,
   STATUS_STRIP_MAX_ITEMS,
   powerFlowPresetEdges,
   powerFlowPresetNodes,
+  powerNodePresetPatch,
 } from '../../utils/powerFlow';
 import {
   CANVAS_PRESETS,
@@ -1213,6 +1215,219 @@ const PowerFlowSection: React.FC<{
   );
 };
 
+/**
+ * Generic power node section (mini-plan Phase 1). Role presets fill in
+ * the defaults (kind, role, colour, label, content toggles); every
+ * content block is individually toggleable afterwards. Spec lines are
+ * one spec per line — empty means "derive from the model", and unknown
+ * models get no lines at all.
+ */
+const PowerNodeSection: React.FC<{
+  w: LcarsWidget;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+}> = ({ w, update }) => {
+  // String count follows the inverter data (demo snapshot: 4 MPPTs on
+  // the RX-12K); the renderer resolves the live count at render time.
+  const demoMppts = getPathValue(DEMO_SNAPSHOT, 'inverters[0].mppts');
+  const stringCount =
+    Array.isArray(demoMppts) && demoMppts.length > 0 ? demoMppts.length : 4;
+  const specText = (w.powerNodeSpecLines ?? []).join('\n');
+  const toggle = (
+    label: string,
+    checked: boolean,
+    onChange: (next: boolean) => void,
+    hint?: string,
+  ) => (
+    <div>
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>{label}</span>
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="accent-[#FF9900]"
+        />
+      </label>
+      {hint && <p className="text-[11px] text-neutral-500 leading-relaxed mt-0.5">{hint}</p>}
+    </div>
+  );
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-[#222632]">
+      <span className="block text-[11px] font-medium text-neutral-400">
+        Power Node
+      </span>
+
+      <div>
+        <span className="block text-[11px] text-neutral-400 mb-1.5">Role preset</span>
+        <div className="grid grid-cols-3 gap-1.5">
+          {(Object.keys(POWER_NODE_ROLE_PRESETS) as PowerFlowNodeKind[]).map((kind) => {
+            const preset = POWER_NODE_ROLE_PRESETS[kind];
+            return (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => update(powerNodePresetPatch(kind))}
+                title={`${preset.role} — fills in label, colour and content defaults`}
+                className={`px-2 py-1.5 text-xs rounded-md border transition-colors ${
+                  (w.powerNodeKind ?? 'solar') === kind
+                    ? 'bg-[#232838] border-[#FF9900] text-white'
+                    : 'bg-[#0A0C10] border-[#252A36] text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                {POWER_FLOW_KIND_LABELS[kind]}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] text-neutral-500 mt-1 leading-relaxed">
+          A preset fills in the role, label, colour and content defaults.
+          Change any of them afterwards.
+        </p>
+      </div>
+
+      <label className="block">
+        <span className="block text-[11px] text-neutral-400 mb-1">State</span>
+        <select
+          value={w.powerNodeState ?? 'active'}
+          onChange={(e) => update({ powerNodeState: e.target.value as PowerFlowNodeState })}
+          className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+        >
+          {POWER_FLOW_NODE_STATES.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="block">
+        <span className="block text-[11px] text-neutral-400 mb-1">Inverter model</span>
+        <input
+          type="text"
+          value={w.powerNodeModel ?? ''}
+          onChange={(e) => update({ powerNodeModel: e.target.value }, false)}
+          placeholder="RX-12K"
+          className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+        />
+      </label>
+      <p className="text-[11px] text-neutral-500 leading-relaxed -mt-1">
+        Known models (RX-12K) show their nameplate spec lines. Unknown
+        models get no spec lines — specs are never invented.
+      </p>
+
+      <label className="block">
+        <span className="block text-[11px] text-neutral-400 mb-1">
+          Spec lines (one per line — empty derives from the model)
+        </span>
+        <textarea
+          value={specText}
+          onChange={(e) => {
+            const lines = e.target.value
+              .split('\n')
+              .map((l) => l.trim())
+              .filter((l) => l.length > 0);
+            update({ powerNodeSpecLines: lines }, false);
+          }}
+          placeholder={'OUT 11.4 kW\nPV MAX 17.1 kW\nBATT 228 A\n4 MPPT'}
+          rows={4}
+          className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1.5 text-xs font-code text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+        />
+      </label>
+
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="block text-[11px] text-neutral-400 mb-1">Secondary value</span>
+          <input
+            type="number"
+            value={w.powerNodeSecondaryValue ?? ''}
+            onChange={(e) =>
+              update({
+                powerNodeSecondaryValue:
+                  e.target.value === '' ? undefined : Number(e.target.value),
+              })
+            }
+            className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+          />
+        </label>
+        <label className="block">
+          <span className="block text-[11px] text-neutral-400 mb-1">Secondary unit</span>
+          <input
+            type="text"
+            value={w.powerNodeSecondaryUnit ?? ''}
+            onChange={(e) => update({ powerNodeSecondaryUnit: e.target.value }, false)}
+            placeholder="kWh today / % SoC"
+            className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+          />
+        </label>
+      </div>
+
+      {w.powerNodeRole === 'converter' &&
+        toggle(
+          'Inverter pictogram',
+          w.powerNodeShowIcon !== false,
+          (next) => update({ powerNodeShowIcon: next }),
+          'Only a converter node has an icon drawing.',
+        )}
+      {toggle(
+        'Secondary value',
+        w.powerNodeShowSecondary !== false,
+        (next) => update({ powerNodeShowSecondary: next }),
+      )}
+      {toggle(
+        'State line',
+        w.powerNodeShowState !== false,
+        (next) => update({ powerNodeShowState: next }),
+        'The state word (ACTIVE / IDLE / STANDBY / FAULT) is never truncated.',
+      )}
+
+      {(w.powerNodeKind ?? 'solar') === 'solar' && (
+        <div className="space-y-1.5">
+          {toggle(
+            'Per-string graphs',
+            w.powerNodeShowStrings !== false,
+            (next) => update({ powerNodeShowStrings: next }),
+            `A little bar per MPPT string. The string count follows the inverter data (${stringCount} on the RX-12K).`,
+          )}
+          {w.powerNodeShowStrings !== false && (
+            <div className="flex flex-wrap gap-1.5">
+              {Array.from({ length: stringCount }, (_, i) => {
+                const hidden = (w.hiddenStrings ?? []).includes(i);
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      const next = hidden
+                        ? (w.hiddenStrings ?? []).filter((h) => h !== i)
+                        : [...(w.hiddenStrings ?? []), i];
+                      update({ hiddenStrings: next });
+                    }}
+                    className={`px-2 py-1 text-xs rounded-md border transition-colors ${
+                      hidden
+                        ? 'bg-[#0A0C10] border-[#252A36] text-neutral-500 line-through'
+                        : 'bg-[#232838] border-[#FF9900] text-white'
+                    }`}
+                  >
+                    S{i + 1}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {toggle(
+        'Mini graph (from Bars)',
+        w.powerNodeShowGraph === true,
+        (next) => update({ powerNodeShowGraph: next }),
+        'Renders the widget\u2019s Bars as little rows. No bars, no graph — a graph is never invented data.',
+      )}
+    </div>
+  );
+};
+
 /** Status-strip section (Phase 3, §3.4): up to 4 items + clock toggle. */
 const StatusStripSection: React.FC<{
   w: LcarsWidget;
@@ -2134,6 +2349,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             w.type === 'toggle' ||
             w.type === 'readout' ||
             w.type === 'hero-readout' ||
+            w.type === 'power-node' ||
             w.type === 'gauge') && (
             <div>
               <label className="block text-[11px] font-medium text-neutral-400 mb-1">
@@ -2155,6 +2371,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           {(w.type === 'readout' ||
             w.type === 'gauge' ||
             w.type === 'hero-readout' ||
+            w.type === 'power-node' ||
             w.type === 'slider') && (
             <BindingSection
               binding={w.binding}
@@ -2168,7 +2385,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             />
           )}
 
-          {(w.type === 'readout' || w.type === 'hero-readout' || w.type === 'schematic' || w.type === 'emblem') && (
+          {(w.type === 'readout' || w.type === 'hero-readout' || w.type === 'power-node' || w.type === 'schematic' || w.type === 'emblem') && (
             <div>
               <label className="block text-[11px] font-medium text-neutral-400 mb-1">
                 Sublabel{w.type === 'hero-readout' ? ' (direction word)' : ''}
@@ -2430,6 +2647,11 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           <PowerFlowSection w={w} update={update} />
         )}
 
+        {/* Generic power node */}
+        {w.type === 'power-node' && (
+          <PowerNodeSection w={w} update={update} />
+        )}
+
         {/* Status strip */}
         {w.type === 'status-strip' && (
           <StatusStripSection w={w} theme={theme} update={update} />
@@ -2511,7 +2733,7 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         )}
 
         {/* Numeric Value / Range */}
-        {(w.type === 'slider' || w.type === 'gauge' || w.type === 'readout' || w.type === 'hero-readout') && (
+        {(w.type === 'slider' || w.type === 'gauge' || w.type === 'readout' || w.type === 'hero-readout' || w.type === 'power-node') && (
           <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#222632]">
             <label className="block">
               <span className="block text-[11px] text-neutral-400 mb-1">Value</span>
