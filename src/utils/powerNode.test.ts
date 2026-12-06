@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getCatalogItem } from '../data/catalog';
 import type { LcarsWidget, LayoutDocument, PowerFlowNodeKind } from '../types/lcars';
 import { exportToLcardsYaml, exportToStandaloneHtml } from './exporters';
 import { LayoutImportError, parseLayoutJson } from './layoutSchema';
@@ -181,6 +182,46 @@ describe('power-node content height', () => {
     const small = powerNodeContentHeight(20, 14, base);
     const large = powerNodeContentHeight(40, 14, base);
     expect(large - small).toBe(Math.round(40 * 1.15) - Math.round(20 * 1.15));
+  });
+});
+
+describe('power-node default size fits its content', () => {
+  // Rows needed for a content height: smallest n with
+  // n * rowHeight + (n - 1) * gap >= contentH.
+  function rowsNeeded(contentH: number, rowHeight: number, gap: number): number {
+    let n = 1;
+    while (n * rowHeight + (n - 1) * gap < contentH) n += 1;
+    return n;
+  }
+
+  it('default solar node is 3x4 and its content fits in 4 rows', () => {
+    const item = getCatalogItem('power-node');
+    const node = item.createDefault('solar-default', 1, 1);
+    expect(node.label).toBe('SOLAR ARRAY');
+    expect(node.colSpan).toBe(3);
+    expect(node.rowSpan).toBe(4);
+    expect(item.defaultRowSpan).toBe(4);
+    // The catalog defaults the value/sublabel sizes the height is built from.
+    expect(node.fontSize).toBe(30);
+    expect(node.sublabelSize).toBe(14);
+
+    // The default solar node: no icon, no spec lines, secondary shown,
+    // 4 string bars, state line shown — the same blocks the renderer sizes.
+    const contentH = powerNodeContentHeight(30, 14, {
+      showIcon: false,
+      showSecondary: true,
+      specLineCount: 0,
+      stringBarCount: 4,
+      graphRowCount: 0,
+      showState: true,
+    });
+    expect(contentH).toBe(175);
+
+    // Kiel's dashboard (rowHeight 44, gap 6) and the 50 px templates:
+    // 4 rows hold the content at both heights; 3 rows would not.
+    expect(rowsNeeded(contentH, 44, 6)).toBe(4);
+    expect(rowsNeeded(contentH, 50, 6)).toBe(4);
+    expect(rowsNeeded(contentH, 44, 6)).toBe(item.defaultRowSpan);
   });
 });
 
