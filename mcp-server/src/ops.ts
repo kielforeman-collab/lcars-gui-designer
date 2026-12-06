@@ -201,6 +201,11 @@ export const WIDGET_FIELD_NAMES = new Set([
   'powerFlowPreset',
   'nodes',
   'edges',
+  // Power-flow flow lines + per-string graphs (sub-grid follow-up).
+  'flowWidthExtra',
+  'flowAlternateColors',
+  'stringGraphs',
+  'hiddenStrings',
   'stripItems',
   'showClock',
   'fontSize',

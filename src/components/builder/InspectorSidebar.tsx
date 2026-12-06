@@ -53,6 +53,8 @@ import {
   type BindingSource,
 } from '../../types/lcars';
 import {
+  DEMO_SNAPSHOT,
+  getPathValue,
   knownPathForBinding,
   knownPathsForSource,
 } from '../../utils/bindings';
@@ -825,6 +827,11 @@ const PowerFlowSection: React.FC<{
 }> = ({ w, update }) => {
   const nodes = w.nodes ?? [];
   const edges = w.edges ?? [];
+  // String count follows the inverter data (demo snapshot: 4 MPPTs on
+  // the RX-12K); the renderer resolves the live count at render time.
+  const demoMppts = getPathValue(DEMO_SNAPSHOT, 'inverters[0].mppts');
+  const stringCount =
+    Array.isArray(demoMppts) && demoMppts.length > 0 ? demoMppts.length : 4;
   const [activeNodeId, setActiveNodeId] = React.useState<string | null>(
     nodes[0]?.id ?? null,
   );
@@ -876,6 +883,80 @@ const PowerFlowSection: React.FC<{
           className="accent-[#FF9900]"
         />
       </label>
+
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Alternate dash colours</span>
+        <input
+          type="checkbox"
+          checked={w.flowAlternateColors !== false}
+          onChange={(e) => update({ flowAlternateColors: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+      <p className="text-[11px] text-neutral-500 leading-relaxed -mt-1">
+        Animated dashes alternate between the flow colour and a second accent, so the
+        flow reads as moving segments.
+      </p>
+
+      <label className="block">
+        <span className="flex items-center justify-between text-xs text-neutral-300">
+          <span>Flow line width</span>
+          <span className="text-neutral-500 tabular-nums">+{w.flowWidthExtra ?? 0}px</span>
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={4}
+          step={1}
+          value={w.flowWidthExtra ?? 0}
+          onChange={(e) => update({ flowWidthExtra: Number(e.target.value) })}
+          className="w-full accent-[#FF9900]"
+        />
+      </label>
+
+      {nodes.some((n) => n.kind === 'solar') && (
+        <div className="space-y-1.5">
+          <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+            <span>Per-string graphs (solar node)</span>
+            <input
+              type="checkbox"
+              checked={w.stringGraphs !== false}
+              onChange={(e) => update({ stringGraphs: e.target.checked })}
+              className="accent-[#FF9900]"
+            />
+          </label>
+          <p className="text-[11px] text-neutral-500 leading-relaxed">
+            A little bar per MPPT string, showing that string's output separately.
+            The string count follows the inverter data ({stringCount} on the RX-12K).
+          </p>
+          {w.stringGraphs !== false && (
+            <div className="flex flex-wrap gap-1.5">
+              {Array.from({ length: stringCount }, (_, i) => {
+                const hidden = (w.hiddenStrings ?? []).includes(i);
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      const next = hidden
+                        ? (w.hiddenStrings ?? []).filter((h) => h !== i)
+                        : [...(w.hiddenStrings ?? []), i];
+                      update({ hiddenStrings: next });
+                    }}
+                    className={`px-2 py-1 text-xs rounded-md border transition-colors ${
+                      hidden
+                        ? 'bg-[#0A0C10] border-[#252A36] text-neutral-500 line-through'
+                        : 'bg-[#232838] border-[#FF9900] text-white'
+                    }`}
+                  >
+                    S{i + 1}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {activeNode && (
         <div className="space-y-2">
@@ -969,6 +1050,25 @@ const PowerFlowSection: React.FC<{
                 ))}
               </select>
             </label>
+            {activeNode.kind === 'inverter' && (
+              <label className="block col-span-2">
+                <span className="block text-[11px] text-neutral-400 mb-1">Inverter model</span>
+                <input
+                  type="text"
+                  value={activeNode.model ?? ''}
+                  onChange={(e) =>
+                    patchNode(activeNode.id, { model: e.target.value || undefined })
+                  }
+                  placeholder="e.g. RX-12K"
+                  className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+                />
+                <span className="block text-[11px] text-neutral-500 mt-0.5">
+                  Drives the spec lines and the mini pictogram of the unit. Known
+                  models show their ratings; anything else gets the generic
+                  silhouette and no spec lines.
+                </span>
+              </label>
+            )}
             <label className="block col-span-2">
               <span className="block text-[11px] text-neutral-400 mb-1">Sublabel</span>
               <input

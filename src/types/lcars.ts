@@ -197,6 +197,13 @@ export interface PowerFlowNode {
   secondaryUnit?: string;
   state: PowerFlowNodeState;
   binding?: WidgetBinding;
+  /**
+   * Inverter model for an inverter node (e.g. 'RX-12K') — drives the
+   * taller node's spec lines and the mini pictogram of the physical
+   * unit. Unknown models show the generic unit silhouette and no spec
+   * lines. Falls back to the sublabel when unset.
+   */
+  model?: string;
   /** Relative position in the widget, 0–1 (node centre). */
   x: number;
   y: number;
@@ -308,6 +315,18 @@ export interface LcarsWidget {
   powerFlowPreset?: PowerFlowPreset;
   nodes?: PowerFlowNode[];
   edges?: PowerFlowEdge[];
+  // Power-flow flow lines: `flowWidthExtra` adds px to every edge
+  // (default 0; the base is 3 px at rest, 9 px at reference power), and
+  // `flowAlternateColors` alternates the animated dashes between the
+  // kind colour and a second accent (default on).
+  flowWidthExtra?: number;
+  flowAlternateColors?: boolean;
+  // Per-string solar graphs: `stringGraphs` shows a little bar per MPPT
+  // string inside solar nodes (default on); `hiddenStrings` lists the
+  // string indexes (0-based) toggled off. The count follows the data
+  // (the `mppts` array length — 4 on the RX-12K), not a fixed number.
+  stringGraphs?: boolean;
+  hiddenStrings?: number[];
 
   // Status strip (Phase 3, §3.4). At most 4 items; `showClock` adds a live
   // clock as the last strip cell. Reuses the StatusListItem shape.

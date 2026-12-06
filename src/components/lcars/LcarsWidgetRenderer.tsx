@@ -15,12 +15,18 @@ import {
   elbowPillarSide,
 } from '../../utils/elbowGeometry';
 import {
+  POWER_FLOW_INVERTER_ICON_H,
+  POWER_FLOW_KIND_ALT_COLORS,
   POWER_FLOW_KIND_COLORS,
+  POWER_FLOW_STRING_BAR_H,
   fitStateLine,
   formatPower,
   formatSecondary,
+  inverterSpecForModel,
+  inverterSpecLines,
   layoutPowerFlow,
   powerFlowReferencesValid,
+  resolveSolarStrings,
   truncateText,
 } from '../../utils/powerFlow';
 import {
@@ -824,15 +830,38 @@ const PowerFlowWidget: React.FC<{
   );
   const anyDemoNode = !isPreview && effectiveNodes.some((e) => e.demo);
 
+  // Per-string solar graphs: resolved once per render from the live
+  // snapshot (the demo snapshot in the editor). Stale/error in preview
+  // → nulls, so the bars show `—` instead of a frozen number.
+  const stringsUnavailable =
+    liveData != null &&
+    (liveData.status === 'stale' ||
+      liveData.status === 'error' ||
+      liveData.snapshot == null);
+  const solarStrings = resolveSolarStrings(
+    widget,
+    liveData?.snapshot ?? null,
+    stringsUnavailable,
+  );
+  const solarStringBars: Record<string, number> = {};
+  for (const n of nodes) {
+    if (n.kind === 'solar') {
+      solarStringBars[n.id] = solarStrings.visible.filter(Boolean).length;
+    }
+  }
+
   // Shared layout math (also used by the HTML export): node boxes scale
   // with the widget, edges are orthogonal L-shaped routes between the
-  // facing sides of the two boxes.
+  // facing sides of the two boxes. Each node gets its own height — the
+  // inverter node is taller (pictogram + spec lines), a solar node with
+  // string bars is taller still.
   const layout =
     width > 0 && height > 0
-      ? layoutPowerFlow(width, height, nodes, edges, typo.value, typo.sublabel)
+      ? layoutPowerFlow(width, height, nodes, edges, typo.value, typo.sublabel, {
+          flowWidthExtra: widget.flowWidthExtra ?? 0,
+          stringBars: solarStringBars,
+        })
       : { nodes: [] as never[], edges: [] as never[] };
-  const boxW = layout.nodes[0]?.boxW ?? 180;
-  const boxH = layout.nodes[0]?.boxH ?? 110;
 
   return (
     <div ref={ref} className="w-full h-full relative overflow-hidden select-none">
@@ -866,7 +895,11 @@ const PowerFlowWidget: React.FC<{
             })}
           </defs>
 
-          {/* Edges under the nodes */}
+          {/* Edges under the nodes. Animated flow reads as moving
+              segments: the solid base line in the kind colour, with a
+              dashed overlay in the kind's second accent marching along
+              it (default on; `flowAlternateColors: false` keeps the
+              old single-colour dashed line). */}
           {layout.edges.map((laid, idx) => {
             const { edge, d, watts, idle, width: edgeW, duration } = laid;
             const fromNode = nodes.find((n) => n.id === edge.from);
@@ -874,7 +907,12 @@ const PowerFlowWidget: React.FC<{
               theme,
               fromNode ? POWER_FLOW_KIND_COLORS[fromNode.kind] : 'primary',
             );
+            const altColor = resolveColor(
+              theme,
+              fromNode ? POWER_FLOW_KIND_ALT_COLORS[fromNode.kind] : 'highlight',
+            );
             const animate = widget.animated && edge.animated !== false && duration != null;
+            const alternate = widget.flowAlternateColors !== false;
             return (
               <g key={`${edge.from}-${edge.to}-${idx}`} opacity={idle ? 0.35 : 1}>
                 <path
@@ -884,10 +922,10 @@ const PowerFlowWidget: React.FC<{
                   strokeWidth={edgeW}
                   strokeLinejoin="round"
                   strokeLinecap="round"
-                  strokeDasharray={animate ? '6 6' : undefined}
+                  strokeDasharray={animate && !alternate ? '6 6' : undefined}
                   markerEnd={`url(#pf-arrow-${widget.id}-${edge.from})`}
                 >
-                  {animate && (
+                  {animate && !alternate && (
                     <animate
                       attributeName="stroke-dashoffset"
                       from="0"
@@ -897,25 +935,73 @@ const PowerFlowWidget: React.FC<{
                     />
                   )}
                 </path>
+                {animate && alternate && (
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={altColor}
+                    strokeWidth={edgeW}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    strokeDasharray="6 6"
+                  >
+                    <animate
+                      attributeName="stroke-dashoffset"
+                      from="0"
+                      to="-12"
+                      dur={`${duration}s`}
+                      repeatCount="indefinite"
+                    />
+                  </path>
+                )}
               </g>
             );
           })}
 
-          {/* Nodes */}
-          {layout.nodes.map(({ node, x0, y0 }) => {
+          {/* Nodes — each box has its own height (layout). Content
+              stacks down from the header: inverter pictogram, big
+              value, secondary, spec lines (inverter) / string bars
+              (solar), state line pinned to the bottom. */}
+          {layout.nodes.map(({ node, x0, y0, boxW: nodeW, boxH: nodeH }) => {
             const kindColor = resolveColor(theme, POWER_FLOW_KIND_COLORS[node.kind]);
             const fault = node.state === 'fault';
             const border = fault ? resolveColor(theme, 'alert') : kindColor;
             const headerH = 24;
-            const valueY = y0 + headerH + typo.value * 0.95;
+            const isInverter = node.kind === 'inverter';
+            const spec = isInverter
+              ? inverterSpecForModel(node.model ?? node.sublabel)
+              : null;
+            const specLines = spec ? inverterSpecLines(spec) : [];
+            // Cursor down the node body: icon row, then the value.
+            const contentY = y0 + headerH + (isInverter ? POWER_FLOW_INVERTER_ICON_H + 6 : 0);
+            const valueY = contentY + typo.value * 0.95;
             const secondary = formatSecondary(node.secondaryValue, node.secondaryUnit);
+            const afterValueY = valueY + typo.sublabel * 1.5;
+            const secondaryY = secondary ? afterValueY : null;
+            const afterSecondaryY =
+              secondaryY != null ? secondaryY + typo.sublabel * 1.5 : afterValueY;
+            const isSolar = node.kind === 'solar';
+            const stringMax = isSolar
+              ? Math.max(
+                  0,
+                  ...solarStrings.values
+                    .map((v, i) => (solarStrings.visible[i] && v != null ? v : 0)),
+                )
+              : 0;
+            // Visible strings packed in order — a hidden string leaves
+            // no gap row, so the bars always fit the layout's height.
+            const visibleStrings = isSolar
+              ? solarStrings.values
+                  .map((v, i) => ({ index: i, value: v }))
+                  .filter((s) => solarStrings.visible[s.index])
+              : [];
             return (
               <g key={node.id} opacity={node.state === 'idle' ? 0.7 : 1}>
                 <rect
                   x={x0}
                   y={y0}
-                  width={boxW}
-                  height={boxH}
+                  width={nodeW}
+                  height={nodeH}
                   rx="10"
                   fill="#050507"
                   stroke={border}
@@ -924,7 +1010,7 @@ const PowerFlowWidget: React.FC<{
                 <rect
                   x={x0}
                   y={y0}
-                  width={boxW}
+                  width={nodeW}
                   height={headerH}
                   rx="10"
                   fill={border}
@@ -932,7 +1018,7 @@ const PowerFlowWidget: React.FC<{
                 <rect
                   x={x0}
                   y={y0 + headerH - 10}
-                  width={boxW}
+                  width={nodeW}
                   height="10"
                   fill={border}
                 />
@@ -945,10 +1031,28 @@ const PowerFlowWidget: React.FC<{
                   fontFamily="Antonio, sans-serif"
                   letterSpacing="1"
                 >
-                  {truncateText(node.label, boxW - 16, typo.label)}
+                  {truncateText(node.label, nodeW - 16, typo.label)}
                 </text>
+                {isInverter && (
+                  <g transform={`translate(${x0 + nodeW / 2}, ${y0 + headerH + 3})`}>
+                    {/* Mini pictogram of the physical inverter unit —
+                        wall-mount box with display + LEDs, vent lines
+                        and cable glands below. Same schematic spirit
+                        as the battery pods; the generic unit silhouette
+                        for models with no specific drawing. */}
+                    <rect x={-22} y={0} width={44} height={26} rx={3} fill="#050507" stroke={kindColor} strokeWidth={1.5} />
+                    <rect x={-8} y={4} width={16} height={7} rx={1} fill={kindColor} opacity={0.3} stroke={kindColor} strokeWidth={0.75} />
+                    <circle cx={-15} cy={7.5} r={1.2} fill={kindColor} />
+                    <circle cx={15} cy={7.5} r={1.2} fill={kindColor} />
+                    <line x1={-16} y1={15} x2={16} y2={15} stroke={kindColor} strokeWidth={1} opacity={0.5} />
+                    <line x1={-16} y1={18} x2={16} y2={18} stroke={kindColor} strokeWidth={1} opacity={0.5} />
+                    <line x1={-16} y1={21} x2={16} y2={21} stroke={kindColor} strokeWidth={1} opacity={0.5} />
+                    <rect x={-12} y={26} width={5} height={3} fill={kindColor} opacity={0.7} />
+                    <rect x={7} y={26} width={5} height={3} fill={kindColor} opacity={0.7} />
+                  </g>
+                )}
                 <text
-                  x={x0 + boxW / 2}
+                  x={x0 + nodeW / 2}
                   y={valueY}
                   textAnchor="middle"
                   fill={fault ? resolveColor(theme, 'alert') : kindColor}
@@ -958,10 +1062,10 @@ const PowerFlowWidget: React.FC<{
                 >
                   {unavailableIds.has(node.id) ? '—' : formatPower(node.value)}
                 </text>
-                {secondary && (
+                {secondary && secondaryY != null && (
                   <text
-                    x={x0 + boxW / 2}
-                    y={valueY + typo.sublabel * 1.5}
+                    x={x0 + nodeW / 2}
+                    y={secondaryY}
                     textAnchor="middle"
                     fill={theme.textOnDark}
                     fontSize={typo.sublabel}
@@ -970,16 +1074,78 @@ const PowerFlowWidget: React.FC<{
                     {secondary}
                   </text>
                 )}
+                {specLines.map((line, i) => (
+                  <text
+                    key={line}
+                    x={x0 + nodeW / 2}
+                    y={afterSecondaryY + i * typo.sublabel * 1.5}
+                    textAnchor="middle"
+                    fill={theme.textOnDark}
+                    fontSize={typo.sublabel}
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {line}
+                  </text>
+                ))}
+                {isSolar &&
+                  visibleStrings.map(({ index: i, value: v }, rowIdx) => {
+                    const rowTop = afterSecondaryY + 4 + rowIdx * POWER_FLOW_STRING_BAR_H;
+                    const trackX = x0 + 34;
+                    const trackW = Math.max(0, nodeW - 34 - 62);
+                    const fillW = stringMax > 0 && v != null ? (trackW * v) / stringMax : 0;
+                    return (
+                      <g key={`string-${i}`}>
+                        <text
+                          x={x0 + 8}
+                          y={rowTop + 10}
+                          fill={theme.textOnDark}
+                          fontSize={10}
+                          fontFamily="JetBrains Mono, monospace"
+                        >
+                          {`S${i + 1}`}
+                        </text>
+                        <rect
+                          x={trackX}
+                          y={rowTop + 3}
+                          width={trackW}
+                          height={5}
+                          rx={2.5}
+                          fill="#ffffff"
+                          opacity={0.08}
+                        />
+                        {fillW > 0 && (
+                          <rect
+                            x={trackX}
+                            y={rowTop + 3}
+                            width={fillW}
+                            height={5}
+                            rx={2.5}
+                            fill={kindColor}
+                          />
+                        )}
+                        <text
+                          x={x0 + nodeW - 8}
+                          y={rowTop + 10}
+                          textAnchor="end"
+                          fill={theme.textOnDark}
+                          fontSize={10}
+                          fontFamily="JetBrains Mono, monospace"
+                        >
+                          {v == null ? '—' : formatPower(v)}
+                        </text>
+                      </g>
+                    );
+                  })}
                 <text
-                  x={x0 + boxW / 2}
-                  y={y0 + boxH - 8}
+                  x={x0 + nodeW / 2}
+                  y={y0 + nodeH - 8}
                   textAnchor="middle"
                   fill={fault ? resolveColor(theme, 'alert') : theme.textOnDark}
                   fontSize={Math.max(9, typo.sublabel - 2)}
                   fontFamily="Antonio, sans-serif"
                   letterSpacing="1.5"
                 >
-                  {fitStateLine(node.sublabel, node.state, boxW - 16, Math.max(9, typo.sublabel - 2))}
+                  {fitStateLine(node.sublabel, node.state, nodeW - 16, Math.max(9, typo.sublabel - 2))}
                 </text>
               </g>
             );
