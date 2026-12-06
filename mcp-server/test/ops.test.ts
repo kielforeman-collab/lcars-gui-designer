@@ -80,6 +80,15 @@ describe('updateWidget / move / resize', () => {
     expect(() => updateWidget(doc, target.id, { nope: 1 })).toThrow(/Unknown widget field/);
   });
 
+  it('patches a structured data binding (Phase 6, §5.1)', () => {
+    const doc = freshDoc();
+    const target = doc.widgets.find((w) => w.type === 'readout') ?? doc.widgets[0];
+    const { widget } = updateWidget(doc, target.id, {
+      binding: { source: 'opensolarpi', path: 'totals.pv_power_w' },
+    });
+    expect(widget.binding).toEqual({ source: 'opensolarpi', path: 'totals.pv_power_w' });
+  });
+
   it('refuses to edit a locked widget', () => {
     const doc = freshDoc();
     const target = doc.widgets[0];

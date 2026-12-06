@@ -9,6 +9,7 @@ import {
   AlignStartVertical,
   AlignVerticalDistributeCenter,
   Code2,
+  Database,
   Eye,
   Grid3X3,
   LayoutTemplate,
@@ -23,6 +24,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { CanvasStage } from './components/builder/CanvasStage';
+import { DataSourceModal } from './components/builder/DataSourceModal';
 import { ExportModal } from './components/builder/ExportModal';
 import { InspectorSidebar } from './components/builder/InspectorSidebar';
 import { LayoutsModal } from './components/builder/LayoutsModal';
@@ -60,6 +62,13 @@ import {
 } from './utils/layoutStore';
 import { LayoutImportError } from './utils/layoutSchema';
 import { LcarsTone, playLcarsTone } from './utils/sound';
+import {
+  loadDataSourceSettings,
+  saveDataSourceSettings,
+  useLiveData,
+  type DataSourceMode,
+  type DataSourceSettings,
+} from './utils/dataSources';
 import type { AlignMode, DistributeAxis } from './utils/grid';
 
 export default function App() {
@@ -87,6 +96,17 @@ export default function App() {
   const [showExport, setShowExport] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showLayouts, setShowLayouts] = useState(false);
+
+  // Live data (§5.2, Phase 6): where Live Preview gets its values.
+  // Stored in localStorage only — never in the layout file.
+  const [dataSources, setDataSources] = useState<DataSourceSettings>(() =>
+    loadDataSourceSettings(),
+  );
+  const [showDataSources, setShowDataSources] = useState(false);
+  const liveData = useLiveData(dataSources, isPreview);
+  useEffect(() => {
+    saveDataSourceSettings(dataSources);
+  }, [dataSources]);
 
   // Linked file (§7.3, Phase 5): a `.lcars.json` opened with the File
   // System Access API, watched for external changes (the MCP server
@@ -1053,6 +1073,77 @@ export default function App() {
                 {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
               </button>
 
+              <div className="w-px h-4 bg-[#262B38]" />
+
+              {/* Live data (§5.2, Phase 6): source settings, preview
+                  source switch, and connection status chip. */}
+              <button
+                type="button"
+                onClick={() => setShowDataSources(true)}
+                title="Live data sources — where Live Preview gets its values"
+                className="px-2 py-1 rounded-md text-xs inline-flex items-center gap-1.5 text-neutral-300 hover:bg-[#1E222E] transition-colors whitespace-nowrap"
+              >
+                <Database className="w-3.5 h-3.5" />
+                Data Sources
+              </button>
+              {isPreview && (
+                <>
+                  <div
+                    className="flex items-center rounded-md border border-[#282E3D] overflow-hidden"
+                    role="group"
+                    aria-label="Live preview source"
+                  >
+                    {(
+                      [
+                        ['demo', 'Demo'],
+                        ['opensolarpi', 'OpenSolarPi'],
+                        ['home-assistant', 'Home Assistant'],
+                      ] as [DataSourceMode, string][]
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setDataSources((d) => ({ ...d, mode }))}
+                        aria-pressed={dataSources.mode === mode}
+                        className={`px-2 py-1 text-xs whitespace-nowrap transition-colors ${
+                          dataSources.mode === mode
+                            ? 'bg-[#FF9900] text-black font-semibold'
+                            : 'text-neutral-300 hover:bg-[#1E222E]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <span
+                    className={`px-2 py-1 rounded-md text-xs font-semibold whitespace-nowrap ${
+                      liveData.status === 'live'
+                        ? 'bg-[#12351F] text-[#7ED492]'
+                        : liveData.status === 'stale'
+                          ? 'bg-[#2A2113] text-[#FFC46B]'
+                          : liveData.status === 'error'
+                            ? 'bg-[#2A1414] text-[#FF8A8A]'
+                            : 'bg-[#1D2230] text-neutral-300'
+                    }`}
+                    title={
+                      liveData.status === 'error' && liveData.error
+                        ? liveData.error.message
+                        : `Source: ${dataSources.mode} · status: ${liveData.status}`
+                    }
+                  >
+                    {liveData.mode === 'demo'
+                      ? 'DEMO'
+                      : liveData.status === 'live'
+                        ? '● LIVE'
+                        : liveData.status === 'stale'
+                          ? 'STALE'
+                          : liveData.status === 'error'
+                            ? 'NO CONNECTION'
+                            : 'IDLE'}
+                  </span>
+                </>
+              )}
+
               {/* Clear Canvas */}
               {!isPreview && (
                 <button
@@ -1069,12 +1160,34 @@ export default function App() {
             </div>
           </div>
 
+          {/* Live data error (§5.2, Phase 6): shown in preview when the
+              source can't be reached. Bound widgets show —, never a
+              frozen number. */}
+          {isPreview && liveData.status === 'error' && liveData.error && (
+            <div
+              className="shrink-0 px-4 py-2 bg-[#2A1414] border-b border-red-500/40 flex items-center gap-3 text-xs"
+              role="alert"
+            >
+              <span className="text-red-200">
+                Live data unavailable: {liveData.error.message}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowDataSources(true)}
+                className="ml-auto px-2.5 py-1 text-xs font-semibold text-black bg-[#FF9900] rounded-md hover:brightness-110 whitespace-nowrap"
+              >
+                Data Sources
+              </button>
+            </div>
+          )}
+
           <CanvasStage
             config={doc.config}
             widgets={doc.widgets}
             theme={theme}
             selectedIds={selectedIds}
             isPreview={isPreview}
+            liveData={isPreview ? liveData : undefined}
             showGrid={showGrid}
             zoom={zoom}
             draggingCatalogType={draggingCatalogType}
@@ -1110,6 +1223,14 @@ export default function App() {
           />
         )}
       </div>
+
+      {showDataSources && (
+        <DataSourceModal
+          settings={dataSources}
+          onChange={setDataSources}
+          onClose={() => setShowDataSources(false)}
+        />
+      )}
 
       {showExport && (
         <ExportModal

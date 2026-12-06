@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertTriangle,
   AlignCenterHorizontal,
@@ -16,6 +16,7 @@ import {
   Eye,
   EyeOff,
   FileUp,
+  Link2,
   Lock,
   Plus,
   Trash2,
@@ -48,7 +49,13 @@ import {
   SchematicPreset,
   SoundPreset,
   TypeScale,
+  WidgetBinding,
+  type BindingSource,
 } from '../../types/lcars';
+import {
+  knownPathForBinding,
+  knownPathsForSource,
+} from '../../utils/bindings';
 import { AlignMode, DistributeAxis } from '../../utils/grid';
 import { playLcarsTone } from '../../utils/sound';
 import {
@@ -997,19 +1004,11 @@ const PowerFlowSection: React.FC<{
                 className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
               />
             </label>
-            <label className="block col-span-2">
-              <span className="block text-[11px] text-neutral-400 mb-1">
-                Binding (data source path — Phase 6)
-              </span>
-              <input
-                type="text"
-                value={activeNode.binding ?? ''}
-                onChange={(e) => patchNode(activeNode.id, { binding: e.target.value || undefined })}
-                placeholder="sensor.solar_power"
-                className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs font-code"
-              />
-            </label>
           </div>
+          <BindingSection
+            binding={activeNode.binding}
+            onChange={(next) => patchNode(activeNode.id, { binding: next })}
+          />
           <div className="flex items-center justify-between">
             <span className="text-[11px] text-neutral-500 tabular-nums">
               Position {Math.round(activeNode.x * 100)}% × {Math.round(activeNode.y * 100)}%
@@ -1121,6 +1120,7 @@ const StatusStripSection: React.FC<{
   update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
 }> = ({ w, theme, update }) => {
   const items = w.stripItems ?? [];
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   return (
     <div className="space-y-2 pt-2 border-t border-[#222632]">
       <div className="flex items-center justify-between">
@@ -1150,7 +1150,8 @@ const StatusStripSection: React.FC<{
         </button>
       </div>
       {items.map((item, idx) => (
-        <div key={item.id} className="flex items-center gap-1.5">
+        <div key={item.id} className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
           <button
             type="button"
             title="Cycle item color"
@@ -1200,6 +1201,16 @@ const StatusStripSection: React.FC<{
             <option value="caution">caution</option>
             <option value="alert">alert</option>
           </select>
+          <button
+            type="button"
+            title={item.binding ? 'Edit data binding' : 'Bind to live data'}
+            onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}
+            className={`p-1 shrink-0 ${
+              item.binding ? 'text-[#FF9900]' : 'text-neutral-500 hover:text-neutral-200'
+            }`}
+          >
+            <Link2 className="w-3 h-3" />
+          </button>
           {items.length > 1 && (
             <button
               type="button"
@@ -1208,6 +1219,18 @@ const StatusStripSection: React.FC<{
             >
               <Trash2 className="w-3 h-3" />
             </button>
+          )}
+          </div>
+          {expandedId === item.id && (
+            <BindingSection
+              binding={item.binding}
+              onChange={(next) => {
+                const nextItems = items.map((it, i) =>
+                  i === idx ? { ...it, binding: next } : it,
+                );
+                update({ stripItems: nextItems });
+              }}
+            />
           )}
         </div>
       ))}
@@ -1224,6 +1247,226 @@ const StatusStripSection: React.FC<{
         The strip shows the worst active alarm only — it never becomes an
         alarm list.
       </p>
+    </div>
+  );
+};
+
+const BINDING_SOURCE_OPTIONS: { value: BindingSource | ''; label: string }[] = [
+  { value: '', label: 'None — static value' },
+  { value: 'demo', label: 'Demo data' },
+  { value: 'opensolarpi', label: 'OpenSolarPi (live)' },
+  { value: 'home-assistant', label: 'Home Assistant (live)' },
+];
+
+/**
+ * Data binding editor (§5.1, Phase 6). One structured binding per
+ * widget / node / row: source, path (autocomplete from the known-path
+ * catalog for that source), format, unit, decimals, thresholds.
+ * Picking a known path adopts its format/unit/decimals/scale — the
+ * OpenSolarPi power paths render watts as kW (scale 0.001). Thresholds
+ * are in the displayed unit. A Home Assistant path is an entity id;
+ * the widget-level caller also mirrors it into `entityId`.
+ */
+const BindingSection: React.FC<{
+  binding: WidgetBinding | undefined;
+  onChange: (binding: WidgetBinding | undefined) => void;
+}> = ({ binding, onChange }) => {
+  const listId = useId();
+  const source = binding?.source ?? '';
+  const paths = source ? knownPathsForSource(source) : [];
+  const known = binding ? knownPathForBinding(binding) : undefined;
+  const isKnownPath = Boolean(binding && known);
+  const inputCls =
+    'w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]';
+  const numberInputCls =
+    'w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs text-neutral-100 font-code focus:outline-none focus:border-[#FF9900]';
+
+  const setSource = (next: BindingSource | '') => {
+    if (next === '') {
+      onChange(undefined);
+      return;
+    }
+    const first = knownPathsForSource(next)[0];
+    // Home Assistant paths are entity ids the user must pick — don't
+    // pre-fill a placeholder that would never resolve.
+    onChange({
+      source: next,
+      path: next === 'home-assistant' ? '' : first?.path ?? '',
+      format: first?.format ?? 'number',
+      unit: first?.unit ?? '',
+      decimals: first?.decimals ?? (first?.format === 'percent' ? 0 : 1),
+      scale: first?.scale,
+    });
+  };
+
+  const setPath = (path: string) => {
+    if (!binding) return;
+    const match = knownPathsForSource(binding.source).find((p) => p.path === path);
+    onChange({
+      ...binding,
+      path,
+      ...(match
+        ? {
+            format: match.format,
+            unit: match.unit ?? '',
+            decimals: match.decimals ?? (match.format === 'percent' ? 0 : 1),
+            scale: match.scale,
+          }
+        : {}),
+    });
+  };
+
+  return (
+    <div className="space-y-2 pt-2 border-t border-[#222632]">
+      <div className="flex items-center gap-1.5">
+        <Link2 className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+        <span className="text-[11px] font-medium text-neutral-400">Data Binding</span>
+      </div>
+      <div>
+        <label className="block text-[11px] text-neutral-500 mb-1">Source</label>
+        <select
+          value={source}
+          onChange={(e) => setSource(e.target.value as BindingSource | '')}
+          className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+        >
+          {BINDING_SOURCE_OPTIONS.map((opt) => (
+            <option key={opt.value || 'none'} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {binding && (
+        <>
+          <div>
+            <label className="block text-[11px] text-neutral-500 mb-1">
+              {source === 'home-assistant' ? 'Entity ID' : 'Field path'}
+            </label>
+            <input
+              type="text"
+              list={listId}
+              value={binding.path}
+              placeholder={
+                source === 'home-assistant'
+                  ? 'sensor.battery_soc'
+                  : 'totals.pv_power_w'
+              }
+              onChange={(e) => setPath(e.target.value)}
+              className={`${inputCls} font-code`}
+            />
+            <datalist id={listId}>
+              {paths.map((p) => (
+                <option key={p.path} value={p.path}>
+                  {p.label}
+                </option>
+              ))}
+            </datalist>
+            {binding.path && !isKnownPath && (
+              <p className="text-[11px] text-amber-400/90 mt-1 leading-relaxed">
+                Unknown path for this source — check the field name. The
+                preview shows — until it resolves.
+              </p>
+            )}
+            {known?.label && (
+              <p className="text-[11px] text-neutral-500 mt-1 leading-relaxed">
+                {known.label}
+                {known.unit ? ` · ${known.unit}` : ''}
+              </p>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            <div>
+              <label className="block text-[11px] text-neutral-500 mb-1">Format</label>
+              <select
+                value={binding.format ?? known?.format ?? 'number'}
+                onChange={(e) =>
+                  onChange({
+                    ...binding,
+                    format: e.target.value as WidgetBinding['format'],
+                  })
+                }
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-1.5 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+              >
+                <option value="number">number</option>
+                <option value="percent">percent</option>
+                <option value="word">word</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-500 mb-1">Unit</label>
+              <input
+                type="text"
+                value={binding.unit ?? ''}
+                placeholder={known?.unit ?? ''}
+                onChange={(e) => onChange({ ...binding, unit: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-500 mb-1">Decimals</label>
+              <input
+                type="number"
+                min={0}
+                max={6}
+                value={binding.decimals ?? known?.decimals ?? 1}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) {
+                    onChange({ ...binding, decimals: Math.max(0, Math.min(6, Math.round(v))) });
+                  }
+                }}
+                className={numberInputCls}
+              />
+            </div>
+          </div>
+          {(binding.format ?? known?.format ?? 'number') !== 'word' && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <div>
+                <label className="block text-[11px] text-neutral-500 mb-1">
+                  Warn at ≥
+                </label>
+                <input
+                  type="number"
+                  value={binding.thresholds?.warn ?? ''}
+                  placeholder="—"
+                  onChange={(e) => {
+                    const v = e.target.value === '' ? undefined : Number(e.target.value);
+                    onChange({
+                      ...binding,
+                      thresholds: { ...binding.thresholds, warn: v },
+                    });
+                  }}
+                  className={numberInputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-neutral-500 mb-1">
+                  Alert at ≥
+                </label>
+                <input
+                  type="number"
+                  value={binding.thresholds?.alert ?? ''}
+                  placeholder="—"
+                  onChange={(e) => {
+                    const v = e.target.value === '' ? undefined : Number(e.target.value);
+                    onChange({
+                      ...binding,
+                      thresholds: { ...binding.thresholds, alert: v },
+                    });
+                  }}
+                  className={numberInputCls}
+                />
+              </div>
+            </div>
+          )}
+          <p className="text-[11px] text-neutral-500 leading-relaxed">
+            Thresholds are in the displayed unit and recolour the value
+            (warn → highlight, alert → red). Unbound widgets keep their
+            static value; a bound widget with no live connection shows its
+            demo value with a DEMO marker in the editor and — in preview.
+          </p>
+        </>
+      )}
     </div>
   );
 };
@@ -1246,6 +1489,8 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   const typeScale = getTypeScale(config);
   const typeSteps = getTypeSteps(typeScale);
   const contrastIssues = getThemeContrastIssues(theme);
+  // Which status-list row has its data-binding editor expanded (§5.1).
+  const [statusBindingRow, setStatusBindingRow] = useState<string | null>(null);
 
   if (!selectedWidget) {
     const presetId = detectCanvasPreset(config);
@@ -1773,6 +2018,25 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
                 className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs font-code text-neutral-100 focus:outline-none focus:border-[#FF9900]"
               />
             </div>
+          )}
+
+          {/* Data binding (§5.1, Phase 6) — value widgets only. A Home
+              Assistant binding mirrors its entity id into `entityId` so
+              the YAML exporter keeps working. */}
+          {(w.type === 'readout' ||
+            w.type === 'gauge' ||
+            w.type === 'hero-readout' ||
+            w.type === 'slider') && (
+            <BindingSection
+              binding={w.binding}
+              onChange={(next) => {
+                if (next?.source === 'home-assistant') {
+                  update({ binding: next, entityId: next.path });
+                } else {
+                  update({ binding: next });
+                }
+              }}
+            />
           )}
 
           {(w.type === 'readout' || w.type === 'hero-readout' || w.type === 'schematic' || w.type === 'emblem') && (
@@ -2633,39 +2897,64 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             </div>
             <div className="space-y-1.5">
               {(w.statusItems ?? []).map((item, idx) => (
-                <div key={item.id} className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={item.label}
-                    onChange={(e) => {
-                      const next = (w.statusItems ?? []).map((s, i) =>
-                        i === idx ? { ...s, label: e.target.value } : s
-                      );
-                      update({ statusItems: next }, false);
-                    }}
-                    className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={item.value}
-                    onChange={(e) => {
-                      const next = (w.statusItems ?? []).map((s, i) =>
-                        i === idx ? { ...s, value: e.target.value } : s
-                      );
-                      update({ statusItems: next }, false);
-                    }}
-                    className="w-20 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs font-code"
-                  />
-                  {(w.statusItems?.length ?? 0) > 1 && (
+                <div key={item.id} className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={item.label}
+                      onChange={(e) => {
+                        const next = (w.statusItems ?? []).map((s, i) =>
+                          i === idx ? { ...s, label: e.target.value } : s
+                        );
+                        update({ statusItems: next }, false);
+                      }}
+                      className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={item.value}
+                      onChange={(e) => {
+                        const next = (w.statusItems ?? []).map((s, i) =>
+                          i === idx ? { ...s, value: e.target.value } : s
+                        );
+                        update({ statusItems: next }, false);
+                      }}
+                      className="w-20 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs font-code"
+                    />
                     <button
                       type="button"
+                      title={item.binding ? 'Edit data binding' : 'Bind to live data'}
                       onClick={() =>
-                        update({ statusItems: (w.statusItems ?? []).filter((_, i) => i !== idx) })
+                        setStatusBindingRow(statusBindingRow === item.id ? null : item.id)
                       }
-                      className="p-1 text-neutral-500 hover:text-red-400"
+                      className={`p-1 shrink-0 ${
+                        item.binding ? 'text-[#FF9900]' : 'text-neutral-500 hover:text-neutral-200'
+                      }`}
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Link2 className="w-3 h-3" />
                     </button>
+                    {(w.statusItems?.length ?? 0) > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          update({ statusItems: (w.statusItems ?? []).filter((_, i) => i !== idx) })
+                        }
+                        className="p-1 text-neutral-500 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  {statusBindingRow === item.id && (
+                    <BindingSection
+                      binding={item.binding}
+                      onChange={(next) => {
+                        const nextItems = (w.statusItems ?? []).map((s, i) =>
+                          i === idx ? { ...s, binding: next } : s,
+                        );
+                        update({ statusItems: nextItems });
+                      }}
+                    />
                   )}
                 </div>
               ))}

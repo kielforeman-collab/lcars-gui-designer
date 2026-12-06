@@ -158,12 +158,35 @@ const barGraphDatumSchema = z.object({
   color: colorTokenSchema,
 });
 
+// Structured live-data binding (§5.1, Phase 6). `path` is a dot-path
+// into the source snapshot (`totals.pv_power_w` for OpenSolarPi, an
+// entity id for Home Assistant, a demo-snapshot key for `demo`).
+// Thresholds drive the widget's status colour; there is no hard
+// readability floor anywhere — warnings only, per the Phase 1 rule.
+const bindingSchema = z.object({
+  source: z.enum(['home-assistant', 'opensolarpi', 'demo']),
+  path: z.string().min(1),
+  format: z.enum(['number', 'percent', 'word']).optional(),
+  unit: z.string().optional(),
+  decimals: z.number().int().min(0).max(6).optional(),
+  scale: z.number().positive().optional(),
+  thresholds: z
+    .object({
+      warn: z.number().optional(),
+      alert: z.number().optional(),
+    })
+    .optional(),
+});
+
 const statusListItemSchema = z.object({
   id: z.string().min(1),
   label: z.string(),
   value: z.string(),
   status: z.enum(['nominal', 'caution', 'alert']),
   color: colorTokenSchema,
+  // Live binding (§5.1, Phase 6): the value follows the data source in
+  // Live Preview; the static `value` is the demo value.
+  binding: bindingSchema.optional(),
 });
 
 const accordionItemSchema = z.object({
@@ -202,7 +225,10 @@ const powerFlowNodeSchema = z.object({
   secondaryValue: z.number().optional(),
   secondaryUnit: z.string().optional(),
   state: powerFlowNodeStateSchema,
-  binding: z.string().optional(),
+  // Structured binding (§5.1, Phase 6). A plain string is the legacy
+  // Phase 3/5 free-text path — accepted here and migrated to
+  // `{ source: 'demo', path }` in migrateLayoutDocument below.
+  binding: z.union([bindingSchema, z.string()]).optional(),
   x: z.number().min(0).max(1),
   y: z.number().min(0).max(1),
 });
@@ -232,6 +258,9 @@ const widgetSchema = z.object({
   sublabel: z.string().optional(),
   code: z.string().optional(),
   entityId: z.string().optional(),
+  // Structured live-data binding (§5.1, Phase 6). `entityId` is kept
+  // for the Home Assistant YAML export and older documents.
+  binding: bindingSchema.optional(),
   color: colorTokenSchema,
   secondaryColor: colorTokenSchema.optional(),
   sound: soundPresetSchema.optional(),
@@ -358,7 +387,10 @@ export function parseLayoutDocument(value: unknown): LayoutDocument {
   return migrateLayoutDocument(result.data);
 }
 
-/** Stamp a validated document as v2. v1 documents load unchanged. */
+/** Stamp a validated document as v2. v1 documents load unchanged.
+ * Also migrates legacy Phase 3/5 free-text power-flow node bindings
+ * (plain strings) to structured `{ source: 'demo', path }` bindings,
+ * so the old documents keep working under the §5.1 model. */
 export function migrateLayoutDocument(
   doc: z.infer<typeof layoutDocumentSchema>,
 ): LayoutDocument {
@@ -367,7 +399,22 @@ export function migrateLayoutDocument(
   // version first: keeps a parse→serialize round-trip text-stable, so the
   // Studio's file-sync dirty check (serialized-text comparison) and the
   // MCP server's on-disk writes don't re-order the document on first save.
-  return { version: LAYOUT_VERSION, ...rest };
+  const migrated: LayoutDocument = {
+    version: LAYOUT_VERSION,
+    ...rest,
+    widgets: rest.widgets.map((w) => {
+      if (!w.nodes) return w as LayoutDocument['widgets'][number];
+      return {
+        ...w,
+        nodes: w.nodes.map((n) => {
+          if (typeof n.binding !== 'string') return n;
+          const { binding, ...nodeRest } = n;
+          return { ...nodeRest, binding: { source: 'demo' as const, path: binding } };
+        }),
+      } as LayoutDocument['widgets'][number];
+    }),
+  };
+  return migrated;
 }
 
 /** Parse a JSON string into a migrated v2 layout document. */

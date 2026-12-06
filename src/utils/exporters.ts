@@ -1,5 +1,5 @@
 import { resolveColor, resolveTheme } from '../data/themes';
-import { LcarsWidget, LayoutDocument } from '../types/lcars';
+import { LcarsWidget, LayoutDocument, WidgetBinding } from '../types/lcars';
 import {
   buildElbowPaths,
   elbowBarSide,
@@ -29,6 +29,15 @@ function escapeHtml(str: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/** `data-binding` attribute for a bound widget/node/item (Phase 6,
+ *  §5.2): the structured binding as JSON, HTML-escaped. Absent when
+ *  unbound. Lets downstream tooling — or a live-preview loader — find
+ *  which field feeds each value. */
+function bindingAttr(binding: WidgetBinding | undefined): string {
+  if (!binding) return '';
+  return ` data-binding="${escapeHtml(JSON.stringify(binding))}"`;
 }
 
 /** Inline typography CSS for an exported text element. */
@@ -246,7 +255,7 @@ ${footerHtml}
       const min = w.min ?? 0;
       const max = w.max ?? 100;
       const safeUnit = escapeHtml(w.unit ?? '%');
-      return `    <div class="lcars-slider-box" style="${posStyle}border-color:${color};">
+      return `    <div class="lcars-slider-box"${bindingAttr(w.binding)} style="${posStyle}border-color:${color};">
       <div class="lcars-slider-head">
         <span style="color:${color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>
         <span class="lcars-slider-val" style="color:${secColor};${typoCss(t, t.value)}">${val}${safeUnit}</span>
@@ -288,7 +297,7 @@ ${footerHtml}
     }
 
     case 'readout': {
-      return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
+      return `    <div class="lcars-panel"${bindingAttr(w.binding)} style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
       <div class="lcars-readout-body">
         <div class="lcars-readout-val" style="color:${secColor};${typoCss(t, t.value)}">${w.value ?? 0}<span>${escapeHtml(w.unit ?? '')}</span></div>
@@ -317,6 +326,7 @@ ${footerHtml}
     }
 
     case 'gauge': {
+      const gaugeBindingAttr = bindingAttr(w.binding);
       const pct = Math.min(
         100,
         Math.max(
@@ -324,7 +334,7 @@ ${footerHtml}
           Math.round((((w.value ?? 50) - (w.min ?? 0)) / ((w.max ?? 100) - (w.min ?? 0) || 1)) * 100)
         )
       );
-      return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
+      return `    <div class="lcars-panel"${gaugeBindingAttr} style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
       <div class="lcars-readout-body">
         <div class="lcars-readout-val" style="color:${color};${typoCss(t, t.value)}">${w.value ?? 50}<span>${escapeHtml(w.unit ?? '%')}</span></div>
@@ -339,7 +349,7 @@ ${footerHtml}
       const rowsHtml = (w.statusItems ?? [])
         .map((item) => {
           const ic = resolveColor(theme, item.color);
-          return `        <div class="lcars-status-row">
+          return `        <div class="lcars-status-row"${bindingAttr(item.binding)}>
           <span class="lcars-status-pill" style="background:${ic};"></span>
           <span class="lcars-status-name" style="${typoCss(t, t.label)}">${escapeHtml(item.label)}</span>
           <span class="lcars-status-val" style="color:${ic};${typoCss(t, t.value)}">${escapeHtml(item.value)}</span>
@@ -513,7 +523,7 @@ ${footerHtml}
           const valueY = y0 + headerH + t.value * 0.95;
           const secondary = formatSecondary(node.secondaryValue, node.secondaryUnit);
           const stateLine = fitStateLine(node.sublabel, node.state, boxW - 16, Math.max(9, t.sublabel - 2));
-          return `<g opacity="${node.state === 'idle' ? 0.7 : 1}"><rect x="${x0}" y="${y0}" width="${boxW}" height="${boxH}" rx="10" fill="#050507" stroke="${border}" stroke-width="2"/><rect x="${x0}" y="${y0}" width="${boxW}" height="${headerH}" rx="10" fill="${border}"/><rect x="${x0}" y="${y0 + headerH - 10}" width="${boxW}" height="10" fill="${border}"/><text x="${x0 + 8}" y="${y0 + headerH / 2 + t.label * 0.35}" fill="${theme.textOnBlock}" font-size="${t.label}" font-weight="700" font-family="Antonio,sans-serif" letter-spacing="1">${escapeHtml(truncateText(node.label, boxW - 16, t.label))}</text><text x="${x0 + boxW / 2}" y="${valueY}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : kc}" font-size="${t.value}" font-weight="700" font-family="Antonio,sans-serif">${formatPower(node.value)}</text>${secondary ? `<text x="${x0 + boxW / 2}" y="${valueY + t.sublabel * 1.5}" text-anchor="middle" fill="${theme.textOnDark}" font-size="${t.sublabel}" font-family="'JetBrains Mono',monospace">${escapeHtml(secondary)}</text>` : ''}<text x="${x0 + boxW / 2}" y="${y0 + boxH - 8}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : theme.textOnDark}" font-size="${Math.max(9, t.sublabel - 2)}" font-family="Antonio,sans-serif" letter-spacing="1.5">${escapeHtml(stateLine)}</text></g>`;
+          return `<g opacity="${node.state === 'idle' ? 0.7 : 1}"${bindingAttr(node.binding)}><rect x="${x0}" y="${y0}" width="${boxW}" height="${boxH}" rx="10" fill="#050507" stroke="${border}" stroke-width="2"/><rect x="${x0}" y="${y0}" width="${boxW}" height="${headerH}" rx="10" fill="${border}"/><rect x="${x0}" y="${y0 + headerH - 10}" width="${boxW}" height="10" fill="${border}"/><text x="${x0 + 8}" y="${y0 + headerH / 2 + t.label * 0.35}" fill="${theme.textOnBlock}" font-size="${t.label}" font-weight="700" font-family="Antonio,sans-serif" letter-spacing="1">${escapeHtml(truncateText(node.label, boxW - 16, t.label))}</text><text x="${x0 + boxW / 2}" y="${valueY}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : kc}" font-size="${t.value}" font-weight="700" font-family="Antonio,sans-serif">${formatPower(node.value)}</text>${secondary ? `<text x="${x0 + boxW / 2}" y="${valueY + t.sublabel * 1.5}" text-anchor="middle" fill="${theme.textOnDark}" font-size="${t.sublabel}" font-family="'JetBrains Mono',monospace">${escapeHtml(secondary)}</text>` : ''}<text x="${x0 + boxW / 2}" y="${y0 + boxH - 8}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : theme.textOnDark}" font-size="${Math.max(9, t.sublabel - 2)}" font-family="Antonio,sans-serif" letter-spacing="1.5">${escapeHtml(stateLine)}</text></g>`;
         })
         .join('');
       return `    <div class="lcars-power-flow" style="${posStyle}">
@@ -522,7 +532,7 @@ ${footerHtml}
     }
 
     case 'hero-readout': {
-      return `    <div class="lcars-panel" style="${posStyle}border-color:${color};">
+      return `    <div class="lcars-panel"${bindingAttr(w.binding)} style="${posStyle}border-color:${color};">
       <div class="lcars-panel-head" style="background:${color};">${escapeHtml(w.label)}</div>
       <div class="lcars-readout-body">
         <div class="lcars-hero-val" style="color:${secColor};${typoCss(t, t.value)}">${w.value ?? 0}<span>${escapeHtml(w.unit ?? '')}</span></div>
@@ -536,7 +546,7 @@ ${footerHtml}
         .slice(0, 4)
         .map((item) => {
           const ic = resolveColor(theme, item.color);
-          return `        <div class="lcars-strip-item">
+          return `        <div class="lcars-strip-item"${bindingAttr(item.binding)}>
           <span class="lcars-status-pill" style="background:${ic};"></span>
           <span class="lcars-strip-label" style="${typoCss(t, t.sublabel)}">${escapeHtml(item.label)}</span>
           <span class="lcars-strip-val" style="color:${ic};${typoCss(t, t.value)}">${escapeHtml(item.value)}</span>
@@ -906,8 +916,20 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
 
     lines.push(`      - type: ${cardType}`);
     lines.push(`        name: "${w.label}"`);
-    if (w.entityId) {
+    // Phase 6, §5.2: a Home Assistant binding is the entity (the
+    // Inspector mirrors it into entityId; fall back to the binding
+    // path when a doc predates that). Other sources are comments —
+    // Home Assistant has no field for them, and the static value is
+    // the fallback.
+    if (w.binding?.source === 'home-assistant') {
+      lines.push(`        entity: ${w.entityId ?? w.binding.path}`);
+    } else if (w.entityId) {
       lines.push(`        entity: ${w.entityId}`);
+    }
+    if (w.binding && w.binding.source !== 'home-assistant') {
+      lines.push(
+        `        # binding: ${w.binding.source}:${w.binding.path} — not a Home Assistant entity; static value is the fallback`,
+      );
     }
     if (w.type === 'power-flow') {
       // Phase 3, §3.1: the node/edge model is emitted explicitly so the
@@ -921,7 +943,13 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         lines.push(`              kind: ${n.kind}`);
         lines.push(`              value: ${n.value}`);
         lines.push(`              state: ${n.state}`);
-        if (n.binding) lines.push(`              entity: ${n.binding}`);
+        if (n.binding?.source === 'home-assistant') {
+          lines.push(`              entity: ${n.binding.path}`);
+        } else if (n.binding) {
+          lines.push(
+            `              # binding: ${n.binding.source}:${n.binding.path} — not a Home Assistant entity`,
+          );
+        }
       }
       lines.push(`          edges:`);
       for (const e of w.edges ?? []) {
@@ -941,6 +969,13 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         lines.push(`          - label: "${item.label}"`);
         lines.push(`            value: "${item.value}"`);
         lines.push(`            status: ${item.status}`);
+        if (item.binding?.source === 'home-assistant') {
+          lines.push(`            entity: ${item.binding.path}`);
+        } else if (item.binding) {
+          lines.push(
+            `            # binding: ${item.binding.source}:${item.binding.path} — not a Home Assistant entity`,
+          );
+        }
       }
       lines.push(`        show_clock: ${w.showClock ? 'true' : 'false'}`);
     }
