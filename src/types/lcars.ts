@@ -405,6 +405,11 @@ export interface LcarsWidget {
   // only the fallback for an empty group. v1: no nesting — a group
   // cannot contain a group — and no collapse.
   groupChildren?: string[];
+  // Show the group's dotted frame + label tab in Live Preview and
+  // exports. Default off (unset = hidden): the frame is an editing
+  // aid, and the editor canvas always shows it regardless of this
+  // flag — it only gates the preview/export rendering.
+  showFrameInPreview?: boolean;
 
   // Status strip (Phase 3, §3.4). At most 4 items; `showClock` adds a live
   // clock as the last strip cell. Reuses the StatusListItem shape.

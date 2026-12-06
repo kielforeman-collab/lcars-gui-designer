@@ -786,6 +786,11 @@ ${footerHtml}
       // children render as their own grid items above this frame, the
       // same as on the canvas. A dangling child is a comment, never a
       // silent drop and never a crash.
+      // The frame is an editing aid: the standalone export only
+      // renders it when the group opts in (showFrameInPreview,
+      // default off). Returning '' is safe — withSubGridAttr leaves
+      // an empty string alone, and the children still export.
+      if (!w.showFrameInPreview) return '';
       const children = groupChildren(w, doc.widgets);
       const missing = (w.groupChildren ?? []).filter(
         (id) => !doc.widgets.some((cand) => cand.id === id),
@@ -1305,6 +1310,9 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       lines.push(`        group:`);
       lines.push(`          children: [${(w.groupChildren ?? []).join(', ')}]`);
       if (w.locked != null) lines.push(`          locked: ${w.locked ? 'true' : 'false'}`);
+      if (w.showFrameInPreview != null) {
+        lines.push(`          show_frame_in_preview: ${w.showFrameInPreview ? 'true' : 'false'}`);
+      }
     }
     if (w.type === 'hero-readout') {
       lines.push(`        value: ${w.value ?? 0}`);

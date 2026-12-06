@@ -1730,6 +1730,21 @@ const GroupSection: React.FC<{
         />
       </label>
 
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Show frame in preview</span>
+        <input
+          type="checkbox"
+          checked={w.showFrameInPreview ?? false}
+          onChange={(e) => update({ showFrameInPreview: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+      <p className="text-[11px] text-neutral-500 leading-relaxed">
+        Off by default: the dotted frame and label stay out of Live
+        Preview and exports. The editor canvas always shows the frame
+        so the group stays visible while you work on it.
+      </p>
+
       <button
         type="button"
         onClick={() => onUngroupWidget(w.id)}

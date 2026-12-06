@@ -386,7 +386,9 @@ describe('group schema', () => {
 describe('group exporters', () => {
   it('renders the frame with its label and child count in HTML', () => {
     const doc = groupDoc();
-    doc.widgets.push(groupWidget(doc.widgets, ['solar-node', 'inverter-node']));
+    const group = groupWidget(doc.widgets, ['solar-node', 'inverter-node']);
+    group.showFrameInPreview = true;
+    doc.widgets.push(group);
     const html = exportToStandaloneHtml(doc);
     expect(html).toContain('class="lcars-group"');
     expect(html).toContain('POWER');
@@ -396,6 +398,7 @@ describe('group exporters', () => {
   it('renders a dangling child as a comment, never a crash', () => {
     const doc = groupDoc();
     const group = groupWidget(doc.widgets, ['solar-node']);
+    group.showFrameInPreview = true;
     group.groupChildren!.push('gone');
     doc.widgets.push(group);
     const html = exportToStandaloneHtml(doc);

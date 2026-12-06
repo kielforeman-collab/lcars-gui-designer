@@ -2661,6 +2661,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
       // the padding the derived frame leaves around the children, so
       // it never covers a child. The frame is pointer-transparent
       // here; the CanvasStage cell div owns the drag/click handling.
+      // The frame is an editing aid: in Live Preview it only renders
+      // when the group opts in (showFrameInPreview, default off).
+      // The editor canvas always shows it — this gate is preview-only.
+      if (isPreview && !widget.showFrameInPreview) return null;
       const childCount = (widget.groupChildren ?? []).length;
       return (
         <div className="w-full h-full relative select-none pointer-events-none">
