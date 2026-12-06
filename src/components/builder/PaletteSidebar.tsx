@@ -3,12 +3,16 @@ import { GripVertical, Plus, Search } from 'lucide-react';
 import { CATEGORY_LABELS, WIDGET_CATALOG } from '../../data/catalog';
 import { LcarsThemePalette, WidgetCategory, WidgetType } from '../../types/lcars';
 import { WidgetMiniPreview } from '../lcars/WidgetMiniPreview';
+import { PanelPinButton } from './PanelPinButton';
 
 interface PaletteSidebarProps {
   theme: LcarsThemePalette;
   onQuickAdd: (type: WidgetType) => void;
   onStartCatalogDrag: (type: WidgetType) => void;
   onEndCatalogDrag: () => void;
+  /** Docked open when true; auto-hides into the left edge when false. */
+  pinned?: boolean;
+  onTogglePin?: () => void;
 }
 
 const CATEGORIES: WidgetCategory[] = ['structure', 'controls', 'telemetry', 'displays'];
@@ -18,6 +22,8 @@ export const PaletteSidebar: React.FC<PaletteSidebarProps> = ({
   onQuickAdd,
   onStartCatalogDrag,
   onEndCatalogDrag,
+  pinned = true,
+  onTogglePin,
 }) => {
   const [query, setQuery] = useState('');
 
@@ -37,7 +43,12 @@ export const PaletteSidebar: React.FC<PaletteSidebarProps> = ({
       <div className="p-3.5 border-b border-[#222632]">
         <div className="flex items-center justify-between mb-2.5">
           <h2 className="text-xs font-semibold text-neutral-200 tracking-wide">Components</h2>
-          <span className="text-[11px] text-neutral-500 tabular-nums">{WIDGET_CATALOG.length} elements</span>
+          <span className="flex items-center gap-1">
+            <span className="text-[11px] text-neutral-500 tabular-nums">{WIDGET_CATALOG.length} elements</span>
+            {onTogglePin && (
+              <PanelPinButton pinned={pinned} label="Components panel" onToggle={onTogglePin} />
+            )}
+          </span>
         </div>
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
