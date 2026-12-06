@@ -156,35 +156,71 @@ export function alertBandGrow(grow: number | undefined): number {
 }
 
 /**
- * Dash height in px for a band row `rowHeightPx` tall: roughly four
- * times the old rule (30% of the row, clamped to 8–16 px) — 120% of
- * the row, capped at 64 px (4× the old 16 px cap) and at the row
- * itself, so a dash never exceeds its own row. In a 1-row band the
- * dash fills the row (44 px at the dashboard's 44 px rowHeight,
- * 3.33× the old 13.2 px); in a tall row it is 64 px, exactly 4× the
- * old 16 px.
+ * Dash height in px for a single grid row `singleRowHeightPx` tall:
+ * roughly four times the old rule (30% of the row, clamped to 8–16
+ * px) — 120% of one row, capped at 64 px (4× the old 16 px cap) and
+ * at the row itself. The parameter is ONE row, not the band widget's
+ * height: at the dashboard's 44 px rowHeight the dash is 44 px —
+ * exactly a 1-row pill button — however tall the band widget is.
+ * Callers clamp the result to the band's drawing area with
+ * `bandDashHeightForWidget` when the widget carries a caption.
  */
-export function bandDashHeight(rowHeightPx: number): number {
-  return Math.min(rowHeightPx, Math.min(64, rowHeightPx * 1.2));
+export function bandDashHeight(singleRowHeightPx: number): number {
+  return Math.min(singleRowHeightPx, Math.min(64, singleRowHeightPx * 1.2));
 }
 
 /**
- * Effective swell for a dash `dashHeightPx` tall in a row
- * `rowHeightPx` tall: the widget's grow, capped so the swollen dash
+ * Dash height in px for a band widget whose single grid row is
+ * `singleRowHeightPx` tall and whose drawing area (widget height
+ * less the caption line) is `drawingHeightPx` tall: one row tall,
+ * but never taller than the room there is to draw in — a captioned
+ * 1-row band has less drawing area than a row, so the dash fills
+ * what is there instead of clipping out of its own SVG.
+ */
+export function bandDashHeightForWidget(
+  singleRowHeightPx: number,
+  drawingHeightPx: number,
+): number {
+  return Math.min(bandDashHeight(singleRowHeightPx), drawingHeightPx);
+}
+
+/**
+ * One grid row in px from a widget `widgetHeightPx` tall spanning
+ * `rowSpan` rows: the measured height divided by the span.
+ * Approximate — it ignores the grid gap, so it reads a few px tall
+ * on multi-row widgets — and only a fallback for callers that do not
+ * know the layout's rowHeight; pass the real rowHeight whenever it
+ * is available (CanvasStage does).
+ */
+export function bandSingleRowHeight(
+  widgetHeightPx: number,
+  rowSpan: number,
+): number {
+  return rowSpan > 0 ? widgetHeightPx / rowSpan : widgetHeightPx;
+}
+
+/**
+ * Effective swell for a dash `dashHeightPx` tall in a band whose
+ * drawing area (widget height less the caption line) is
+ * `bandHeightPx` tall: the widget's grow, capped so the swollen dash
  * (dash × grow, about its own centre — see the `scaleY` keyframes)
- * still fits the row. In a 1-row band the dash already fills the
- * row, so the effective grow is 1 (no visible swell); taller rows
- * keep up to the full grow. Only the `sweep` style reads this —
- * `crawl` never swells.
+ * still fits the band widget. The cap is deliberately against the
+ * whole widget, not one row: the dash rests at one row tall (it
+ * matches a 1-row pill button), but the momentary swell may use the
+ * widget's spare vertical space — capping it at one row would make
+ * the grow slider dead everywhere the dash fills its row, which is
+ * every realistic rowHeight (44/50/52). In a 1-row band the widget
+ * is one row, so the effective grow is 1 (no visible swell). Only
+ * the `sweep` style reads this — `crawl` never swells.
  */
 export function bandEffectiveGrow(
   grow: number | undefined,
   dashHeightPx: number,
-  rowHeightPx: number,
+  bandHeightPx: number,
 ): number {
   const base = alertBandGrow(grow);
-  if (dashHeightPx <= 0 || rowHeightPx <= 0) return base;
-  return Math.min(base, rowHeightPx / dashHeightPx);
+  if (dashHeightPx <= 0 || bandHeightPx <= 0) return base;
+  return Math.min(base, bandHeightPx / dashHeightPx);
 }
 
 /**

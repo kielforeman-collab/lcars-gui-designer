@@ -38,10 +38,11 @@ import {
   ALERT_BAND_DASH_W,
   alertBandStyle,
   bandDashDelayMs,
-  bandDashHeight,
+  bandDashHeightForWidget,
   bandEffectiveGrow,
   bandEmblemSize,
   bandLayout,
+  bandSingleRowHeight,
 } from '../../utils/alertBand';
 import {
   buildElbowPaths,
@@ -96,6 +97,10 @@ interface LcarsWidgetRendererProps {
   onTriggerRedAlert?: () => void;
   /** Rendered pixel height of this widget's grid cell (for zone-fill sizing). */
   widgetHeightPx?: number;
+  /** One grid row in px (the layout's rowHeight) — the band dash
+   *  matches a 1-row pill button. Optional: callers that do not know
+   *  it fall back to the widget height per row span. */
+  rowHeightPx?: number;
   /** Live data state (§5.2, Phase 6). Undefined in the editor — bound
    *  widgets show their demo value with a DEMO marker there. In Live
    *  Preview the renderer resolves bindings against `liveData.snapshot`. */
@@ -1819,7 +1824,11 @@ const AlertSymbolWidget: React.FC<{
   widget: LcarsWidget;
   theme: LcarsThemePalette;
   typo: ResolvedTypography;
-}> = ({ widget, theme, typo }) => {
+  /** One grid row in px (the layout's rowHeight) — the band dash
+   *  matches a 1-row pill button. Optional; see the fallback in the
+   *  band branch. */
+  rowHeightPx?: number;
+}> = ({ widget, theme, typo, rowHeightPx }) => {
   const { ref, width, height } = useElementSize();
   const condition = widget.alertCondition ?? 'red';
   const preset = ALERT_CONDITION_PRESETS[condition];
@@ -1853,14 +1862,23 @@ const AlertSymbolWidget: React.FC<{
       captionH,
     );
     const layout = bandLayout(width, emblemW);
-    const dashH = bandDashHeight(rowH);
+    // The dash is one grid row tall — the layout's rowHeight, passed
+    // by CanvasStage — so it matches a 1-row pill button however tall
+    // the band widget is (a 3-row widget used to get a 64 px dash
+    // against a 44 px button). Fall back to the measured height per
+    // row span when the caller does not supply it (approximate —
+    // ignores the grid gap). Clamped to the drawing area: a captioned
+    // 1-row band has less room than a row.
+    const singleRowH = rowHeightPx ?? bandSingleRowHeight(height, widget.rowSpan);
+    const dashH = bandDashHeightForWidget(singleRowH, rowH);
     const dashY = (rowH - dashH) / 2;
     // `crawl` keeps every dash at a fixed height — no --band-grow
     // at all — while `sweep` flashes AND swells. Unset = sweep.
     const bandStyle = alertBandStyle(widget.alertBandStyle);
     const isCrawl = bandStyle === 'crawl';
-    // Capped so the swollen dash still fits the row (in a 1-row band
-    // the dash already fills it, so the effective grow is 1).
+    // Capped so the swollen dash still fits the band widget (in a
+    // 1-row band the dash already fills it, so the effective grow
+    // is 1).
     const grow = bandEffectiveGrow(widget.alertBandGrow, dashH, rowH);
     const alertFontUnits = alertTextFontUnits(
       alertText,
@@ -2395,6 +2413,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
   onPlayTone,
   onTriggerRedAlert,
   widgetHeightPx,
+  rowHeightPx,
   liveData,
 }) => {
   const primary = resolveColor(theme, widget.color);
@@ -3390,7 +3409,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
     }
 
     case 'alert-symbol': {
-      return <AlertSymbolWidget widget={widget} theme={theme} typo={typo} />;
+      return <AlertSymbolWidget widget={widget} theme={theme} typo={typo} rowHeightPx={rowHeightPx} />;
     }
 
     case 'flow-line': {

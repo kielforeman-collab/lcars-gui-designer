@@ -10,9 +10,11 @@ import {
   bandCycleMs,
   bandDashDelayMs,
   bandDashHeight,
+  bandDashHeightForWidget,
   bandEffectiveGrow,
   bandEmblemSize,
   bandLayout,
+  bandSingleRowHeight,
 } from './alertBand';
 import { ALERT_VIEWBOX_H, ALERT_VIEWBOX_W } from './alertSymbol';
 import { exportToLcardsYaml, exportToStandaloneHtml } from './exporters';
@@ -120,14 +122,37 @@ describe('Alert band geometry (LCARdS)', () => {
     expect(tooNarrow.emblemX).toBe(0);
   });
 
-  it('dash height is ~4× the old rule, capped at the row (max 64 px)', () => {
+  it('dash height is ~4× the old rule for one grid row (max 64 px)', () => {
+    // The parameter is ONE row, not the band widget's height.
     // Tall rows: exactly 4× the old 16 px cap.
     expect(bandDashHeight(100)).toBe(64);
     expect(bandDashHeight(200)).toBe(64);
     // Short rows: the dash fills the row.
     expect(bandDashHeight(44)).toBe(44);
     expect(bandDashHeight(50)).toBe(50);
+    expect(bandDashHeight(52)).toBe(52);
     expect(bandDashHeight(20)).toBe(20);
+  });
+
+  it('dash for a widget is one row tall, clamped to the drawing area', () => {
+    // Kiel's 3-row band widget at rowHeight 44: the dash is 44 px —
+    // exactly a 1-row pill button — not the 64 px the old
+    // widget-height rule gave it.
+    expect(bandDashHeightForWidget(44, 144)).toBe(44);
+    expect(bandDashHeightForWidget(44, 118)).toBe(44);
+    expect(bandDashHeightForWidget(50, 200)).toBe(50);
+    expect(bandDashHeightForWidget(52, 200)).toBe(52);
+    // A captioned 1-row band has less drawing area than a row: the
+    // dash fills what is there instead of clipping out of its SVG.
+    expect(bandDashHeightForWidget(44, 18)).toBe(18);
+    // A tall row caps at 64 px, still clamped to the drawing area.
+    expect(bandDashHeightForWidget(100, 50)).toBe(50);
+  });
+
+  it('single-row fallback divides the widget height by its span', () => {
+    expect(bandSingleRowHeight(132, 3)).toBe(44);
+    expect(bandSingleRowHeight(44, 1)).toBe(44);
+    expect(bandSingleRowHeight(100, 0)).toBe(100);
   });
 
   it('new dash height is ~4× the old height', () => {
@@ -145,10 +170,13 @@ describe('Alert band geometry (LCARdS)', () => {
     }
   });
 
-  it('effective grow caps the swell so the swollen dash fits the row', () => {
-    // 1-row band: the dash already fills the row, so no swell.
+  it('effective grow caps the swell so the swollen dash fits the band widget', () => {
+    // 1-row band: the dash already fills the widget, so no swell.
     expect(bandEffectiveGrow(2, 44, 44)).toBe(1);
     expect(bandEffectiveGrow(4, 44, 44)).toBe(1);
+    // 3-row band at rowHeight 44: the dash rests at one row (44 px)
+    // and the swell may use the widget's height, so grow 2 fits.
+    expect(bandEffectiveGrow(2, 44, 118)).toBe(2);
     // Tall row: grow 2 fits under the cap.
     expect(bandEffectiveGrow(2, 64, 200)).toBe(2);
     // Tall row, grow 4: capped at 200/64.
@@ -256,8 +284,9 @@ describe('Alert band exports', () => {
     const html = exportToStandaloneHtml(bandDoc());
     expect(html).toContain('lcars-alert-band-dash');
     expect(html).toContain('@keyframes lcars-alert-band-sweep');
-    // The 1-row labelled band's dash fills its row, so the grow
-    // caps to 1 (the widget still asks for 2×).
+    // The 1-row labelled band's dash fills its drawing area (the
+    // caption takes the rest of the row), so the grow caps to 1 (the
+    // widget still asks for 2×).
     expect(html).toContain('--band-grow:1;');
     // The emblem is nested in the middle of the band.
     expect(html).toContain('lcars-alert-bar');
@@ -300,10 +329,21 @@ describe('Alert band exports', () => {
     expect(html).toContain('--band-delay:0ms;');
     expect(html).toContain('--band-cycle:2000ms;');
     // The default (no style field) is sweep, with grow — capped to 1
-    // here because the 1-row band's dash already fills its row.
+    // here because the 1-row band's dash already fills its drawing
+    // area.
     const sweepHtml = exportToStandaloneHtml(bandDoc());
     expect(sweepHtml).toContain('class="lcars-alert-band-dash"');
     expect(sweepHtml).toContain('--band-grow:1;');
+  });
+
+  it('HTML export gives a 3-row band widget one-row dashes', () => {
+    const doc = bandDoc();
+    (doc.widgets[0] as LcarsWidget).rowSpan = 3;
+    const html = exportToStandaloneHtml(doc);
+    // Dashes are 8 px wide; a 44 px dash is one grid row at this
+    // layout's rowHeight — the old widget-height rule gave 64 px.
+    expect(html).toContain('width="8" height="44"');
+    expect(html).not.toContain('width="8" height="64"');
   });
 
   it('YAML export carries display and grow explicitly', () => {
