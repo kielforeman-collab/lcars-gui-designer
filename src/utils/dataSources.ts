@@ -172,23 +172,52 @@ export async function fetchOpenSolarPiSnapshot(
   }
 }
 
+const HA_RECONNECT_BASE_MS = 1000;
+const HA_RECONNECT_MAX_MS = 30_000;
+
+export interface HomeAssistantClientOptions {
+  /** Initial reconnect delay in ms (doubles per attempt up to reconnectMaxMs). */
+  reconnectBaseMs?: number;
+  /** Cap on exponential reconnect backoff in ms. */
+  reconnectMaxMs?: number;
+}
+
 /** Minimal Home Assistant WebSocket client: auth with a long-lived
  *  token, one `get_states` snapshot, then `state_changed` events.
- *  Entity states arrive as a flat map (entity id → state string). */
+ *  Entity states arrive as a flat map (entity id → state string).
+ *  Reconnects with bounded exponential backoff on unexpected socket
+ *  closes (e.g. HA restart), stopping on `disconnect()` or `auth_invalid`. */
 export class HomeAssistantClient {
   private ws: WebSocket | null = null;
   private nextId = 1;
   private closed = false;
+  private authFailed = false;
+  private reconnectAttempts = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly reconnectBaseMs: number;
+  private readonly reconnectMaxMs: number;
 
   constructor(
     private readonly baseUrl: string,
     private readonly token: string,
     private readonly onStates: (states: Record<string, unknown>) => void,
     private readonly onError: (error: LiveDataError) => void,
-  ) {}
+    options: HomeAssistantClientOptions = {},
+  ) {
+    this.reconnectBaseMs = options.reconnectBaseMs ?? HA_RECONNECT_BASE_MS;
+    this.reconnectMaxMs = options.reconnectMaxMs ?? HA_RECONNECT_MAX_MS;
+  }
 
   connect(): void {
     this.closed = false;
+    this.authFailed = false;
+    this.reconnectAttempts = 0;
+    this.clearReconnectTimer();
+    this.openSocket();
+  }
+
+  private openSocket(): void {
+    if (this.closed || this.authFailed) return;
     if (isMixedContent(
       typeof location !== 'undefined' ? location.href : 'http://localhost/',
       this.baseUrl,
@@ -211,8 +240,10 @@ export class HomeAssistantClient {
       return;
     }
     this.ws = ws;
+    let hadError = false;
     const states: Record<string, unknown> = {};
     ws.addEventListener('message', (event) => {
+      if (this.closed || this.ws !== ws) return;
       let msg: unknown;
       try {
         msg = JSON.parse(String(event.data));
@@ -226,6 +257,8 @@ export class HomeAssistantClient {
         return;
       }
       if (m.type === 'auth_invalid') {
+        this.authFailed = true;
+        this.clearReconnectTimer();
         this.onError({
           kind: 'auth',
           message: 'Home Assistant rejected the token (auth_invalid). Check the long-lived access token in Data Sources.',
@@ -234,6 +267,7 @@ export class HomeAssistantClient {
         return;
       }
       if (m.type === 'auth_ok') {
+        this.reconnectAttempts = 0;
         ws.send(JSON.stringify({ id: this.nextId++, type: 'get_states' }));
         ws.send(JSON.stringify({ id: this.nextId++, type: 'subscribe_events', event_type: 'state_changed' }));
         return;
@@ -257,23 +291,58 @@ export class HomeAssistantClient {
       }
     });
     ws.addEventListener('error', () => {
-      if (this.closed) return;
+      if (this.closed || this.ws !== ws) return;
+      hadError = true;
       this.onError({
         kind: 'network',
         message:
           'Could not reach Home Assistant — check the base URL, and that the token is a valid long-lived access token.',
       });
     });
+    ws.addEventListener('close', () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.closed || this.authFailed) return;
+      if (!hadError) {
+        this.onError({
+          kind: 'network',
+          message: 'Home Assistant WebSocket disconnected — reconnecting…',
+        });
+      }
+      this.scheduleReconnect();
+    });
+  }
+
+  private scheduleReconnect(): void {
+    this.clearReconnectTimer();
+    const delay = Math.min(
+      this.reconnectMaxMs,
+      this.reconnectBaseMs * Math.pow(2, this.reconnectAttempts),
+    );
+    this.reconnectAttempts += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.openSocket();
+    }, delay);
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
   }
 
   disconnect(): void {
     this.closed = true;
+    this.clearReconnectTimer();
+    const current = this.ws;
+    this.ws = null;
     try {
-      this.ws?.close();
+      current?.close();
     } catch {
       // Already closed.
     }
-    this.ws = null;
   }
 }
 

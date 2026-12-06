@@ -25,11 +25,10 @@
 - Configured Vite 8 / Rolldown vendor chunk splitting (`vendor-react`, `vendor-zod`, `vendor-icons`) in `vite.config.ts`.
 - **Result:** Zero Vite chunk-size warnings; main `index-*.js` dropped from **740.79 kB (197.61 kB gzip)** to **331.77 kB (79.78 kB gzip)**, with `ExportModal` (**78.09 kB**), `LayoutsModal` (**9.02 kB**), `DataSourceModal` (**6.53 kB**), and `TemplatesModal` (**2.45 kB**) loaded on demand.
 
-### 3. Home Assistant WebSocket Resilience (Effort: S — ~0.5 day)
-- In `src/utils/dataSources.ts` (`HomeAssistantClient`):
-  - Add a `close` event listener so server restarts transition status cleanly rather than silently stalling until `staleTimer`.
-  - Add bounded exponential backoff reconnect (e.g. 1 s → 2 s → 4 s → max 30 s, cancelled on `disconnect()` or `auth_invalid`).
-  - Add unit tests in `src/utils/dataSources.test.ts` with a mock `WebSocket`.
+### 3. Home Assistant WebSocket Resilience — **DONE**
+- Added a `close` event listener and bounded exponential backoff reconnect (1 s → 2 s → 4 s → max 30 s, reset on `auth_ok`) to `HomeAssistantClient` in `src/utils/dataSources.ts`.
+- Unexpected closes surface an immediate disconnect error instead of silently stalling until `staleTimer`; reconnects stop cleanly on `disconnect()` or `auth_invalid`.
+- Added mock `WebSocket` unit tests in `src/utils/dataSources.test.ts` covering auth/state sync, bounded exponential backoff + reset, `auth_invalid` suppression, and `disconnect()` timer cancellation.
 
 ### 4. Decompose Monolithic Files (Effort: M/L — ~3–5 days, incremental PRs)
 Five files currently account for >40% of the codebase (`InspectorSidebar.tsx` 4,267 lines, `LcarsWidgetRenderer.tsx` 3,469 lines, `exporters.ts` 1,775 lines, `App.tsx` 1,556 lines, `CanvasStage.tsx` 1,347 lines). Split incrementally with zero behavior changes:
