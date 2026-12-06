@@ -48,6 +48,7 @@ import {
   duplicateGroupWidgets,
   remapPastedGroupChildren,
 } from './utils/groups';
+import {APP_BUILD_LABEL, APP_BUILD_TITLE} from './utils/buildInfo';
 import {
   hasExternalChange,
   isFileSyncSupported,
@@ -871,6 +872,12 @@ export default function App() {
         {/* Zone 1: Single-line Wordmark */}
         <div className="font-lcars text-xl font-bold tracking-wider whitespace-nowrap shrink-0 text-[#FF9900]">
           LCARdS Studio
+          <span
+            title={APP_BUILD_TITLE}
+            className="ml-3 align-middle font-mono text-[11px] font-normal tracking-normal text-neutral-500"
+          >
+            {APP_BUILD_LABEL}
+          </span>
         </div>
 
         {/* Zone 2: Concise Navigation Controls */}

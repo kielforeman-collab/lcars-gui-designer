@@ -1,11 +1,42 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import {execSync} from 'node:child_process';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+// App version shown in the title bar (src/utils/buildInfo.ts renders it).
+// The commit SHA answers "which build is this?" — Vercel sets
+// VERCEL_GIT_COMMIT_SHA on preview/production deploys; locally we fall back
+// to the current checkout's HEAD, and to '' when there is no git checkout
+// (the app then shows a "dev" label instead of a fake SHA).
+function resolveCommitSha(): string {
+  const fromVercel = process.env.VERCEL_GIT_COMMIT_SHA?.trim();
+  if (fromVercel) return fromVercel;
+  try {
+    return execSync('git rev-parse HEAD', {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return '';
+  }
+}
+
+const appVersion: string = (
+  JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8')) as {
+    version: string;
+  }
+).version;
+const commitSha = resolveCommitSha();
+
 export default defineConfig(() => {
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_COMMIT_FULL__: JSON.stringify(commitSha),
+      __APP_COMMIT_SHORT__: JSON.stringify(commitSha ? commitSha.slice(0, 7) : 'dev'),
+    },
     plugins: [
       react(),
       tailwindcss(),
