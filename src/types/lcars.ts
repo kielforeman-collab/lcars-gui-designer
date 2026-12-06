@@ -57,6 +57,7 @@ export type WidgetType =
   | 'heading'
   | 'blockquote'
   | 'power-flow'
+  | 'power-node'
   | 'hero-readout'
   | 'status-strip';
 
@@ -220,6 +221,16 @@ export interface PowerFlowEdge {
 export type PowerFlowPreset = 'solar-home' | 'solar-battery' | 'grid-tied';
 
 /**
+ * Generic power node (mini-plan Phase 1). A standalone node widget —
+ * one box that can be a source, sink, storage or converter, with
+ * toggleable content blocks. It replaces the six fixed PowerFlowNodeKinds
+ * for new layouts; the old `power-flow` widget keeps its own model.
+ * The role preset (Solar / Battery / Inverter / Generator / Load / Grid)
+ * fills in the defaults — see POWER_NODE_ROLE_PRESETS in powerFlow.ts.
+ */
+export type PowerNodeRole = 'source' | 'sink' | 'storage' | 'converter';
+
+/**
  * Status Strip item (Phase 3, §3.4). Reuses the StatusListItem shape:
  * label + value + severity status + colour token. The strip shows at most
  * 4 items and never becomes an alarm list (see §5.3).
@@ -327,6 +338,28 @@ export interface LcarsWidget {
   // (the `mppts` array length — 4 on the RX-12K), not a fixed number.
   stringGraphs?: boolean;
   hiddenStrings?: number[];
+
+  // Generic power node (mini-plan Phase 1). A standalone node widget:
+  // role + preset kind + state + the shared `value`/`unit` fields +
+  // `binding`. Content blocks are individually toggleable; unset means
+  // the role preset's defaults. `powerNodeKind` records which preset the
+  // node was created from (it gates the solar-only string bars).
+  powerNodeKind?: PowerFlowNodeKind;
+  powerNodeRole?: PowerNodeRole;
+  powerNodeState?: PowerFlowNodeState;
+  // Inverter model (e.g. 'RX-12K') — drives the spec lines and the mini
+  // pictogram. Unknown models get no spec lines (never invented).
+  powerNodeModel?: string;
+  // Explicit spec lines, one spec per line. Unset = derive from the
+  // model, one spec per line; unknown model = no lines.
+  powerNodeSpecLines?: string[];
+  powerNodeSecondaryValue?: number;
+  powerNodeSecondaryUnit?: string;
+  powerNodeShowIcon?: boolean;
+  powerNodeShowSecondary?: boolean;
+  powerNodeShowStrings?: boolean;
+  powerNodeShowGraph?: boolean;
+  powerNodeShowState?: boolean;
 
   // Status strip (Phase 3, §3.4). At most 4 items; `showClock` adds a live
   // clock as the last strip cell. Reuses the StatusListItem shape.

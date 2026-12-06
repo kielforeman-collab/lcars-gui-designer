@@ -202,6 +202,17 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
           </text>
         </svg>
       )}
+      {/* Generic power node (mini-plan Phase 1): one box, one big value. */}
+      {type === 'power-node' && (
+        <div className="w-full h-full flex flex-col items-center justify-center">
+          <div className="text-[5px] font-bold tracking-widest" style={{ color: c3 }}>
+            SOLAR
+          </div>
+          <div className="text-[14px] leading-none font-bold" style={{ color: c1 }}>
+            4.82<span className="text-[7px]"> kW</span>
+          </div>
+        </div>
+      )}
       {/* Phase 3 (§3.3): hero readout — one giant number, unit beside it. */}
       {type === 'hero-readout' && (
         <div className="w-full h-full flex flex-col items-center justify-center">

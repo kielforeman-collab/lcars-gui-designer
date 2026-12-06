@@ -89,6 +89,7 @@ const widgetTypeSchema = z.enum([
   'heading',
   'blockquote',
   'power-flow',
+  'power-node',
   'hero-readout',
   'status-strip',
 ]);
@@ -333,6 +334,21 @@ const widgetSchema = z.object({
   flowAlternateColors: z.boolean().optional(),
   stringGraphs: z.boolean().optional(),
   hiddenStrings: z.array(z.number().int().min(0).max(15)).optional(),
+
+  // Generic power node (mini-plan Phase 1): a standalone node widget.
+  // All optional and additive — old documents load unchanged.
+  powerNodeKind: powerFlowNodeKindSchema.optional(),
+  powerNodeRole: z.enum(['source', 'sink', 'storage', 'converter']).optional(),
+  powerNodeState: powerFlowNodeStateSchema.optional(),
+  powerNodeModel: z.string().optional(),
+  powerNodeSpecLines: z.array(z.string()).optional(),
+  powerNodeSecondaryValue: z.number().optional(),
+  powerNodeSecondaryUnit: z.string().optional(),
+  powerNodeShowIcon: z.boolean().optional(),
+  powerNodeShowSecondary: z.boolean().optional(),
+  powerNodeShowStrings: z.boolean().optional(),
+  powerNodeShowGraph: z.boolean().optional(),
+  powerNodeShowState: z.boolean().optional(),
 
   // Status strip (Phase 3, §3.4)
   stripItems: z.array(statusStripItemSchema).max(STATUS_STRIP_MAX_ITEMS).optional(),

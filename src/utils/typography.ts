@@ -116,6 +116,7 @@ export const WIDGET_TYPOGRAPHY_ROLES: Record<WidgetType, TypographyRole[]> = {
   cascade: ['value', 'label', 'sublabel'],
   'status-list': ['value', 'label'],
   'power-flow': ['value', 'label', 'sublabel'],
+  'power-node': ['value', 'label', 'sublabel'],
   'hero-readout': ['value', 'label', 'sublabel'],
   'status-strip': ['value', 'label'],
   'bullet-list': ['value', 'label'],
@@ -154,6 +155,9 @@ export const DEFAULT_ROLE_SIZES: Record<WidgetType, Required<RoleSizes>> = {
   // the hero value defaults to 64 px (midpoint of the 56–72 px hero range)
   // so it is the largest type on the screen by design.
   'power-flow': { value: 30, label: 16, sublabel: 14 },
+  // Generic power node (mini-plan Phase 1): same sizes as a power-flow
+  // node, so a node split out of a diagram keeps its look.
+  'power-node': { value: 30, label: 16, sublabel: 14 },
   'hero-readout': { value: 64, label: 16, sublabel: 14 },
   'status-strip': { value: 16, label: 16, sublabel: 14 },
   'bullet-list': { value: 14, label: 12, sublabel: 12 },
