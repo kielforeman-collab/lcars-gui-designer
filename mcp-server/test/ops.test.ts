@@ -112,6 +112,27 @@ describe('updateWidget / move / resize', () => {
     expect(widget.colSpan).toBe(3);
     expect(widget.rowSpan).toBe(2);
   });
+
+  it('patches sub-grid offsets, and a whole-cell move/resize keeps them', () => {
+    const doc = freshDoc();
+    const target = doc.widgets[0];
+    const { widget } = updateWidget(doc, target.id, { colOff: 3, colSpanOff: 1 });
+    expect(widget.colOff).toBe(3);
+    expect(widget.colSpanOff).toBe(1);
+    const moved = moveWidget(doc, target.id, 2, 1);
+    expect(moved.widget.col).toBe(2);
+    expect(moved.widget.colOff).toBe(3);
+    const resized = resizeWidget(doc, target.id, 4, 2);
+    expect(resized.widget.colSpan).toBe(4);
+    expect(resized.widget.colSpanOff).toBe(1);
+  });
+
+  it('clamps a sub-grid offset patch to 0–7 eighths', () => {
+    const doc = freshDoc();
+    const target = doc.widgets[0];
+    const { widget } = updateWidget(doc, target.id, { colOff: 9 });
+    expect(widget.colOff).toBe(7);
+  });
 });
 
 describe('removeWidget / duplicateWidget', () => {

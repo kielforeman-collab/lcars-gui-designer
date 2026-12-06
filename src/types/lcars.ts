@@ -226,6 +226,18 @@ export interface LcarsWidget {
   row: number; // 1-based grid row start
   colSpan: number;
   rowSpan: number;
+  /**
+   * Sub-grid offsets in eighths of a cell (0–7). The main grid stays
+   * whole cells; each cell divides into 8 sub-cells so a widget can be
+   * placed or sized in 1/8 steps — e.g. to sit a pill button flush
+   * along an elbow sweep, which the coarse main grid cannot do. Absent
+   * (or 0) = exactly on the main grid, so existing documents load
+   * unchanged. Off-main-grid is information, not an error.
+   */
+  colOff?: number;
+  rowOff?: number;
+  colSpanOff?: number;
+  rowSpanOff?: number;
   label: string;
   sublabel?: string;
   code?: string;

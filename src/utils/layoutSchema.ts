@@ -254,6 +254,13 @@ const widgetSchema = z.object({
   row: z.number().int().min(1),
   colSpan: z.number().int().min(1),
   rowSpan: z.number().int().min(1),
+  // Sub-grid offsets (eighths of a cell, 0–7). Optional: absent = on
+  // the main grid, so v2 documents written before the sub-grid load
+  // unchanged and validate exactly as before.
+  colOff: z.number().int().min(0).max(7).optional(),
+  rowOff: z.number().int().min(0).max(7).optional(),
+  colSpanOff: z.number().int().min(0).max(7).optional(),
+  rowSpanOff: z.number().int().min(0).max(7).optional(),
   label: z.string(),
   sublabel: z.string().optional(),
   code: z.string().optional(),

@@ -3,9 +3,18 @@ import type { LcarsWidget } from '../types/lcars';
 import {
   alignRects,
   clampRect,
+  clampSubOffset,
+  describeSubGridOffset,
   distributeRects,
   duplicateOffsetSlot,
   findOpenSlot,
+  isOffMainGrid,
+  mergeRect,
+  rectFromEighths,
+  rectToEighths,
+  shiftRectEighths,
+  stripZeroSubOffsets,
+  SUB_GRID_DIVISIONS,
 } from './grid';
 
 function widget(
@@ -122,5 +131,89 @@ describe('duplicateOffsetSlot', () => {
 describe('findOpenSlot (existing behaviour)', () => {
   it('finds the first free cell', () => {
     expect(findOpenSlot([], 2, 2, config)).toEqual({ col: 1, row: 1 });
+  });
+});
+
+describe('sub-grid (eighth increments)', () => {
+  it('divides each main cell into 8', () => {
+    expect(SUB_GRID_DIVISIONS).toBe(8);
+  });
+
+  it('round-trips whole-cell and fractional rects through eighths', () => {
+    expect(rectFromEighths(rectToEighths({ col: 2, row: 1, colSpan: 3, rowSpan: 2 }))).toEqual({
+      col: 2,
+      row: 1,
+      colSpan: 3,
+      rowSpan: 2,
+    });
+    const fractional = { col: 2, row: 1, colSpan: 3, rowSpan: 2, colOff: 3, rowOff: 5, colSpanOff: 1, rowSpanOff: 7 };
+    expect(rectFromEighths(rectToEighths(fractional))).toEqual(fractional);
+  });
+
+  it('carries 8 eighths into the next whole cell', () => {
+    expect(rectFromEighths({ col8: 19, row8: 8, colSpan8: 16, rowSpan8: 9 })).toEqual({
+      col: 3,
+      row: 2,
+      colSpan: 2,
+      rowSpan: 1,
+      colOff: 3,
+      rowSpanOff: 1,
+    });
+  });
+
+  it('never lets a span drop below one whole cell', () => {
+    expect(rectFromEighths({ col8: 0, row8: 0, colSpan8: 4, rowSpan8: 1 })).toEqual({
+      col: 1,
+      row: 1,
+      colSpan: 1,
+      rowSpan: 1,
+    });
+  });
+
+  it('shifts by eighth steps, carrying across cell boundaries both ways', () => {
+    expect(
+      shiftRectEighths({ col: 2, row: 1, colSpan: 2, rowSpan: 1 }, 5, 0),
+    ).toEqual({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 5 });
+    expect(
+      shiftRectEighths({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 5 }, 3, 0),
+    ).toEqual({ col: 3, row: 1, colSpan: 2, rowSpan: 1 });
+    expect(
+      shiftRectEighths({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 3 }, -5, 0),
+    ).toEqual({ col: 1, row: 1, colSpan: 2, rowSpan: 1, colOff: 6 });
+  });
+
+  it('detects off-main-grid rects, and only those', () => {
+    expect(isOffMainGrid({ col: 2, row: 1, colSpan: 2, rowSpan: 1 })).toBe(false);
+    expect(isOffMainGrid({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 0 })).toBe(false);
+    expect(isOffMainGrid({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 3 })).toBe(true);
+    expect(isOffMainGrid({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colSpanOff: 1 })).toBe(true);
+  });
+
+  it('describes the offset in plain words, or null on the main grid', () => {
+    expect(describeSubGridOffset({ col: 2, row: 1, colSpan: 2, rowSpan: 1 })).toBeNull();
+    expect(
+      describeSubGridOffset({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 3, rowSpanOff: 2 }),
+    ).toBe('+3/8 col, +2/8 tall');
+  });
+
+  it('clampRect preserves offsets and clamps them to 0–7', () => {
+    expect(
+      clampRect({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 3, rowSpanOff: 7 }, config),
+    ).toEqual({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 3, rowSpanOff: 7 });
+    expect(
+      clampRect({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 8 }, config),
+    ).toEqual({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 7 });
+    expect(clampSubOffset(undefined)).toBeUndefined();
+    expect(clampSubOffset(-2)).toBe(0);
+  });
+
+  it('stripZeroSubOffsets and mergeRect drop stale offsets when a widget returns to the main grid', () => {
+    expect(
+      stripZeroSubOffsets({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 0, rowOff: 3 }),
+    ).toEqual({ col: 2, row: 1, colSpan: 2, rowSpan: 1, rowOff: 3 });
+    const widget = { col: 3, row: 1, colSpan: 2, rowSpan: 1, colOff: 3 };
+    const moved = mergeRect(widget, { col: 3, row: 1, colSpan: 2, rowSpan: 1 });
+    expect(moved).toEqual({ col: 3, row: 1, colSpan: 2, rowSpan: 1 });
+    expect('colOff' in moved).toBe(false);
   });
 });

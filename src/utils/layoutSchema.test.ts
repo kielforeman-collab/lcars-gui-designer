@@ -135,3 +135,46 @@ describe('Phase 4 hidden-widget export rule (§4.3)', () => {
     expect(html).toContain('opacity:0.5');
   });
 });
+
+describe('Sub-grid offsets (eighth increments)', () => {
+  it('accepts 0–7 eighth offsets, and old documents without them load unchanged', () => {
+    const doc = baseDoc();
+    doc.widgets[0].colOff = 3;
+    doc.widgets[0].rowSpanOff = 5;
+    const parsed = parseLayoutJson(JSON.stringify(doc));
+    expect(parsed.widgets[0].colOff).toBe(3);
+    expect(parsed.widgets[0].rowSpanOff).toBe(5);
+
+    const old = baseDoc();
+    const parsedOld = parseLayoutJson(JSON.stringify(old));
+    expect(parsedOld.widgets[0].colOff).toBeUndefined();
+    expect(parsedOld.widgets[0].colSpanOff).toBeUndefined();
+  });
+
+  it('rejects out-of-range or fractional offsets', () => {
+    const tooFar = baseDoc();
+    tooFar.widgets[0].colOff = 8;
+    expect(() => parseLayoutJson(JSON.stringify(tooFar))).toThrow(LayoutImportError);
+
+    const negative = baseDoc();
+    negative.widgets[0].rowOff = -1;
+    expect(() => parseLayoutJson(JSON.stringify(negative))).toThrow(LayoutImportError);
+
+    const fractional = baseDoc();
+    fractional.widgets[0].colSpanOff = 2.5;
+    expect(() => parseLayoutJson(JSON.stringify(fractional))).toThrow(LayoutImportError);
+  });
+
+  it('HTML carries the offsets as a data attribute; YAML as a comment — neither breaks the export', () => {
+    const doc = baseDoc();
+    doc.widgets[0].colOff = 3;
+    doc.widgets[0].colSpanOff = 1;
+    const html = exportToStandaloneHtml(doc);
+    expect(html).toContain('data-sub-grid="+3/8 col, +1/8 wide"');
+    // Still renders at its whole-cell rect.
+    expect(html).toContain('grid-column:1 / span 4');
+    const yaml = exportToLcardsYaml(doc);
+    expect(yaml).toContain('# sub-grid: +3/8 col, +1/8 wide');
+    expect(yaml).toContain('grid-column: "1 / span 4"');
+  });
+});

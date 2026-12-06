@@ -17,6 +17,7 @@ import {
   layoutPowerFlow,
   truncateText,
 } from './powerFlow';
+import { describeSubGridOffset } from './grid';
 import {
   ResolvedTypography,
   resolveTypography,
@@ -38,6 +39,19 @@ function escapeHtml(str: string): string {
 function bindingAttr(binding: WidgetBinding | undefined): string {
   if (!binding) return '';
   return ` data-binding="${escapeHtml(JSON.stringify(binding))}"`;
+}
+
+/**
+ * Sub-grid annotation for the HTML export. The export grid is fluid, so
+ * a fractional widget renders at its whole-cell rect; its eighth offsets
+ * ride along as a data attribute instead of being silently dropped.
+ * The first `>` in the rendered string ends the opening tag (attribute
+ * values are escapeHtml'd, so no raw `>` hides inside one).
+ */
+function withSubGridAttr(html: string, w: LcarsWidget): string {
+  const desc = describeSubGridOffset(w);
+  if (!desc) return html;
+  return html.replace(/>/, ` data-sub-grid="${desc}">`);
 }
 
 /** Inline typography CSS for an exported text element. */
@@ -569,7 +583,7 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
   // Hidden widgets (§4.3) are excluded from exports but kept in the document.
   const widgetsHtml = doc.widgets
     .filter((w) => !w.hidden)
-    .map((w) => renderWidgetHtml(w, doc))
+    .map((w) => withSubGridAttr(renderWidgetHtml(w, doc), w))
     .join('\n');
 
   return `<!DOCTYPE html>
@@ -1029,6 +1043,13 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
     lines.push(`        view_layout:`);
     lines.push(`          grid-column: "${w.col} / span ${w.colSpan}"`);
     lines.push(`          grid-row: "${w.row} / span ${w.rowSpan}"`);
+    // Sub-grid offsets ride as a comment: the Home Assistant card only
+    // understands whole-cell placement, so the widget renders at the
+    // rect above and the eighths are preserved here, not dropped.
+    const subGrid = describeSubGridOffset(w);
+    if (subGrid) {
+      lines.push(`          # sub-grid: ${subGrid} (off the main grid)`);
+    }
   }
 
   return lines.join('\n');

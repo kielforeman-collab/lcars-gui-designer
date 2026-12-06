@@ -56,7 +56,7 @@ import {
   knownPathForBinding,
   knownPathsForSource,
 } from '../../utils/bindings';
-import { AlignMode, DistributeAxis } from '../../utils/grid';
+import { AlignMode, DistributeAxis, describeSubGridOffset, isOffMainGrid } from '../../utils/grid';
 import { playLcarsTone } from '../../utils/sound';
 import {
   POWER_FLOW_KIND_LABELS,
@@ -1966,6 +1966,35 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
               </label>
             ))}
           </div>
+
+          {/* Sub-grid note — informational, not an error: a widget sits
+              off the main grid when it was placed or sized in eighth
+              steps, e.g. to sit flush along an elbow sweep. One tap
+              snaps it back to whole cells. */}
+          {isOffMainGrid(w) && (
+            <div
+              className="mt-2 rounded-md border px-2.5 py-2"
+              style={{
+                borderColor: theme.colors.ice,
+                backgroundColor: 'rgba(153, 204, 255, 0.06)',
+              }}
+            >
+              <p className="text-[11px] leading-relaxed" style={{ color: theme.colors.ice }}>
+                Sub-grid: {describeSubGridOffset(w)} — off the main grid by
+                design, so it can sit flush to an elbow sweep.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  update({ colOff: 0, rowOff: 0, colSpanOff: 0, rowSpanOff: 0 })
+                }
+                className="mt-1.5 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80"
+                style={{ color: theme.colors.ice }}
+              >
+                Snap to main grid
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Common Labels */}
