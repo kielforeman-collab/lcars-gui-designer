@@ -152,6 +152,69 @@ export function rectsOverlap(a: GridRect, b: GridRect): boolean {
   return a.col <= bRight && aRight >= b.col && a.row <= bBottom && aBottom >= b.row;
 }
 
+/**
+ * Whole-cell `rectsOverlap`, but in eighth-steps, so fractional rects
+ * report overlap exactly: a ghost 3/8 of a cell into its neighbour
+ * overlaps it, while two rects merely touching at an eighth edge do not.
+ */
+export function rectsOverlapEighths(a: GridRect, b: GridRect): boolean {
+  const ea = rectToEighths(a);
+  const eb = rectToEighths(b);
+  return (
+    ea.col8 < eb.col8 + eb.colSpan8 &&
+    ea.col8 + ea.colSpan8 > eb.col8 &&
+    ea.row8 < eb.row8 + eb.rowSpan8 &&
+    ea.row8 + ea.rowSpan8 > eb.row8
+  );
+}
+
+/**
+ * The widget's full placement rect, including any sub-grid offsets.
+ * Drag/resize interactions must start from this — not from the
+ * whole-cell fields alone — or a widget placed in eighth steps jumps
+ * back onto the main grid the moment a drag starts, and the ghost
+ * (preview) and the widget diverge by exactly the dropped offset.
+ */
+export function widgetRect(w: GridRect): GridRect {
+  const rect: GridRect = {
+    col: w.col,
+    row: w.row,
+    colSpan: w.colSpan,
+    rowSpan: w.rowSpan,
+  };
+  if (w.colOff) rect.colOff = w.colOff;
+  if (w.rowOff) rect.rowOff = w.rowOff;
+  if (w.colSpanOff) rect.colSpanOff = w.colSpanOff;
+  if (w.rowSpanOff) rect.rowSpanOff = w.rowSpanOff;
+  return rect;
+}
+
+/**
+ * Pixel offsets that place a fractional (sub-grid) rect, in unscaled
+ * layout px: the widget div stays a grid item on its whole-cell rect,
+ * and the fractional part shifts/extends it relatively. Shared by the
+ * widget and the drag ghost, so the two always coincide.
+ */
+export interface SubGridPxOffsets {
+  left: number;
+  top: number;
+  widthExtra: number;
+  heightExtra: number;
+}
+
+export function subGridPxOffsets(
+  rect: GridRect,
+  colStep: number,
+  rowStep: number,
+): SubGridPxOffsets {
+  return {
+    left: ((rect.colOff ?? 0) / SUB_GRID_DIVISIONS) * colStep,
+    top: ((rect.rowOff ?? 0) / SUB_GRID_DIVISIONS) * rowStep,
+    widthExtra: ((rect.colSpanOff ?? 0) / SUB_GRID_DIVISIONS) * colStep,
+    heightExtra: ((rect.rowSpanOff ?? 0) / SUB_GRID_DIVISIONS) * rowStep,
+  };
+}
+
 export function clampRect(rect: GridRect, config: CanvasConfig): GridRect {
   const colSpan = Math.max(1, Math.min(rect.colSpan, config.columns));
   const rowSpan = Math.max(1, Math.min(rect.rowSpan, 20));

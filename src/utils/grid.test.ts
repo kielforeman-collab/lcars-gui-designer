@@ -12,9 +12,12 @@ import {
   mergeRect,
   rectFromEighths,
   rectToEighths,
+  rectsOverlapEighths,
   shiftRectEighths,
   stripZeroSubOffsets,
+  subGridPxOffsets,
   SUB_GRID_DIVISIONS,
+  widgetRect,
 } from './grid';
 
 function widget(
@@ -215,5 +218,68 @@ describe('sub-grid (eighth increments)', () => {
     const moved = mergeRect(widget, { col: 3, row: 1, colSpan: 2, rowSpan: 1 });
     expect(moved).toEqual({ col: 3, row: 1, colSpan: 2, rowSpan: 1 });
     expect('colOff' in moved).toBe(false);
+  });
+
+  it('widgetRect keeps every sub-grid offset for drag/resize starts', () => {
+    const fractional = { col: 2, row: 1, colSpan: 3, rowSpan: 2, colOff: 3, rowOff: 5, colSpanOff: 1, rowSpanOff: 7 };
+    expect(widgetRect(fractional)).toEqual(fractional);
+    expect(widgetRect({ col: 2, row: 1, colSpan: 3, rowSpan: 2 })).toEqual({
+      col: 2,
+      row: 1,
+      colSpan: 3,
+      rowSpan: 2,
+    });
+  });
+
+  it('subGridPxOffsets converts eighths to layout px, zero on the main grid', () => {
+    expect(subGridPxOffsets({ col: 2, row: 1, colSpan: 2, rowSpan: 1 }, 80, 56)).toEqual({
+      left: 0,
+      top: 0,
+      widthExtra: 0,
+      heightExtra: 0,
+    });
+    expect(
+      subGridPxOffsets(
+        { col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 2, rowOff: 4, colSpanOff: 1, rowSpanOff: 7 },
+        80,
+        56,
+      ),
+    ).toEqual({ left: 20, top: 28, widthExtra: 10, heightExtra: 49 });
+  });
+
+  it('rectsOverlapEighths catches fractional overlap and ignores touching edges', () => {
+    const a = { col: 2, row: 1, colSpan: 2, rowSpan: 1 };
+    // 3/8 of a cell into a's right edge.
+    expect(rectsOverlapEighths(a, { col: 3, row: 1, colSpan: 2, rowSpan: 1, colOff: 5 })).toBe(true);
+    // Starts exactly where a ends.
+    expect(rectsOverlapEighths(a, { col: 4, row: 1, colSpan: 2, rowSpan: 1 })).toBe(false);
+    // Whole-cell overlap still counts.
+    expect(rectsOverlapEighths(a, { col: 3, row: 1, colSpan: 2, rowSpan: 1 })).toBe(true);
+  });
+
+  it('dragging an off-grid widget keeps ghost and widget coincident, and the drop lands on the preview', () => {
+    // A pill button nudged 3/8 right and 5/8 down to sit flush on an
+    // elbow sweep. The drag starts from its full rect (offsets kept),
+    // the pointer moves +10 eighths right and -3 up, and the preview
+    // must be exactly the widget shifted by that delta — that is the
+    // ghost the user aims at and the rect the drop writes.
+    const widget = { col: 2, row: 2, colSpan: 2, rowSpan: 1, colOff: 3, rowOff: 5 };
+    const orig = widgetRect(widget);
+    const preview = clampRect(shiftRectEighths(orig, 10, -3), config);
+    const displayed = shiftRectEighths(widget, 10, -3);
+    expect(preview).toEqual(displayed);
+    // The drop delta (preview minus orig, in eighths) is the visual delta.
+    const preview8 = rectToEighths(preview);
+    const orig8 = rectToEighths(orig);
+    expect(preview8.col8 - orig8.col8).toBe(10);
+    expect(preview8.row8 - orig8.row8).toBe(-3);
+    // The old whole-cell-only start diverges by exactly the offsets:
+    // the ghost sat 3/8 left and 5/8 up of the widget, and the drop
+    // landed there instead of where the widget was shown.
+    const wholeCellOrig = { col: 2, row: 2, colSpan: 2, rowSpan: 1 };
+    const wholeCellPreview = clampRect(shiftRectEighths(wholeCellOrig, 10, -3), config);
+    expect(wholeCellPreview).not.toEqual(displayed);
+    expect(rectToEighths(wholeCellPreview).col8).toBe(rectToEighths(displayed).col8 - 3);
+    expect(rectToEighths(wholeCellPreview).row8).toBe(rectToEighths(displayed).row8 - 5);
   });
 });

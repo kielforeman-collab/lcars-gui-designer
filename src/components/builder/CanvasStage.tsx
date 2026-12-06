@@ -15,9 +15,11 @@ import {
   isOffMainGrid,
   rectFromEighths,
   rectToEighths,
-  rectsOverlap,
+  rectsOverlapEighths,
   shiftRectEighths,
+  subGridPxOffsets,
   SUB_GRID_DIVISIONS,
+  widgetRect,
 } from '../../utils/grid';
 import { LcarsTone } from '../../utils/sound';
 import { LcarsWidgetRenderer } from '../lcars/LcarsWidgetRenderer';
@@ -158,19 +160,22 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
    * Pixel offsets that place a fractional (sub-grid) rect: the widget
    * div stays a grid item on its whole-cell rect, and the fractional
    * part shifts/extends it relatively. No offsets → no overrides, so
-   * on-grid widgets render exactly as before.
+   * on-grid widgets render exactly as before. The drag ghost uses
+   * this same function — and must be `relative` for `left`/`top` to
+   * apply — or the ghost and the widget diverge by the offset.
    */
   const subGridPxStyle = useCallback(
     (rect: GridRect): React.CSSProperties => {
       if (!cellPx || !isOffMainGrid(rect)) return {};
+      const off = subGridPxOffsets(rect, cellPx.colStep, cellPx.rowStep);
       const style: React.CSSProperties = {};
-      if (rect.colOff) style.left = ((rect.colOff / SUB_GRID_DIVISIONS) * cellPx.colStep);
-      if (rect.rowOff) style.top = ((rect.rowOff / SUB_GRID_DIVISIONS) * cellPx.rowStep);
-      if (rect.colSpanOff) {
-        style.width = `calc(100% + ${(rect.colSpanOff / SUB_GRID_DIVISIONS) * cellPx.colStep}px)`;
+      if (off.left) style.left = off.left;
+      if (off.top) style.top = off.top;
+      if (off.widthExtra) {
+        style.width = `calc(100% + ${off.widthExtra}px)`;
       }
-      if (rect.rowSpanOff) {
-        style.height = `calc(100% + ${(rect.rowSpanOff / SUB_GRID_DIVISIONS) * cellPx.rowStep}px)`;
+      if (off.heightExtra) {
+        style.height = `calc(100% + ${off.heightExtra}px)`;
       }
       return style;
     },
@@ -454,7 +459,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const hasOverlapWarning = useMemo(() => {
     if (!activePreviewRect) return false;
     const ignoreIds = moveInteraction?.groupIds ?? [];
-    return widgets.some((w) => !ignoreIds.includes(w.id) && rectsOverlap(activePreviewRect, w));
+    return widgets.some((w) => !ignoreIds.includes(w.id) && rectsOverlapEighths(activePreviewRect, w));
   }, [activePreviewRect, moveInteraction, widgets]);
 
   const gridCells = useMemo(() => {
@@ -604,10 +609,17 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             </div>
           )}
 
-          {/* Snap Preview Ghost for Drag / Resize / Palette Drop */}
+          {/* Snap Preview Ghost for Drag / Resize / Palette Drop.
+              `relative` is load-bearing: subGridPxStyle positions the
+              ghost with left/top, which a statically-positioned div
+              ignores — before this fix the ghost sat on the whole-cell
+              origin while the (relative) widget shifted by its offset,
+              so the dotted box was always up-left of the widget.
+              transition-colors only, so left/top snap instantly with
+              the widget instead of easing 75 ms behind it. */}
           {!isPreview && activePreviewRect && (
             <div
-              className="pointer-events-none z-30 rounded-lg border-2 border-dashed flex items-center justify-center transition-all duration-75"
+              className="relative pointer-events-none z-30 rounded-lg border-2 border-dashed flex items-center justify-center transition-colors duration-75"
               style={{
                 gridColumn: `${activePreviewRect.col} / span ${activePreviewRect.colSpan}`,
                 gridRow: `${activePreviewRect.row} / span ${activePreviewRect.rowSpan}`,
@@ -697,24 +709,17 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                     : [widget.id];
                   if (!selectedIds.includes(widget.id)) onSelectWidgets([widget.id]);
                   if (widget.locked) return;
+                  // Start from the widget's full rect, sub-grid offsets
+                  // included — dropping them makes the ghost jump back
+                  // onto the main grid and the widget land away from it.
                   setInteraction({
                     kind: 'move',
                     widgetId: widget.id,
                     groupIds,
                     startX: e.clientX,
                     startY: e.clientY,
-                    orig: {
-                      col: widget.col,
-                      row: widget.row,
-                      colSpan: widget.colSpan,
-                      rowSpan: widget.rowSpan,
-                    },
-                    preview: {
-                      col: widget.col,
-                      row: widget.row,
-                      colSpan: widget.colSpan,
-                      rowSpan: widget.rowSpan,
-                    },
+                    orig: widgetRect(widget),
+                    preview: widgetRect(widget),
                     moved: false,
                     offsetX: 0,
                     offsetY: 0,
@@ -843,18 +848,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                           edge: 'e',
                           startX: e.clientX,
                           startY: e.clientY,
-                          orig: {
-                            col: widget.col,
-                            row: widget.row,
-                            colSpan: widget.colSpan,
-                            rowSpan: widget.rowSpan,
-                          },
-                          preview: {
-                            col: widget.col,
-                            row: widget.row,
-                            colSpan: widget.colSpan,
-                            rowSpan: widget.rowSpan,
-                          },
+                          orig: widgetRect(widget),
+                          preview: widgetRect(widget),
                         });
                       }}
                       className="absolute top-2 bottom-2 -right-1.5 w-3 cursor-ew-resize z-30 flex items-center justify-center"
@@ -874,18 +869,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                           edge: 's',
                           startX: e.clientX,
                           startY: e.clientY,
-                          orig: {
-                            col: widget.col,
-                            row: widget.row,
-                            colSpan: widget.colSpan,
-                            rowSpan: widget.rowSpan,
-                          },
-                          preview: {
-                            col: widget.col,
-                            row: widget.row,
-                            colSpan: widget.colSpan,
-                            rowSpan: widget.rowSpan,
-                          },
+                          orig: widgetRect(widget),
+                          preview: widgetRect(widget),
                         });
                       }}
                       className="absolute left-2 right-2 -bottom-1.5 h-3 cursor-ns-resize z-30 flex items-center justify-center"
@@ -905,18 +890,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                           edge: 'se',
                           startX: e.clientX,
                           startY: e.clientY,
-                          orig: {
-                            col: widget.col,
-                            row: widget.row,
-                            colSpan: widget.colSpan,
-                            rowSpan: widget.rowSpan,
-                          },
-                          preview: {
-                            col: widget.col,
-                            row: widget.row,
-                            colSpan: widget.colSpan,
-                            rowSpan: widget.rowSpan,
-                          },
+                          orig: widgetRect(widget),
+                          preview: widgetRect(widget),
                         });
                       }}
                       className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-[3px] bg-white border border-black cursor-nwse-resize z-40 shadow"
