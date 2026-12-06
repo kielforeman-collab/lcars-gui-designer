@@ -20,6 +20,20 @@ import {
   resolveDpadSegments,
 } from '../../utils/dpad';
 import {
+  ALERT_BARS,
+  ALERT_BAR_STROKE_WIDTH,
+  ALERT_CONDITION_PRESETS,
+  ALERT_SHIELD_PATH,
+  ALERT_VIEWBOX_H,
+  ALERT_VIEWBOX_W,
+  alertBarDelayMs,
+  alertCycleMs,
+  alertSvgSize,
+  alertTextCentre,
+  alertTextFontUnits,
+  alertTrailColor,
+} from '../../utils/alertSymbol';
+import {
   buildElbowPaths,
   elbowBarSide,
   elbowPillarSide,
@@ -1657,6 +1671,123 @@ const DpadWidget: React.FC<{
 };
 
 /**
+ * Alert symbol (borrowed from LCARdS — see src/utils/alertSymbol.ts
+ * for the attribution). The LCARdS shield: a fill-rule-evenodd outline
+ * with 12 bars that sweep in from the top and bottom caps and converge
+ * on the centre, over two lines of text in the middle cavity.
+ * The sweep is CSS keyframes with a per-bar delay — the Studio has no
+ * WAAPI, and the flow-line work showed SMIL/CSS is the native route
+ * here. Colours follow the condition preset; red uses the theme's
+ * `alert` token, the other five are LCARS-standard constants. The
+ * `animated` flag is the master switch (unset = on); the sweep speed
+ * is `alertSpeed` (0.25–4×). Texts are SVG text, so they scale with
+ * the symbol; the font is sized in viewBox units from the typography
+ * label/sublabel sizes and clamped to fit the cavity zones. The symbol
+ * keeps its 100:73.49 aspect and is centred, with the widget label as
+ * a caption underneath when set.
+ */
+const AlertSymbolWidget: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+  typo: ResolvedTypography;
+}> = ({ widget, theme, typo }) => {
+  const { ref, width, height } = useElementSize();
+  const condition = widget.alertCondition ?? 'red';
+  const preset = ALERT_CONDITION_PRESETS[condition];
+  const trail = alertTrailColor(condition, theme);
+  const lead = preset.lead;
+  const animated = widget.animated !== false;
+  const cycleMs = alertCycleMs(widget.alertSpeed);
+  const alertText = widget.alertText ?? preset.alertText;
+  const subText = widget.subText ?? preset.subText;
+  const captionH = widget.label ? Math.round(typo.sublabel * 1.6) + 4 : 0;
+  const { width: svgW, height: svgH } = alertSvgSize(width, height, captionH);
+  const alertCentre = alertTextCentre('alertLine');
+  const subCentre = alertTextCentre('subLine');
+  const alertFontUnits = alertTextFontUnits(alertText, 'alertLine', typo.label, svgW);
+  const subFontUnits = alertTextFontUnits(subText, 'subLine', typo.sublabel, svgW);
+
+  return (
+    <div
+      ref={ref}
+      className="w-full h-full flex flex-col items-center justify-center overflow-hidden select-none"
+    >
+      {width > 0 && height > 0 && svgW > 0 && (
+        <svg
+          width={svgW}
+          height={svgH}
+          viewBox={`0 0 ${ALERT_VIEWBOX_W} ${ALERT_VIEWBOX_H}`}
+          role="img"
+          aria-label={widget.label || 'Alert symbol'}
+          className="shrink-0"
+        >
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d={ALERT_SHIELD_PATH}
+            fill={trail}
+          />
+          {ALERT_BARS.map((bar, i) => (
+            <line
+              key={bar.id}
+              x1={50}
+              y1={bar.y1}
+              x2={50}
+              y2={bar.y2}
+              strokeWidth={ALERT_BAR_STROKE_WIDTH}
+              stroke={trail}
+              className={animated ? 'lcars-alert-bar' : undefined}
+              style={
+                animated
+                  ? ({
+                      '--alert-lead': lead,
+                      '--alert-trail': trail,
+                      '--alert-cycle': `${cycleMs}ms`,
+                      '--alert-delay': `${alertBarDelayMs(i, cycleMs)}ms`,
+                    } as React.CSSProperties)
+                  : undefined
+              }
+            />
+          ))}
+          <text
+            x={alertCentre.x}
+            y={alertCentre.y}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill={trail}
+            fontSize={alertFontUnits}
+            fontWeight={700}
+            fontFamily="Antonio, sans-serif"
+          >
+            {alertText}
+          </text>
+          <text
+            x={subCentre.x}
+            y={subCentre.y}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill={trail}
+            fontSize={subFontUnits}
+            fontWeight={700}
+            fontFamily="Antonio, sans-serif"
+          >
+            {subText}
+          </text>
+        </svg>
+      )}
+      {widget.label && (
+        <div
+          className="font-lcars font-bold tracking-widest text-center truncate max-w-full shrink-0"
+          style={{ color: resolveColor(theme, widget.color), ...textStyle(typo.sublabel, typo) }}
+        >
+          <span className="truncate">{widget.label}</span>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
  * Big Number / Hero Readout (Phase 3, §3.3). The value is the largest type
  * on the screen by design: its default is 64 px (the 56–72 px hero range
  * at 1024×600) and the Inspector's typography controls scale it. Label
@@ -2818,6 +2949,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
 
     case 'dpad': {
       return <DpadWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
+    }
+
+    case 'alert-symbol': {
+      return <AlertSymbolWidget widget={widget} theme={theme} typo={typo} />;
     }
 
     case 'flow-line': {

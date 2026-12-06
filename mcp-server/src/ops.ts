@@ -240,6 +240,11 @@ export const WIDGET_FIELD_NAMES = new Set([
   // D-pad (borrowed from LCARdS).
   'dpadSegments',
   'dpadShowLabels',
+  // Alert symbol (borrowed from LCARdS).
+  'alertCondition',
+  'alertText',
+  'subText',
+  'alertSpeed',
   'fontSize',
   'labelSize',
   'sublabelSize',

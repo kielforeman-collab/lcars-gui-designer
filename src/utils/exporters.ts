@@ -46,6 +46,16 @@ import {
   resolveDpadSegments,
 } from './dpad';
 import {
+  ALERT_CONDITION_PRESETS,
+  ALERT_VIEWBOX_H,
+  ALERT_VIEWBOX_W,
+  alertCycleMs,
+  alertSvgInner,
+  alertSvgSize,
+  alertTextFontUnits,
+  alertTrailColor,
+} from './alertSymbol';
+import {
   ResolvedTypography,
   resolveTypography,
   zoneFillFontSize,
@@ -782,6 +792,37 @@ ${footerHtml}
     </div>`;
     }
 
+    case 'alert-symbol': {
+      // Alert symbol (borrowed from LCARdS — see src/utils/alertSymbol.ts):
+      // the shield path + 12 bars + two cavity texts, with the sweep
+      // keyframes in the export style block so the animation runs in
+      // the standalone page exactly as on the canvas.
+      const condition = w.alertCondition ?? 'red';
+      const preset = ALERT_CONDITION_PRESETS[condition];
+      const trail = alertTrailColor(condition, theme);
+      const rect = exportWidgetRect(w, doc);
+      const cellW = rect.x1 - rect.x0;
+      const cellH = rect.y1 - rect.y0;
+      const captionH = w.label ? Math.round(t.sublabel * 1.6) + 4 : 0;
+      const { width: svgW, height: svgH } = alertSvgSize(cellW, cellH, captionH);
+      const alertText = w.alertText ?? preset.alertText;
+      const subText = w.subText ?? preset.subText;
+      const inner = alertSvgInner({
+        trail,
+        lead: preset.lead,
+        cycleMs: alertCycleMs(w.alertSpeed),
+        animated: w.animated !== false,
+        alertText,
+        subText,
+        alertFontUnits: alertTextFontUnits(alertText, 'alertLine', t.label, svgW),
+        subFontUnits: alertTextFontUnits(subText, 'subLine', t.sublabel, svgW),
+      });
+      return `    <div class="lcars-alert-symbol" style="${posStyle}display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${ALERT_VIEWBOX_W} ${ALERT_VIEWBOX_H}" role="img" aria-label="${escapeHtml(w.label || 'Alert symbol')}">${inner}</svg>
+      ${w.label ? `<div style="color:${color};font-family:Antonio,sans-serif;font-weight:700;${typoCss(t, t.sublabel)}">${escapeHtml(w.label)}</div>` : ''}
+    </div>`;
+    }
+
     case 'flow-line': {
       // Flow line (mini-plan Phase 2): same route math as the canvas
       // overlay, rendered as an absolutely positioned SVG spanning the
@@ -1045,6 +1086,24 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
     .lcars-strip-item + .lcars-strip-item { border-left: 2px solid; border-left-color: inherit; }
     .lcars-strip-label { color: #aaa; letter-spacing: 0.08em; }
     .lcars-strip-val { font-weight: 700; letter-spacing: 0.06em; white-space: nowrap; }
+    /* Alert-symbol bar sweep (borrowed from LCARdS — see
+       src/utils/alertSymbol.ts): same keyframes as src/index.css, so
+       the exported page sweeps exactly like the canvas. */
+    @keyframes lcars-alert-bar-sweep {
+      0% { stroke: var(--alert-lead); opacity: 1; }
+      20% { stroke: var(--alert-trail); opacity: 1; }
+      100% { stroke: var(--alert-trail); opacity: 0.25; }
+    }
+    .lcars-alert-bar {
+      animation-name: lcars-alert-bar-sweep;
+      animation-duration: var(--alert-cycle, 2s);
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+      animation-delay: var(--alert-delay, 0s);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .lcars-alert-bar { animation: none; }
+    }
   </style>
 </head>
 <body>
@@ -1237,7 +1296,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         ? 'custom:lcards-elbow'
         : w.type === 'bar' || w.type === 'text-bar' || w.type === 'bar-panel'
         ? 'custom:lcards-bar'
-        : w.type === 'button' || w.type === 'flatside-button' || w.type === 'button-group' || w.type === 'dpad'
+        : w.type === 'button' || w.type === 'flatside-button' || w.type === 'button-group' || w.type === 'dpad' || w.type === 'alert-symbol'
         ? 'custom:lcards-button'
         : w.type === 'keypad'
         ? 'custom:lcards-keypad'
@@ -1391,6 +1450,22 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
           );
         }
       }
+    }
+    if (w.type === 'alert-symbol') {
+      // Alert symbol (borrowed from LCARdS — see src/utils/alertSymbol.ts):
+      // LCARdS has a real alert component (`custom:lcards-button`,
+      // `component: alert`, with `alert_text` / `sub_text` overlay
+      // fields), so this maps onto it directly. The condition preset
+      // name is LCARdS's (`condition_red`, …); the speed and animated
+      // flags are the Studio's (LCARdS drives those from its animation
+      // presets), emitted explicitly so they are not silently dropped.
+      lines.push(`        component: alert`);
+      lines.push(`        alert:`);
+      lines.push(`          condition: condition_${w.alertCondition ?? 'red'}`);
+      if (w.alertText) lines.push(`          alert_text: "${w.alertText}"`);
+      if (w.subText) lines.push(`          sub_text: "${w.subText}"`);
+      if (w.alertSpeed != null) lines.push(`          speed_x: ${w.alertSpeed}`);
+      if (w.animated != null) lines.push(`          animated: ${w.animated ? 'true' : 'false'}`);
     }
     if (w.type === 'flow-line') {
       // Flow line (mini-plan Phase 2): endpoints + faces + per-line

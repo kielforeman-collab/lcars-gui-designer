@@ -42,6 +42,7 @@ export type WidgetType =
   | 'button-group'
   | 'keypad'
   | 'dpad'
+  | 'alert-symbol'
   | 'slider'
   | 'toggle'
   | 'accordion'
@@ -287,6 +288,19 @@ export interface DpadSegment {
  */
 export type StatusStripItem = StatusListItem;
 
+/**
+ * Alert condition (borrowed from LCARdS — see src/utils/alertSymbol.ts
+ * for the attribution). The six LCARdS alert presets; the condition
+ * drives the symbol's colours and default texts.
+ */
+export type AlertCondition =
+  | 'red'
+  | 'yellow'
+  | 'blue'
+  | 'green'
+  | 'gray'
+  | 'black';
+
 export interface LcarsWidget {
   id: string;
   type: WidgetType;
@@ -447,6 +461,17 @@ export interface LcarsWidget {
   // hides them (default on).
   dpadSegments?: DpadSegment[];
   dpadShowLabels?: boolean;
+
+  // Alert symbol (borrowed from LCARdS — see src/utils/alertSymbol.ts).
+  // The condition preset drives the colours and the default texts;
+  // `alertText` / `subText` are the two lines inside the shield cavity
+  // (editable — picking a condition re-applies the preset texts).
+  // `alertSpeed` is the sweep speed multiplier (0.25–4×, unset = 1×);
+  // the shared `animated` flag is the master switch (unset = on).
+  alertCondition?: AlertCondition;
+  alertText?: string;
+  subText?: string;
+  alertSpeed?: number;
 
   // Group wrapper (mini-plan Phase 3). A group holds `children` —
   // the ids of the widgets inside it. Any first-class component can
