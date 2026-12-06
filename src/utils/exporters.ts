@@ -58,6 +58,7 @@ import {
 import {
   ALERT_BAND_DASH_W,
   alertBandGrow,
+  alertBandStyle,
   bandDashDelayMs,
   bandDashHeight,
   bandEmblemSize,
@@ -841,11 +842,14 @@ ${footerHtml}
         const rowH = cellH - captionH;
         const dashH = bandDashHeight(rowH);
         const dashY = (rowH - dashH) / 2;
+        // `crawl` keeps every dash at a fixed height — no --band-grow
+        // at all — while `sweep` flashes AND swells. Unset = sweep.
+        const isCrawl = alertBandStyle(w.alertBandStyle) === 'crawl';
         const grow = alertBandGrow(w.alertBandGrow);
         const dashes = layout.dashes
           .map(
             (d) =>
-              `<rect x="${d.x}" y="${dashY}" width="${ALERT_BAND_DASH_W}" height="${dashH}" fill="${trail}"${animated ? ` class="lcars-alert-band-dash" style="--band-trail:${trail};--band-cycle:${cycleMs}ms;--band-delay:${bandDashDelayMs(d.indexFromEmblem, layout.dashesPerSide, cycleMs)}ms;--band-grow:${grow};"` : ''}/>`,
+              `<rect x="${d.x}" y="${dashY}" width="${ALERT_BAND_DASH_W}" height="${dashH}" fill="${trail}"${animated ? ` class="${isCrawl ? 'lcars-alert-band-crawl' : 'lcars-alert-band-dash'}" style="--band-trail:${trail};--band-cycle:${cycleMs}ms;--band-delay:${bandDashDelayMs(d.indexFromEmblem, layout.dashesPerSide, cycleMs)}ms;${isCrawl ? '' : `--band-grow:${grow};`}"` : ''}/>`,
           )
           .join('');
         const inner = alertSvgInner({
@@ -1226,7 +1230,9 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
       .lcars-alert-bar { animation: none; }
     }
     /* Alert-band dash sweep (borrowed from LCARdS — see
-       src/utils/alertBand.ts): same keyframes as src/index.css. */
+       src/utils/alertBand.ts): same keyframes as src/index.css.
+       The crawl style is the same travelling colour flash with no
+       swell at all — fixed-height dashes, colour only. */
     @keyframes lcars-alert-band-sweep {
       0% { fill: var(--band-trail); transform: scaleY(1); }
       8% { fill: color-mix(in srgb, var(--band-trail) 35%, white); transform: scaleY(var(--band-grow, 2)); }
@@ -1242,8 +1248,22 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
       transform-box: fill-box;
       transform-origin: center;
     }
+    @keyframes lcars-alert-band-crawl {
+      0% { fill: var(--band-trail); }
+      8% { fill: color-mix(in srgb, var(--band-trail) 35%, white); }
+      30% { fill: var(--band-trail); }
+      100% { fill: var(--band-trail); }
+    }
+    .lcars-alert-band-crawl {
+      animation-name: lcars-alert-band-crawl;
+      animation-duration: var(--band-cycle, 2s);
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+      animation-delay: var(--band-delay, 0s);
+    }
     @media (prefers-reduced-motion: reduce) {
       .lcars-alert-band-dash { animation: none; }
+      .lcars-alert-band-crawl { animation: none; }
     }
   </style>
 </head>
@@ -1605,6 +1625,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       lines.push(`          condition: condition_${w.alertCondition ?? 'red'}`);
       if (w.alertDisplay) lines.push(`          display: ${w.alertDisplay}`);
       if (w.alertBandGrow != null) lines.push(`          band_grow: ${w.alertBandGrow}`);
+      if (w.alertBandStyle) lines.push(`          band_style: ${w.alertBandStyle}`);
       if (w.alertText) lines.push(`          alert_text: "${w.alertText}"`);
       if (w.subText) lines.push(`          sub_text: "${w.subText}"`);
       if (w.alertSpeed != null) lines.push(`          speed_x: ${w.alertSpeed}`);

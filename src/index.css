@@ -138,7 +138,9 @@
    the emblem, on the same 2 s loop as the symbol sweep. The flash
    colour is a color-mix of the condition colour toward white
    (LCARdS flashes to 35% colour / 65% white); the swell factor rides
-   on --band-grow. Matches the standalone HTML export. */
+   on --band-grow. The `crawl` style below is the same flash with no
+   swell at all — fixed-height dashes, colour only — the original
+   LCARdS look. Matches the standalone HTML export. */
 @keyframes lcars-alert-band-sweep {
   0% {
     fill: var(--band-trail);
@@ -169,6 +171,32 @@
   transform-origin: center;
 }
 
+/* Crawl style: same travelling colour flash, no height change — the
+   dashes stay a fixed height and only the colour crawls along the
+   band. No transform anywhere in these keyframes by design. */
+@keyframes lcars-alert-band-crawl {
+  0% {
+    fill: var(--band-trail);
+  }
+  8% {
+    fill: color-mix(in srgb, var(--band-trail) 35%, white);
+  }
+  30% {
+    fill: var(--band-trail);
+  }
+  100% {
+    fill: var(--band-trail);
+  }
+}
+
+.lcars-alert-band-crawl {
+  animation-name: lcars-alert-band-crawl;
+  animation-duration: var(--band-cycle, 2s);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-delay: var(--band-delay, 0s);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-lcars-scan {
     animation: none;
@@ -180,6 +208,9 @@
     animation: none;
   }
   .lcars-alert-band-dash {
+    animation: none;
+  }
+  .lcars-alert-band-crawl {
     animation: none;
   }
 }

@@ -15,9 +15,10 @@ import {
  * middle — the Titan.DS look. A flash travels along the dashes, one
  * dash after another, so the band reads as a moving sweep rather
  * than a static line. The Studio renders it the same way, in CSS:
- * one keyframe (`lcars-alert-band-sweep`, in src/index.css and the
- * standalone export) with a per-dash `animation-delay`, so the flash
- * travels outward from the emblem.
+ * one keyframe per style (`lcars-alert-band-sweep` and
+ * `lcars-alert-band-crawl`, in src/index.css and the standalone
+ * export) with a per-dash `animation-delay`, so the flash travels
+ * outward from the emblem.
  *
  * This is a display mode on the existing `alert-symbol` widget, not
  * a new widget type and not the layout-level overlay (Phase B of the
@@ -31,10 +32,17 @@ import {
  * (pitch 20 px), running outward from the emblem gap to both edges
  * of the cell. The sweep is outward — the dash next to the emblem
  * flashes first — and the flash crosses the whole side in one cycle.
- * `band.grow` (1–4) swells each dash in height as the flash passes.
- * The emblem in the middle keeps its own bar sweep on the same
- * cycle; the WAAPI phase-lock LCARdS uses to carry the sweep out of
- * the symbol is not reproduced (the Studio has no WAAPI).
+ *
+ * Two animation styles share that timing. `sweep` (the default) is
+ * what the Studio shipped first: each dash flashes toward white AND
+ * swells in height as the flash passes (`band.grow`, 1–4×). `crawl`
+ * is the original LCARdS look Kiel asked for: the dashes stay a
+ * fixed height and only the colour crawls along the band — in
+ * LCARdS `grow` is an opt-in setting (the docs show it set
+ * explicitly, `grow: 1.6`), so the default band has no swell. The
+ * emblem in the middle keeps its own bar sweep on the same cycle;
+ * the WAAPI phase-lock LCARdS uses to carry the sweep out of the
+ * symbol is not reproduced (the Studio has no WAAPI).
  */
 
 export const ALERT_BAND_DASH_W = 8;
@@ -127,8 +135,21 @@ export function bandDashDelayMs(
 }
 
 /**
+ * Band animation style: 'sweep' flashes each dash toward white AND
+ * swells it in height; 'crawl' keeps every dash at a fixed height
+ * and only the colour travels. Unset (or anything unknown) is the
+ * sweep, so layouts saved before the style existed are unchanged.
+ */
+export type AlertBandStyle = 'sweep' | 'crawl';
+
+export function alertBandStyle(style: string | undefined): AlertBandStyle {
+  return style === 'crawl' ? 'crawl' : 'sweep';
+}
+
+/**
  * Dash swell as the flash passes (LCARdS `band.grow`, 1–4×, unset =
  * 2×). Out-of-range values clamp rather than breaking the layout.
+ * Only the `sweep` style reads this — `crawl` never swells.
  */
 export function alertBandGrow(grow: number | undefined): number {
   return Math.min(4, Math.max(1, grow ?? ALERT_BAND_GROW_DEFAULT));
