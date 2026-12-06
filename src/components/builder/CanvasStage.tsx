@@ -121,7 +121,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   onSelectWidgets,
   onDropNewWidget,
   onUpdateWidget,
-  onUpdateWidgets,
+  onUpdateWidgets: _onUpdateWidgets,
   onMoveWidgets,
   onDuplicateWidget,
   onDeleteWidgets,
@@ -924,8 +924,6 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               moveInteraction !== null &&
               moveInteraction.moved &&
               moveInteraction.groupIds.includes(widget.id);
-            const isBeingResized =
-              interaction?.kind === 'resize' && interaction.widgetId === widget.id;
 
             const { rect: displayRect, smoothOffset } = displayRectFor(widget);
 

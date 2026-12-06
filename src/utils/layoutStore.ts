@@ -1,5 +1,5 @@
 import type { LayoutDocument, LayoutStore } from '../types/lcars';
-import { LayoutImportError, parseLayoutJson } from './layoutSchema';
+import { parseLayoutJson } from './layoutSchema';
 
 /**
  * Named-layout store (Phase 4, §4.4). A versioned map of name → document

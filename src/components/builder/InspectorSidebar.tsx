@@ -15,7 +15,6 @@ import {
   Download,
   Eye,
   EyeOff,
-  FileUp,
   Group,
   Link2,
   Lock,
@@ -39,7 +38,6 @@ import {
 import {
   CanvasConfig,
   CapStyle,
-  CustomTheme,
   DpadSegment,
   DpadSegmentId,
   ElbowCorner,
@@ -49,7 +47,6 @@ import {
   LcarsWidget,
   PowerFlowNodeKind,
   PowerFlowNodeState,
-  PowerFlowPreset,
   SchematicPreset,
   SoundPreset,
   TypeScale,
@@ -2079,7 +2076,6 @@ const GroupSection: React.FC<{
 }> = ({ w, widgets, theme, update, onUngroupWidget }) => {
   const children = groupChildren(w, widgets);
   const issues = groupIssues(w, widgets);
-  const byId = new Map(widgets.map((cand) => [cand.id, cand]));
   return (
     <div className="space-y-3 pt-2 border-t border-[#222632]">
       <span className="block text-[11px] font-medium text-neutral-400">

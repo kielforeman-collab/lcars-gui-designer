@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { LAYOUT_TEMPLATES } from '../data/templates';
 import { exportToLcardsYaml, exportToStandaloneHtml } from './exporters';
 import {
-  GROUP_FRAME_PAD_EIGHTHS,
   canGroupSelection,
   createGroupWidget,
   duplicateGroupWidgets,

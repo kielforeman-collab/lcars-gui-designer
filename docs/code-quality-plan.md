@@ -10,14 +10,15 @@
 
 ---
 
-## Remaining Work (Prioritized)
+## Progress & Remaining Work (Prioritized)
 
-### 1. CI Pipeline & Static Linting (Effort: S — ~0.5 day)
-- **GitHub Actions workflow (`.github/workflows/ci.yml`):** Run on every PR and push to `main`:
-  1. Root: `npm ci && npm run lint && npm test && npm run build`
-  2. MCP server: `cd mcp-server && npm ci && npm run lint && npm test && npm run build`
-- **ESLint + React Hooks plugin:** Add ESLint 9 flat config (`eslint.config.js`) with `@eslint/js`, `typescript-eslint`, and `eslint-plugin-react-hooks` (`exhaustive-deps`, `rules-of-hooks`). Keep `tsc --noEmit` as `typecheck` and run both in `npm run lint`.
-- **MCP dependency hygiene:** Run `npm audit fix` in `mcp-server/` to clear the low-severity advisory.
+### 1. CI Pipeline & Static Linting — **DONE**
+- Added `.github/workflows/ci.yml` running two parallel Node 22 jobs on pushes to `main` and all PRs:
+  1. **Studio App:** `npm ci && npm run lint && npm test && npm run build`
+  2. **MCP Server:** `npm ci && npm run lint && npm test && npm run build` in `mcp-server/`
+- Added **oxlint** (`.oxlintrc.json`) with TypeScript, React, and React Hooks (`rules-of-hooks`, `exhaustive-deps`) rules — chosen over `typescript-eslint@8` because `typescript-eslint@8` currently declares `peer typescript@"<6.1.0"` which conflicts with this repo's `typescript@^7.0.2` on `npm ci`. Split `package.json` into `"typecheck": "tsc --noEmit"` and `"lint": "tsc --noEmit && oxlint"`.
+- Cleaned up 9 dead imports/variables surfaced by `oxlint` across `layoutStore.ts`, `groups.test.ts`, `LcarsWidgetRenderer.tsx`, `CanvasStage.tsx`, and `InspectorSidebar.tsx`.
+- Ran `npm audit fix` in `mcp-server/` (now 0 vulnerabilities).
 
 ### 2. Bundle Code-Splitting (Effort: S — ~0.5 day)
 - Root `dist/assets/index-*.js` is currently **740.68 kB** (above Vite's 500 kB chunk warning).

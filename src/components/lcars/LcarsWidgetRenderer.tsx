@@ -972,7 +972,7 @@ const PowerFlowWidget: React.FC<{
               it (default on; `flowAlternateColors: false` keeps the
               old single-colour dashed line). */}
           {layout.edges.map((laid, idx) => {
-            const { edge, d, watts, idle, width: edgeW, duration } = laid;
+            const { edge, d, idle, width: edgeW, duration } = laid;
             const fromNode = nodes.find((n) => n.id === edge.from);
             const edgeColor = resolveColor(
               theme,
