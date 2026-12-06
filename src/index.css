@@ -1,3 +1,19 @@
+/* Self-hosted fonts (Phase 8, §6.3). The Studio must work offline under
+   OpenSolarPi's /designer route, so the three LCARS faces come from
+   @fontsource (bundled woff2) instead of Google Fonts. Weights match the
+   old Google Fonts request exactly: Antonio 400/600/700, JetBrains Mono
+   400/500/600, Plus Jakarta Sans 400/500/600/700. These @imports must
+   stay above the tailwind import (CSS @import order). */
+@import '@fontsource/antonio/400.css';
+@import '@fontsource/antonio/600.css';
+@import '@fontsource/antonio/700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import '@fontsource/jetbrains-mono/600.css';
+@import '@fontsource/plus-jakarta-sans/400.css';
+@import '@fontsource/plus-jakarta-sans/500.css';
+@import '@fontsource/plus-jakarta-sans/600.css';
+@import '@fontsource/plus-jakarta-sans/700.css';
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 

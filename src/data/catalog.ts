@@ -1,4 +1,5 @@
 import { PaletteCatalogItem, WidgetCategory } from '../types/lcars';
+import { starfleetEmblemUrl } from '../utils/assets';
 import { defaultDpadSegments } from '../utils/dpad';
 import { ALERT_CONDITION_PRESETS } from '../utils/alertSymbol';
 import { powerFlowPresetEdges, powerFlowPresetNodes } from '../utils/powerFlow';
@@ -737,7 +738,7 @@ export const WIDGET_CATALOG: PaletteCatalogItem[] = [
       sublabelSize: 14,
       color: 'accent',
       secondaryColor: 'ice',
-      imageUrl: '/assets/aistudio/sfcmd_6af63a7a.png',
+      imageUrl: starfleetEmblemUrl(),
     }),
   },
   {
@@ -758,7 +759,7 @@ export const WIDGET_CATALOG: PaletteCatalogItem[] = [
       sublabel: 'USER AUTHORIZATION CODE ACCEPTED',
       color: 'info',
       secondaryColor: 'primary',
-      imageUrl: '/assets/aistudio/sfcmd_6af63a7a.png',
+      imageUrl: starfleetEmblemUrl(),
     }),
   },
   {

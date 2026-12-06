@@ -1,5 +1,6 @@
 import React from 'react';
 import { LcarsThemePalette, WidgetType } from '../../types/lcars';
+import { starfleetEmblemUrl } from '../../utils/assets';
 import { DPAD_SEGMENT_IDS, DPAD_SEGMENT_PATHS } from '../../utils/dpad';
 import { ALERT_SHIELD_PATH } from '../../utils/alertSymbol';
 
@@ -152,7 +153,7 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
       )}
       {type === 'emblem' && (
         <img
-          src="/assets/aistudio/sfcmd_6af63a7a.png"
+          src={starfleetEmblemUrl()}
           alt=""
           className="h-5 w-5 object-contain"
         />

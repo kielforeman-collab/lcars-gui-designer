@@ -80,6 +80,7 @@ import {
   groupIssues,
 } from '../../utils/groups';
 import { playLcarsTone } from '../../utils/sound';
+import { starfleetEmblemUrl } from '../../utils/assets';
 import { PanelPinButton } from './PanelPinButton';
 import {
   FLOW_LINE_FACES,
@@ -206,7 +207,7 @@ const SOUND_PRESETS: { value: SoundPreset; label: string }[] = [
   { value: 'picard-key', label: 'Picard Keypad' },
 ];
 
-const STARFLEET_EMBLEM_URL = '/assets/aistudio/sfcmd_6af63a7a.png';
+const STARFLEET_EMBLEM_URL = starfleetEmblemUrl();
 
 const ColorPickerRow: React.FC<{
   label: string;
