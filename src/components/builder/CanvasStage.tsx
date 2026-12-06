@@ -975,11 +975,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                     details and a snap-back-to-main-grid button. */}
                 {!isPreview && isOffMainGrid(widget) && (
                   <span
-                    className="absolute bottom-1 right-1 z-40 px-1 py-px rounded bg-black/70 text-[9px] font-semibold pointer-events-none"
-                    style={{ color: theme.colors.ice }}
-                    title={`Off the main grid (${describeSubGridOffset(widget) ?? ''}) — placed on sub-grid eighths, e.g. to sit flush on an elbow sweep`}
+                    className="absolute bottom-1 right-1 z-40 px-1 py-px rounded border border-dashed bg-black/70 text-[9px] font-semibold pointer-events-none"
+                    style={{ color: theme.colors.ice, borderColor: theme.colors.ice }}
+                    title={`Editor aid only — not part of the layout. Off the main grid (${describeSubGridOffset(widget) ?? ''}) — placed on sub-grid eighths, e.g. to sit flush on an elbow sweep`}
                   >
-                    ⅛
+                    ⅛ off-grid
                   </span>
                 )}
 
