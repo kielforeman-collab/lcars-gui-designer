@@ -1,5 +1,6 @@
 import React from 'react';
 import { LcarsThemePalette, WidgetType } from '../../types/lcars';
+import { DPAD_SEGMENT_IDS, DPAD_SEGMENT_PATHS } from '../../utils/dpad';
 
 interface WidgetMiniPreviewProps {
   type: WidgetType;
@@ -256,6 +257,19 @@ export const WidgetMiniPreview: React.FC<WidgetMiniPreviewProps> = ({ type, them
             12:00
           </span>
         </div>
+      )}
+      {/* D-pad (borrowed from LCARdS): the nine segments, arms in the
+          primary colour, centre in the accent. */}
+      {type === 'dpad' && (
+        <svg viewBox="0 0 80 80" className="h-full aspect-square">
+          {DPAD_SEGMENT_IDS.map((id) => (
+            <path
+              key={id}
+              d={DPAD_SEGMENT_PATHS[id]}
+              fill={id === 'center' ? c4 : c1}
+            />
+          ))}
+        </svg>
       )}
     </div>
   );

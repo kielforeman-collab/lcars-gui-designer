@@ -41,6 +41,7 @@ export type WidgetType =
   | 'flatside-button'
   | 'button-group'
   | 'keypad'
+  | 'dpad'
   | 'slider'
   | 'toggle'
   | 'accordion'
@@ -245,6 +246,41 @@ export type PowerNodeRole = 'source' | 'sink' | 'storage' | 'converter';
 export type FlowLineFace = 'top' | 'bottom' | 'left' | 'right';
 
 /**
+ * D-pad segment (borrowed from LCARdS — see src/utils/dpad.ts for the
+ * attribution). Nine fixed segments: four directional arrows, four
+ * diagonal corners, and the centre. The Studio has no runtime actions:
+ * `action` is a stored tap-action name, carried into the YAML export
+ * for Home Assistant and never executed here.
+ */
+export type DpadSegmentId =
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right'
+  | 'up-left'
+  | 'up-right'
+  | 'down-left'
+  | 'down-right'
+  | 'center';
+
+export interface DpadSegment {
+  id: DpadSegmentId;
+  label: string;
+  /** Demo/static state when unbound — the live state comes from `binding`. */
+  active?: boolean;
+  /** Fill when the segment is active (default: the widget's colour). */
+  color?: LcarsColorToken;
+  /** Fill when the segment is inactive (default: muted). */
+  inactiveColor?: LcarsColorToken;
+  /** Structured live-data binding (§5.1, Phase 6): the segment lights
+   *  up from the bound value ("on" / non-zero = active). */
+  binding?: WidgetBinding;
+  /** Tap-action name (e.g. `media_player.volume_up`) — stored
+   *  metadata for the YAML export, never executed by the Studio. */
+  action?: string;
+}
+
+/**
  * Status Strip item (Phase 3, §3.4). Reuses the StatusListItem shape:
  * label + value + severity status + colour token. The strip shows at most
  * 4 items and never becomes an alarm list (see §5.3).
@@ -402,6 +438,15 @@ export interface LcarsWidget {
   // Hide the arrowhead entirely (default on) — at big widths the
   // scaled-up arrow can look odd, so a clean line is an option.
   flowLineShowArrow?: boolean;
+
+  // D-pad (borrowed from LCARdS — see src/utils/dpad.ts). Nine fixed
+  // segments; `dpadSegments` always holds all nine when present, and
+  // the renderer fills any missing segment with its default, so a
+  // document storing only some segments still renders a full pad.
+  // Segment labels are drawn inside the segments; `dpadShowLabels`
+  // hides them (default on).
+  dpadSegments?: DpadSegment[];
+  dpadShowLabels?: boolean;
 
   // Group wrapper (mini-plan Phase 3). A group holds `children` —
   // the ids of the widgets inside it. Any first-class component can

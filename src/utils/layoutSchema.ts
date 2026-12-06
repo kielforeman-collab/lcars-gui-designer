@@ -91,6 +91,7 @@ const widgetTypeSchema = z.enum([
   'power-flow',
   'power-node',
   'flow-line',
+  'dpad',
   'group',
   'hero-readout',
   'status-strip',
@@ -248,6 +249,32 @@ const powerFlowEdgeSchema = z.object({
 
 const powerFlowPresetSchema = z.enum(['solar-home', 'solar-battery', 'grid-tied']);
 
+// D-pad (borrowed from LCARdS — see src/utils/dpad.ts). Nine fixed
+// segments; the array holds at most nine, and the renderer fills any
+// missing segment with its default. `action` is a stored tap-action
+// name for the YAML export — the Studio never executes it.
+const dpadSegmentIdSchema = z.enum([
+  'up',
+  'down',
+  'left',
+  'right',
+  'up-left',
+  'up-right',
+  'down-left',
+  'down-right',
+  'center',
+]);
+
+const dpadSegmentSchema = z.object({
+  id: dpadSegmentIdSchema,
+  label: z.string(),
+  active: z.boolean().optional(),
+  color: colorTokenSchema.optional(),
+  inactiveColor: colorTokenSchema.optional(),
+  binding: bindingSchema.optional(),
+  action: z.string().optional(),
+});
+
 // Status strip (Phase 3, §3.4): at most 4 items, reusing the status-list
 // row shape; showClock adds a live clock as the last strip cell.
 const statusStripItemSchema = statusListItemSchema;
@@ -371,6 +398,11 @@ const widgetSchema = z.object({
   flowLineAltColor: colorTokenSchema.optional(),
   flowLineAlternateColors: z.boolean().optional(),
   flowLineShowArrow: z.boolean().optional(),
+
+  // D-pad: nine fixed segments + a labels toggle. All optional and
+  // additive — old documents load unchanged.
+  dpadSegments: z.array(dpadSegmentSchema).max(9).optional(),
+  dpadShowLabels: z.boolean().optional(),
 
   // Group wrapper (mini-plan Phase 3): the ids of the widgets inside
   // the group. All optional and additive — old documents load
