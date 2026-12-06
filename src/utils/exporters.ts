@@ -15,6 +15,7 @@ import {
   POWER_FLOW_KIND_COLORS,
   POWER_FLOW_STRING_BAR_H,
   fitStateLine,
+  flowArrowSize,
   flowLineColors,
   flowLineDuration,
   flowLineLabelText,
@@ -559,10 +560,18 @@ ${footerHtml}
             .map((n) => [n.id, solarStrings.visible.filter(Boolean).length]),
         ),
       });
-      const defs = nodes
-        .map((n) => {
-          const kc = resolveColor(theme, POWER_FLOW_KIND_COLORS[n.kind]);
-          return `<marker id="pf-arrow-${w.id}-${n.id}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${kc}"/></marker>`;
+      // One marker per edge, not per node: a node can feed two edges at
+      // different widths (inverter → home and inverter → battery), and
+      // the arrowhead scales with its own edge's line width.
+      const defs = layout.edges
+        .map((laid) => {
+          const fromNode = nodes.find((n) => n.id === laid.edge.from);
+          const kc = resolveColor(
+            theme,
+            POWER_FLOW_KIND_COLORS[fromNode?.kind ?? 'solar'],
+          );
+          const size = flowArrowSize(laid.width);
+          return `<marker id="pf-arrow-${w.id}-${laid.edge.from}-${laid.edge.to}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="${size}" markerHeight="${size}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${kc}"/></marker>`;
         })
         .join('');
       const edgesSvg = layout.edges
@@ -578,7 +587,7 @@ ${footerHtml}
           );
           const animate = w.animated && laid.edge.animated !== false && laid.duration != null;
           const alternate = w.flowAlternateColors !== false;
-          const base = `<path d="${laid.d}" fill="none" stroke="${ec}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"` : ''} marker-end="url(#pf-arrow-${w.id}-${laid.edge.from})"/>`;
+          const base = `<path d="${laid.d}" fill="none" stroke="${ec}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"` : ''} marker-end="url(#pf-arrow-${w.id}-${laid.edge.from}-${laid.edge.to})"/>`;
           const overlay =
             animate && alternate
               ? `<path d="${laid.d}" fill="none" stroke="${ac}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"/>`
@@ -754,6 +763,7 @@ ${footerHtml}
       const baseColor = resolveColor(theme, colors.base);
       const altColor = resolveColor(theme, colors.alt);
       const width = flowLineWidth(w, watts);
+      const arrowSize = flowArrowSize(width);
       const duration = flowLineDuration(w, watts);
       const idle = watts < 50;
       const animate = w.animated !== false && duration != null;
@@ -776,7 +786,7 @@ ${footerHtml}
         ? `<text x="${laid.labelX}" y="${laid.labelY}" text-anchor="${laid.labelAnchor}" fill="${theme.textOnDark}" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace" letter-spacing="1" stroke="${theme.background}" stroke-width="3" paint-order="stroke">${escapeHtml(labelText)}</text>`
         : '';
       return `    <div class="lcars-flow-line" style="position:absolute;left:${minX}px;top:${minY}px;width:${svgW}px;height:${svgH}px;pointer-events:none;">
-      <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}"><defs><marker id="fl-arrow-${w.id}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${baseColor}"/></marker></defs><g transform="translate(${-minX} ${-minY})" opacity="${idle ? 0.35 : 1}">${base}${overlay}${labelSvg}</g></svg>
+      <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}"><defs><marker id="fl-arrow-${w.id}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="${arrowSize}" markerHeight="${arrowSize}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${baseColor}"/></marker></defs><g transform="translate(${-minX} ${-minY})" opacity="${idle ? 0.35 : 1}">${base}${overlay}${labelSvg}</g></svg>
     </div>`;
     }
 

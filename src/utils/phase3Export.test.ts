@@ -99,6 +99,23 @@ describe('Phase 3 HTML export', () => {
     expect(html).not.toContain('undefined');
   });
 
+  it('scales each power-flow arrowhead with its own edge width', () => {
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    pf!.flowWidthExtra = 32;
+    const html = exportToStandaloneHtml(doc);
+    // One marker per edge (not per node): the inverter feeds two edges,
+    // and each arrowhead tracks its own edge's width.
+    // solar→inverter, 4820 W → 38.8 px line → 103 px arrow.
+    expect(html).toMatch(/id="pf-arrow-pf-diagram-solar-inverter"[^>]*markerWidth="103"/);
+    // generator→inverter, 0 W → 35 px line → 92 px arrow.
+    expect(html).toMatch(/id="pf-arrow-pf-diagram-generator-inverter"[^>]*markerWidth="92"/);
+    // inverter→home and inverter→battery share the from-node but get
+    // their own markers: 3580 W → 38.3 px line → 102 px arrow each.
+    expect(html).toMatch(/id="pf-arrow-pf-diagram-inverter-home"[^>]*markerWidth="102"/);
+    expect(html).toMatch(/id="pf-arrow-pf-diagram-inverter-battery"[^>]*markerWidth="102"/);
+  });
+
   it('renders the taller inverter node with spec lines and the solar string bars', () => {
     const html = exportToStandaloneHtml(phase3Doc());
     // Inverter nameplate ratings from the model spec.

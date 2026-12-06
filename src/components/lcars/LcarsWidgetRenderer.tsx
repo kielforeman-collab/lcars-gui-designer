@@ -20,6 +20,7 @@ import {
   POWER_FLOW_KIND_COLORS,
   POWER_FLOW_STRING_BAR_H,
   fitStateLine,
+  flowArrowSize,
   formatPower,
   formatSecondary,
   inverterSpecForModel,
@@ -877,17 +878,27 @@ const PowerFlowWidget: React.FC<{
           aria-label={widget.label || 'Power flow diagram'}
         >
           <defs>
-            {nodes.map((n) => {
-              const kindColor = resolveColor(theme, POWER_FLOW_KIND_COLORS[n.kind]);
+            {/* One marker per edge, not per node: a node can feed two
+                edges at different widths (inverter → home and
+                inverter → battery), and the arrowhead scales with its
+                own edge's line width — a shared marker would size one
+                of them wrong. */}
+            {layout.edges.map((laid) => {
+              const fromNode = nodes.find((n) => n.id === laid.edge.from);
+              const kindColor = resolveColor(
+                theme,
+                POWER_FLOW_KIND_COLORS[fromNode?.kind ?? 'solar'],
+              );
+              const size = flowArrowSize(laid.width);
               return (
                 <marker
-                  key={`arrow-${n.id}`}
-                  id={`pf-arrow-${widget.id}-${n.id}`}
+                  key={`arrow-${laid.edge.from}-${laid.edge.to}`}
+                  id={`pf-arrow-${widget.id}-${laid.edge.from}-${laid.edge.to}`}
                   viewBox="0 0 14 14"
                   refX="11"
                   refY="7"
-                  markerWidth="14"
-                  markerHeight="14"
+                  markerWidth={size}
+                  markerHeight={size}
                   markerUnits="userSpaceOnUse"
                   orient="auto-start-reverse"
                 >
@@ -925,7 +936,7 @@ const PowerFlowWidget: React.FC<{
                   strokeLinejoin="round"
                   strokeLinecap="round"
                   strokeDasharray={animate && !alternate ? '6 6' : undefined}
-                  markerEnd={`url(#pf-arrow-${widget.id}-${edge.from})`}
+                  markerEnd={`url(#pf-arrow-${widget.id}-${edge.from}-${edge.to})`}
                 >
                   {animate && !alternate && (
                     <animate

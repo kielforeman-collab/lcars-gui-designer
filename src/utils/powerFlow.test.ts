@@ -6,6 +6,7 @@ import {
   STATUS_STRIP_MAX_ITEMS,
   edgeFlowWatts,
   fitStateLine,
+  flowArrowSize,
   flowEdgeDuration,
   flowEdgeWidth,
   formatPower,
@@ -61,6 +62,34 @@ describe('flow edge width', () => {
     expect(flowEdgeWidth(0, 2)).toBe(5);
     expect(flowEdgeWidth(12000, 4)).toBe(13);
     expect(flowEdgeWidth(0, -3)).toBe(3); // negative extra is ignored
+  });
+});
+
+describe('flow arrow size', () => {
+  it('stays 14 px at idle and at the nominal 9 px line', () => {
+    expect(flowArrowSize(3)).toBe(14); // idle floor
+    expect(flowArrowSize(9)).toBe(14); // reference power, zero extra
+  });
+
+  it('grows 3 px for every extra px of line width above nominal', () => {
+    expect(flowArrowSize(13)).toBe(26); // old +4 px cap
+    expect(flowArrowSize(41)).toBe(110); // new +32 px cap at full power
+  });
+
+  it('is always wider than the line it caps', () => {
+    for (const w of [3, 6, 9, 13, 20, 30, 41]) {
+      expect(flowArrowSize(w)).toBeGreaterThan(w);
+    }
+  });
+
+  it('clears the round cap: the tip pokes out past it above ~20 px', () => {
+    // The triangle tip overhangs the path end by 3/14 of its size; the
+    // round cap reaches width/2 past the end. Below ~20 px the tip
+    // sits inside the cap, but the flared base still reads as an arrow.
+    for (const w of [21, 30, 41]) {
+      const tipOverhang = (3 / 14) * flowArrowSize(w);
+      expect(tipOverhang).toBeGreaterThan(w / 2);
+    }
   });
 });
 
