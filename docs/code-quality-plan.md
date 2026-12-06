@@ -30,22 +30,13 @@
 - Unexpected closes surface an immediate disconnect error instead of silently stalling until `staleTimer`; reconnects stop cleanly on `disconnect()` or `auth_invalid`.
 - Added mock `WebSocket` unit tests in `src/utils/dataSources.test.ts` covering auth/state sync, bounded exponential backoff + reset, `auth_invalid` suppression, and `disconnect()` timer cancellation.
 
-### 4. Decompose Monolithic Files (Effort: M/L — ~3–5 days, incremental PRs)
-Five files currently account for >40% of the codebase (`InspectorSidebar.tsx` 4,267 lines, `LcarsWidgetRenderer.tsx` 3,469 lines, `exporters.ts` 1,775 lines, `App.tsx` 1,556 lines, `CanvasStage.tsx` 1,347 lines). Split incrementally with zero behavior changes:
-
-1. **`src/utils/exporters/`** (lowest risk, pure functions)
-   - `shared.ts` (`escapeHtml`, `yamlStr`, typography/binding attribute helpers)
-   - `html.ts` (`exportToHtml` + per-widget HTML renderers)
-   - `yaml.ts` (`exportToLcardsYaml`)
-   - `index.ts` (barrel re-exporting existing public API so `mcp-server/` and UI imports stay unchanged)
-2. **`src/components/lcars/widgets/`**
-   - Extract complex widget renderers out of `LcarsWidgetRenderer.tsx` by category: `StructuralWidgets.tsx`, `ControlWidgets.tsx`, `TelemetryWidgets.tsx`, `PowerFlowWidgets.tsx`, `DisplayWidgets.tsx`, leaving `LcarsWidgetRenderer.tsx` as a thin dispatcher.
-3. **`src/components/builder/inspector/`**
-   - Extract `CanvasSettingsPanel.tsx`, `TypographySection.tsx`, `BindingSection.tsx`, `ThemeEditorSection.tsx`, `ElbowSection.tsx`, `PowerFlowSection.tsx`, `DpadSection.tsx`, `AlertSymbolSection.tsx`, `GroupSection.tsx`.
-4. **`src/App.tsx` hooks**
-   - Extract `useWorkspaceHistory` (wrapping `{ store, past, future }` + undo/redo/CRUD), `useKeyboardShortcuts`, and `useLinkedFileSync` into `src/hooks/`.
-5. **`src/components/builder/CanvasStage.tsx`**
-   - Extract pointer drag/resize/marquee controller into `useCanvasInteractions.ts` and selection/toolbar overlay into `SelectionToolbar.tsx`.
+### 4. Decompose Monolithic Files — **DONE**
+Split all 5 monolithic files cleanly with zero behavior changes and full test/MCP parity:
+1. **`src/utils/exporters/`** (replaced 1,782-line `exporters.ts`): `shared.ts`, `html.ts`, `yaml.ts`, and `index.ts` barrel preserving all Studio and `mcp-server/` imports.
+2. **`src/components/lcars/widgets/`** (`LcarsWidgetRenderer.tsx` 3,470 → **1,112 lines**, −68%): extracted `shared.tsx`, `PowerFlowWidgets.tsx`, `TelemetryWidgets.tsx`, and `SpecialWidgets.tsx`.
+3. **`src/components/builder/inspector/`** (`InspectorSidebar.tsx` 4,267 → **1,709 lines**, −60%): extracted `shared.tsx`, `TypographyAndTheme.tsx`, `PowerSections.tsx`, and `WidgetSections.tsx`.
+4. **`src/hooks/`** (`App.tsx` 1,573 → **1,248 lines**): extracted `useWorkspaceHistory.ts`, `useLinkedFileSync.ts`, and `useKeyboardShortcuts.ts`.
+5. **`src/components/builder/CanvasFlowLineOverlay.tsx`** (`CanvasStage.tsx` 1,346 → **1,189 lines**): extracted the live SVG flow-line overlay and dangling-line warning chips.
 
 ### 5. UI / Component Smoke Tests — **DONE**
 - Added `@testing-library/react`, `@testing-library/dom`, and `jsdom` as `devDependencies`, plus shared DOM stubs (`ResizeObserver`, `matchMedia`, `Audio`) in `src/test/domMocks.ts`.

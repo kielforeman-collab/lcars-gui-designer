@@ -1,15 +1,12 @@
-import { resolveColor, resolveTheme } from '../data/themes';
-import { LcarsWidget, LayoutDocument, WidgetBinding } from '../types/lcars';
-import { starfleetEmblemUrl } from './assets';
+import { resolveColor, resolveTheme } from "../../data/themes";
+import type { LcarsWidget, LayoutDocument } from "../../types/lcars";
+import { starfleetEmblemUrl } from "../assets";
 import {
   buildElbowPaths,
   elbowBarSide,
-  elbowIsDiagonalCap,
   elbowPillarSide,
-  elbowSupportsSegmented,
   exportElbowCellSize,
-  resolveElbowRadii,
-} from './elbowGeometry';
+} from "../elbowGeometry";
 import {
   POWER_FLOW_INVERTER_ICON_H,
   POWER_FLOW_KIND_ALT_COLORS,
@@ -35,17 +32,15 @@ import {
   powerNodeSpecLines,
   resolveSolarStrings,
   truncateText,
-  type FlowLineBox,
-} from './powerFlow';
-import { describeSubGridOffset } from './grid';
-import { groupChildren, groupFrameRect } from './groups';
+} from "../powerFlow";
+import { groupChildren, groupFrameRect } from "../groups";
 import {
   DPAD_VIEWBOX,
   dpadLabelFontUnits,
   dpadSvgInner,
   dpadSvgPx,
   resolveDpadSegments,
-} from './dpad';
+} from "../dpad";
 import {
   ALERT_CONDITION_PRESETS,
   ALERT_VIEWBOX_H,
@@ -55,7 +50,7 @@ import {
   alertSvgSize,
   alertTextFontUnits,
   alertTrailColor,
-} from './alertSymbol';
+} from "../alertSymbol";
 import {
   ALERT_BAND_DASH_W,
   alertBandStyle,
@@ -64,7 +59,7 @@ import {
   bandEffectiveGrow,
   bandEmblemSize,
   bandLayout,
-} from './alertBand';
+} from "../alertBand";
 import {
   LINE_CHART_PLOT_PAD,
   LINE_CHART_TIME_RANGES,
@@ -76,74 +71,15 @@ import {
   lineChartStats,
   lineChartTicks,
   lineChartValueY,
-} from './lineChart';
+} from "../lineChart";
+import { resolveTypography, zoneFillFontSize } from "../typography";
 import {
-  ResolvedTypography,
-  resolveTypography,
-  zoneFillFontSize,
-} from './typography';
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-/** `data-binding` attribute for a bound widget/node/item (Phase 6,
- *  §5.2): the structured binding as JSON, HTML-escaped. Absent when
- *  unbound. Lets downstream tooling — or a live-preview loader — find
- *  which field feeds each value. */
-function bindingAttr(binding: WidgetBinding | undefined): string {
-  if (!binding) return '';
-  return ` data-binding="${escapeHtml(JSON.stringify(binding))}"`;
-}
-
-/**
- * Sub-grid annotation for the HTML export. The export grid is fluid, so
- * a fractional widget renders at its whole-cell rect; its eighth offsets
- * ride along as a data attribute instead of being silently dropped.
- * The first `>` in the rendered string ends the opening tag (attribute
- * values are escapeHtml'd, so no raw `>` hides inside one).
- */
-function withSubGridAttr(html: string, w: LcarsWidget): string {
-  const desc = describeSubGridOffset(w);
-  if (!desc || html.trimStart().startsWith('<!--')) return html;
-  return html.replace(/>/, ` data-sub-grid="${desc}">`);
-}
-
-/** Inline typography CSS for an exported text element. */
-function typoCss(t: ResolvedTypography, size: number): string {
-  let s = `font-size:${size}px;`;
-  if (t.lineHeight != null) s += `line-height:${t.lineHeight};`;
-  if (t.fontWeight != null) s += `font-weight:${t.fontWeight};`;
-  if (t.letterSpacing != null) s += `letter-spacing:${t.letterSpacing}px;`;
-  return s;
-}
-
-/**
- * Pixel box of a widget in the export grid. Same convention as the
- * power-flow export: the preset-derived cell width when targetWidth is
- * set, else 90 px per column. Sub-grid eighths shift/extend the box
- * the same way the canvas does.
- */
-function exportWidgetRect(w: LcarsWidget, doc: LayoutDocument): FlowLineBox {
-  const cellW = doc.config.targetWidth
-    ? (doc.config.targetWidth - (doc.config.columns - 1) * doc.config.gap) /
-      doc.config.columns
-    : 90;
-  const colStep = cellW + doc.config.gap;
-  const rowStep = doc.config.rowHeight + doc.config.gap;
-  const x0 = (w.col - 1) * colStep + ((w.colOff ?? 0) / 8) * colStep;
-  const y0 = (w.row - 1) * rowStep + ((w.rowOff ?? 0) / 8) * rowStep;
-  return {
-    x0,
-    y0,
-    x1: x0 + w.colSpan * cellW + (w.colSpan - 1) * doc.config.gap + ((w.colSpanOff ?? 0) / 8) * colStep,
-    y1: y0 + w.rowSpan * doc.config.rowHeight + (w.rowSpan - 1) * doc.config.gap + ((w.rowSpanOff ?? 0) / 8) * rowStep,
-  };
-}
+  bindingAttr,
+  escapeHtml,
+  exportWidgetRect,
+  typoCss,
+  withSubGridAttr,
+} from "./shared";
 
 function renderWidgetHtml(w: LcarsWidget, doc: LayoutDocument): string {
   const theme = resolveTheme(doc.config);
@@ -1434,348 +1370,3 @@ ${widgetsHtml}
 </body>
 </html>`;
 }
-
-/** Escape a string as a valid YAML double-quoted scalar. */
-function yamlStr(value: string): string {
-  return JSON.stringify(value);
-}
-
-export function exportToLcardsYaml(doc: LayoutDocument): string {
-  const theme = resolveTheme(doc.config);
-  const lines: string[] = [
-    `# LCARdS / HA-LCARS Dashboard Configuration`,
-    `# Generated by LCARdS Studio`,
-    `# Note: per-widget font sizes, the type scale and canvas presets are`,
-    `# intentionally NOT exported here — HA themes control text sizes.`,
-    `# Font sizes live in the JSON export and the HTML export.`,
-    `title: ${yamlStr(doc.config.title)}`,
-    `views:`,
-    `  - title: ${yamlStr(doc.config.title)}`,
-    `    path: lcars-console`,
-    `    theme: ${yamlStr(`LCARS ${theme.name}`)}`,
-    `    type: custom:grid-layout`,
-    `    layout:`,
-    `      grid-template-columns: repeat(${doc.config.columns}, 1fr)`,
-    `      grid-auto-rows: ${doc.config.rowHeight}px`,
-    `      grid-gap: ${doc.config.gap}px`,
-    `    cards:`,
-  ];
-
-  for (const w of doc.widgets.filter((w) => !w.hidden)) {
-    const colorHex = resolveColor(theme, w.color);
-    const cardType =
-      w.type === 'elbow'
-        ? 'custom:lcards-elbow'
-        : w.type === 'bar' || w.type === 'text-bar' || w.type === 'bar-panel'
-        ? 'custom:lcards-bar'
-        : w.type === 'button' || w.type === 'flatside-button' || w.type === 'button-group' || w.type === 'dpad' || w.type === 'alert-symbol'
-        ? 'custom:lcards-button'
-        : w.type === 'keypad'
-        ? 'custom:lcards-keypad'
-        : w.type === 'accordion'
-        ? 'custom:lcards-accordion'
-        : w.type === 'slider'
-        ? 'custom:lcards-slider'
-        : w.type === 'toggle'
-        ? 'custom:lcards-toggle'
-        : w.type === 'gauge'
-        ? 'custom:lcards-gauge'
-        : w.type === 'power-flow'
-        ? 'custom:lcards-power-flow'
-        : w.type === 'power-node'
-        ? 'custom:lcards-power-node'
-        : w.type === 'flow-line'
-        ? 'custom:lcards-flow-line'
-        : w.type === 'hero-readout'
-        ? 'custom:lcards-card'
-        : w.type === 'status-strip'
-        ? 'custom:lcards-card'
-        : w.type === 'bar-graph' || w.type === 'line-chart'
-        ? 'custom:lcards-graph'
-        : w.type === 'schematic'
-        ? 'custom:lcards-msd'
-        : w.type === 'cascade'
-        ? 'custom:lcards-cascade'
-        : w.type === 'image-frame' || w.type === 'emblem'
-        ? 'custom:lcards-picture'
-        : 'custom:lcards-card';
-
-    lines.push(`      - type: ${cardType}`);
-    lines.push(`        name: ${yamlStr(w.label)}`);
-    // Phase 6, §5.2: a Home Assistant binding is the entity (the
-    // Inspector mirrors it into entityId; fall back to the binding
-    // path when a doc predates that). Other sources are comments —
-    // Home Assistant has no field for them, and the static value is
-    // the fallback.
-    if (w.binding?.source === 'home-assistant') {
-      lines.push(`        entity: ${w.entityId ?? w.binding.path}`);
-    } else if (w.entityId) {
-      lines.push(`        entity: ${w.entityId}`);
-    }
-    if (w.binding && w.binding.source !== 'home-assistant') {
-      lines.push(
-        `        # binding: ${w.binding.source}:${w.binding.path} — not a Home Assistant entity; static value is the fallback`,
-      );
-    }
-    if (w.type === 'power-flow') {
-      // Phase 3, §3.1: the node/edge model is emitted explicitly so the
-      // new fields are not silently dropped (HA has no native flow card).
-      lines.push(`        power_flow:`);
-      lines.push(`          preset: ${w.powerFlowPreset ?? 'custom'}`);
-      if (w.flowWidthExtra != null) lines.push(`          flow_width_extra_px: ${w.flowWidthExtra}`);
-      if (w.flowAlternateColors != null) lines.push(`          flow_alternate_colors: ${w.flowAlternateColors ? 'true' : 'false'}`);
-      if (w.flowShowArrow != null) lines.push(`          show_arrow: ${w.flowShowArrow ? 'true' : 'false'}`);
-      if (w.stringGraphs != null) lines.push(`          string_graphs: ${w.stringGraphs ? 'true' : 'false'}`);
-      if (w.hiddenStrings?.length) lines.push(`          hidden_strings: [${w.hiddenStrings.join(', ')}]`);
-      lines.push(`          nodes:`);
-      for (const n of w.nodes ?? []) {
-        lines.push(`            - id: ${n.id}`);
-        lines.push(`              label: ${yamlStr(n.label)}`);
-        lines.push(`              kind: ${n.kind}`);
-        lines.push(`              value: ${n.value}`);
-        lines.push(`              state: ${n.state}`);
-        if (n.model) lines.push(`              model: ${yamlStr(n.model)}`);
-        if (n.binding?.source === 'home-assistant') {
-          lines.push(`              entity: ${n.binding.path}`);
-        } else if (n.binding) {
-          lines.push(
-            `              # binding: ${n.binding.source}:${n.binding.path} — not a Home Assistant entity`,
-          );
-        }
-      }
-      lines.push(`          edges:`);
-      for (const e of w.edges ?? []) {
-        lines.push(`            - from: ${e.from}`);
-        lines.push(`              to: ${e.to}`);
-        if (e.label) lines.push(`              label: ${yamlStr(e.label)}`);
-      }
-    }
-    if (w.type === 'power-node') {
-      // Generic power node (mini-plan Phase 1): the node fields are
-      // emitted explicitly so the new fields are not silently dropped
-      // (HA has no native power-node card).
-      lines.push(`        power_node:`);
-      if (w.powerNodeKind) lines.push(`          kind: ${w.powerNodeKind}`);
-      if (w.powerNodeRole) lines.push(`          role: ${w.powerNodeRole}`);
-      if (w.powerNodeState) lines.push(`          state: ${w.powerNodeState}`);
-      lines.push(`          value: ${w.value ?? 0}`);
-      if (w.unit) lines.push(`          unit: ${yamlStr(w.unit)}`);
-      if (w.sublabel) lines.push(`          sublabel: ${yamlStr(w.sublabel)}`);
-      if (w.powerNodeModel) lines.push(`          model: ${yamlStr(w.powerNodeModel)}`);
-      const specLines = powerNodeSpecLines(w);
-      if (specLines.length > 0) {
-        lines.push(`          spec_lines:`);
-        for (const line of specLines) lines.push(`            - ${yamlStr(line)}`);
-      }
-      if (w.powerNodeSecondaryValue != null) {
-        lines.push(`          secondary_value: ${w.powerNodeSecondaryValue}`);
-        if (w.powerNodeSecondaryUnit) {
-          lines.push(`          secondary_unit: ${yamlStr(w.powerNodeSecondaryUnit)}`);
-        }
-      }
-      if (w.powerNodeShowIcon != null) {
-        lines.push(`          show_icon: ${w.powerNodeShowIcon ? 'true' : 'false'}`);
-      }
-      if (w.powerNodeShowSecondary != null) {
-        lines.push(`          show_secondary: ${w.powerNodeShowSecondary ? 'true' : 'false'}`);
-      }
-      if (w.powerNodeShowStrings != null) {
-        lines.push(`          show_strings: ${w.powerNodeShowStrings ? 'true' : 'false'}`);
-      }
-      if (w.powerNodeShowGraph != null) {
-        lines.push(`          show_graph: ${w.powerNodeShowGraph ? 'true' : 'false'}`);
-      }
-      if (w.powerNodeShowState != null) {
-        lines.push(`          show_state: ${w.powerNodeShowState ? 'true' : 'false'}`);
-      }
-      if (w.hiddenStrings?.length) lines.push(`          hidden_strings: [${w.hiddenStrings.join(', ')}]`);
-    }
-    if (w.type === 'dpad') {
-      // D-pad (borrowed from LCARdS — see src/utils/dpad.ts): LCARdS
-      // has a real dpad component (`custom:lcards-button`,
-      // `component: dpad`), so this maps onto it directly. A segment's
-      // Home Assistant binding is its entity; other sources are
-      // comments. The tap action is a comment too — the Studio stores
-      // the name, it never runs it, so wire it up in HA.
-      lines.push(`        component: dpad`);
-      lines.push(`        dpad:`);
-      if (w.dpadShowLabels != null) {
-        lines.push(`          show_labels: ${w.dpadShowLabels ? 'true' : 'false'}`);
-      }
-      lines.push(`          segments:`);
-      for (const seg of resolveDpadSegments(w.dpadSegments)) {
-        lines.push(`            ${seg.id}:`);
-        lines.push(`              label: ${yamlStr(seg.label)}`);
-        if (seg.binding?.source === 'home-assistant') {
-          lines.push(`              entity: ${seg.binding.path}`);
-        } else if (seg.binding) {
-          lines.push(
-            `              # binding: ${seg.binding.source}:${seg.binding.path} — not a Home Assistant entity`,
-          );
-        }
-        if (seg.color) lines.push(`              active_color: ${seg.color}`);
-        if (seg.inactiveColor) lines.push(`              inactive_color: ${seg.inactiveColor}`);
-        if (seg.active != null) lines.push(`              active: ${seg.active ? 'true' : 'false'}`);
-        if (seg.action) {
-          lines.push(
-            `              # tap action: ${seg.action} — stored in the Studio; wire it up in HA`,
-          );
-        }
-      }
-    }
-    if (w.type === 'alert-symbol') {
-      // Alert symbol (borrowed from LCARdS — see src/utils/alertSymbol.ts):
-      // LCARdS has a real alert component (`custom:lcards-button`,
-      // `component: alert`, with `alert_text` / `sub_text` overlay
-      // fields), so this maps onto it directly. The condition preset
-      // name is LCARdS's (`condition_red`, …); the speed and animated
-      // flags are the Studio's (LCARdS drives those from its animation
-      // presets), emitted explicitly so they are not silently dropped.
-      lines.push(`        component: alert`);
-      lines.push(`        alert:`);
-      lines.push(`          condition: condition_${w.alertCondition ?? 'red'}`);
-      if (w.alertDisplay) lines.push(`          display: ${w.alertDisplay}`);
-      if (w.alertBandGrow != null) lines.push(`          band_grow: ${w.alertBandGrow}`);
-      if (w.alertBandStyle) lines.push(`          band_style: ${w.alertBandStyle}`);
-      if (w.alertText) lines.push(`          alert_text: ${yamlStr(w.alertText)}`);
-      if (w.subText) lines.push(`          sub_text: ${yamlStr(w.subText)}`);
-      if (w.alertSpeed != null) lines.push(`          speed_x: ${w.alertSpeed}`);
-      if (w.animated != null) lines.push(`          animated: ${w.animated ? 'true' : 'false'}`);
-    }
-    if (w.type === 'flow-line') {
-      // Flow line (mini-plan Phase 2): endpoints + faces + per-line
-      // settings, emitted explicitly so they are not silently dropped
-      // (HA has no native flow-line card). A dangling line still emits
-      // its (missing) endpoint ids — the reference is data, not an error.
-      lines.push(`        flow_line:`);
-      if (w.flowLineFrom) lines.push(`          from: ${w.flowLineFrom}`);
-      if (w.flowLineTo) lines.push(`          to: ${w.flowLineTo}`);
-      if (w.flowLineFromFace) lines.push(`          from_face: ${w.flowLineFromFace}`);
-      if (w.flowLineToFace) lines.push(`          to_face: ${w.flowLineToFace}`);
-      if (w.label) lines.push(`          label: ${yamlStr(w.label)}`);
-      if (w.flowLineWidthExtra != null) lines.push(`          width_extra_px: ${w.flowLineWidthExtra}`);
-      if (w.flowLineDuration != null) lines.push(`          duration_s: ${w.flowLineDuration}`);
-      if (w.flowLineSpeed != null) lines.push(`          speed_x: ${w.flowLineSpeed}`);
-      if (w.flowLineColor) lines.push(`          color: ${w.flowLineColor}`);
-      if (w.flowLineAltColor) lines.push(`          alt_color: ${w.flowLineAltColor}`);
-      if (w.flowLineAlternateColors != null) lines.push(`          alternate_colors: ${w.flowLineAlternateColors ? 'true' : 'false'}`);
-      if (w.flowLineShowArrow != null) lines.push(`          show_arrow: ${w.flowLineShowArrow ? 'true' : 'false'}`);
-      if (w.animated != null) lines.push(`          animated: ${w.animated ? 'true' : 'false'}`);
-    }
-    if (w.type === 'group') {
-      // Group wrapper (mini-plan Phase 3): the child ids, emitted
-      // explicitly so the membership is not silently dropped (HA has
-      // no native group card — the frame is a visual container).
-      lines.push(`        group:`);
-      lines.push(`          children: [${(w.groupChildren ?? []).join(', ')}]`);
-      if (w.locked != null) lines.push(`          locked: ${w.locked ? 'true' : 'false'}`);
-      if (w.showFrameInPreview != null) {
-        lines.push(`          show_frame_in_preview: ${w.showFrameInPreview ? 'true' : 'false'}`);
-      }
-    }
-    if (w.type === 'hero-readout') {
-      lines.push(`        value: ${w.value ?? 0}`);
-      if (w.unit) lines.push(`        unit: ${yamlStr(w.unit)}`);
-      if (w.sublabel) lines.push(`        direction: ${yamlStr(w.sublabel)}`);
-    }
-    if (w.type === 'status-strip') {
-      lines.push(`        strip:`);
-      for (const item of w.stripItems ?? []) {
-        lines.push(`          - label: ${yamlStr(item.label)}`);
-        lines.push(`            value: ${yamlStr(item.value)}`);
-        lines.push(`            status: ${item.status}`);
-        if (item.binding?.source === 'home-assistant') {
-          lines.push(`            entity: ${item.binding.path}`);
-        } else if (item.binding) {
-          lines.push(
-            `            # binding: ${item.binding.source}:${item.binding.path} — not a Home Assistant entity`,
-          );
-        }
-      }
-      lines.push(`        show_clock: ${w.showClock ? 'true' : 'false'}`);
-    }
-    if (w.type === 'line-chart') {
-      // Line / Area Chart (Phase 7, §3.5): the range/area/min-max
-      // options and the series list, so nothing is silently dropped.
-      // HA has no native time-series card here — the graph card type
-      // above carries the series as entities where bound.
-      lines.push(`        line_chart:`);
-      lines.push(`          time_range: ${w.chartTimeRange ?? '24h'}`);
-      lines.push(`          show_area: ${w.chartShowArea !== false ? 'true' : 'false'}`);
-      lines.push(`          show_min_max: ${w.chartShowMinMax !== false ? 'true' : 'false'}`);
-      lines.push(`          series:`);
-      for (const s of w.chartSeries ?? []) {
-        lines.push(`            - label: ${yamlStr(s.label)}`);
-        lines.push(`              color: ${yamlStr(resolveColor(theme, s.color))}`);
-        if (s.binding?.source === 'home-assistant') {
-          lines.push(`              entity: ${s.binding.path}`);
-        } else if (s.binding) {
-          lines.push(
-            `              # binding: ${s.binding.source}:${s.binding.path} — not a Home Assistant entity; demo history is the fallback`,
-          );
-        }
-      }
-    }
-    if (w.code) {
-      lines.push(`        code: ${yamlStr(w.code)}`);
-    }
-    if (w.sound) {
-      lines.push(`        sound: ${yamlStr(w.sound)}`);
-    }
-    if (w.type === 'elbow') {
-      // LCARdS elbow config (Phase 2, §3.2): type/style/segment keys, so
-      // the new curve, gap and angle fields are not silently dropped.
-      const variant = w.corner ?? 'top-left';
-      const barH = w.elbowBarSize ?? 28;
-      const pilW = w.elbowPillarSize ?? 124;
-      const radii = resolveElbowRadii(pilW, barH, w.elbowOuterCurve, w.elbowInnerCurve);
-      const gap = w.elbowGap ?? 4;
-      lines.push(`        elbow:`);
-      lines.push(`          type: ${variant}`);
-      lines.push(`          style: ${w.elbowStyle ?? 'simple'}`);
-      if ((w.elbowStyle ?? 'simple') === 'segmented' && elbowSupportsSegmented(variant)) {
-        lines.push(`          segments:`);
-        lines.push(`            gap: ${gap}`);
-        lines.push(`            outer_segment:`);
-        lines.push(`              bar_width: ${pilW}`);
-        lines.push(`              bar_height: ${barH}`);
-        lines.push(`              outer_curve: ${radii.outer}`);
-        lines.push(`              inner_curve: ${radii.inner}`);
-        lines.push(`            inner_segment:`);
-        lines.push(`              bar_width: ${Math.max(8, Math.round(pilW / 3))}`);
-        lines.push(`              bar_height: ${Math.max(6, Math.round(barH / 2))}`);
-        lines.push(`              outer_curve: ${Math.max(0, radii.inner - gap)}`);
-      } else {
-        lines.push(`          segment:`);
-        lines.push(`            bar_width: ${pilW}`);
-        lines.push(`            bar_height: ${barH}`);
-        lines.push(`            outer_curve: ${radii.outer}`);
-        lines.push(`            inner_curve: ${radii.inner}`);
-        if (elbowIsDiagonalCap(variant)) {
-          lines.push(`            diagonal_angle: ${w.elbowDiagonalAngle ?? 45}`);
-        }
-      }
-    }
-    if (w.capStyle) {
-      lines.push(`        cap_style: ${w.capStyle}`);
-    }
-    if (w.imageUrl) {
-      lines.push(`        image: ${yamlStr(w.imageUrl)}`);
-    }
-    lines.push(`        color: ${yamlStr(colorHex)}`);
-    lines.push(`        view_layout:`);
-    lines.push(`          grid-column: "${w.col} / span ${w.colSpan}"`);
-    lines.push(`          grid-row: "${w.row} / span ${w.rowSpan}"`);
-    // Sub-grid offsets ride as a comment: the Home Assistant card only
-    // understands whole-cell placement, so the widget renders at the
-    // rect above and the eighths are preserved here, not dropped.
-    const subGrid = describeSubGridOffset(w);
-    if (subGrid) {
-      lines.push(`          # sub-grid: ${subGrid} (off the main grid)`);
-    }
-  }
-
-  return lines.join('\n');
-}
-
-export { LayoutImportError, parseLayoutDocument, parseLayoutJson } from './layoutSchema';

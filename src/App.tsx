@@ -42,14 +42,11 @@ const TemplatesModal = lazy(() =>
   import('./components/builder/TemplatesModal').then((m) => ({ default: m.TemplatesModal })),
 );
 import { getCatalogItem } from './data/catalog';
-import { LAYOUT_TEMPLATES } from './data/templates';
 import { LCARS_THEME_LIST, resolveTheme } from './data/themes';
 import {
   CanvasConfig,
   LcarsThemeId,
   LcarsWidget,
-  LayoutDocument,
-  LayoutStore,
   WidgetType,
 } from './types/lcars';
 import { alignRects, clampRect, createWidgetId, distributeRects, duplicateOffsetSlot, findOpenSlot, mergeRect, shiftRectEighths } from './utils/grid';
@@ -60,25 +57,7 @@ import {
   remapPastedGroupChildren,
 } from './utils/groups';
 import {APP_BUILD_LABEL, APP_BUILD_TITLE} from './utils/buildInfo';
-import {
-  hasExternalChange,
-  isFileSyncSupported,
-  pickLayoutFile,
-  readLinkedFile,
-  serializeLayout,
-  writeLinkedFile,
-  type LinkedFileHandle,
-} from './utils/fileSync';
-import {
-  createLayout,
-  deleteLayout,
-  duplicateLayout,
-  loadLayoutStore,
-  parseLayoutFileText,
-  renameLayout,
-  saveLayoutStore,
-} from './utils/layoutStore';
-import { LayoutImportError } from './utils/layoutSchema';
+import { isFileSyncSupported } from './utils/fileSync';
 import { LcarsTone, playLcarsTone } from './utils/sound';
 import {
   loadPanelPrefs,
@@ -92,29 +71,34 @@ import {
   type DataSourceMode,
   type DataSourceSettings,
 } from './utils/dataSources';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { useLinkedFileSync } from './hooks/useLinkedFileSync';
+import { useWorkspaceHistory } from './hooks/useWorkspaceHistory';
 import type { AlignMode, DistributeAxis } from './utils/grid';
 
 export default function App() {
-  // Named-layout store (§4.4) + undo/redo history kept in one atomic state
-  // so document mutations and history updates stay pure under StrictMode.
-  const [workspace, setWorkspace] = useState<{
-    store: LayoutStore;
-    past: LayoutDocument[];
-    future: LayoutDocument[];
-  }>(() => ({
-    store: loadLayoutStore(
-      JSON.parse(JSON.stringify(LAYOUT_TEMPLATES[0].document)) as LayoutDocument,
-    ),
-    past: [],
-    future: [],
-  }));
-  const { store, past, future } = workspace;
-  const doc: LayoutDocument =
-    store.layouts[store.activeName] ?? Object.values(store.layouts)[0];
-
   // Multi-select (§4.3). The Inspector shows the last-selected widget;
   // `selectedWidgets` is the full set. Kept in selection order.
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const clearSelection = useCallback(() => setSelectedIds([]), []);
+
+  const {
+    store,
+    doc,
+    past,
+    future,
+    updateDoc,
+    commitDocument,
+    handleUndo,
+    handleRedo,
+    handleSwitchLayout,
+    handleCreateLayout,
+    handleRenameLayout,
+    handleDuplicateLayout,
+    handleDeleteLayout,
+    handleLoadLayoutDocument,
+  } = useWorkspaceHistory(clearSelection);
+
   const selectedId = selectedIds.length > 0 ? selectedIds[selectedIds.length - 1] : null;
   const selectedWidget = doc.widgets.find((w) => w.id === selectedId) ?? null;
   const selectedWidgets = doc.widgets.filter((w) => selectedIds.includes(w.id));
@@ -168,19 +152,6 @@ export default function App() {
     saveDataSourceSettings(dataSources);
   }, [dataSources]);
 
-  // Linked file (§7.3, Phase 5): a `.lcars.json` opened with the File
-  // System Access API, watched for external changes (the MCP server
-  // writing it) and written back on explicit Save. Null when no file is
-  // linked, or the browser has no File System Access API.
-  const [linkedFile, setLinkedFile] = useState<{
-    handle: LinkedFileHandle;
-    name: string;
-    lastModified: number;
-  } | null>(null);
-  const [linkedFileChanged, setLinkedFileChanged] = useState(false);
-  const [linkedFileDirty, setLinkedFileDirty] = useState(false);
-  const [linkedFileError, setLinkedFileError] = useState<string | null>(null);
-  const lastSavedJsonRef = useRef<string | null>(null);
   const [draggingCatalogType, setDraggingCatalogType] = useState<WidgetType | null>(null);
   const [previousThemeBeforeAlert, setPreviousThemeBeforeAlert] = useState<LcarsThemeId>('classic');
 
@@ -190,74 +161,31 @@ export default function App() {
 
   const theme = resolveTheme(doc.config);
 
-  // Persist the whole store automatically (migration included).
-  useEffect(() => {
-    saveLayoutStore(store);
-  }, [store]);
-
   const triggerTone = useCallback(
     (tone: LcarsTone) => {
       playLcarsTone(tone, soundEnabled);
     },
-    [soundEnabled]
+    [soundEnabled],
   );
 
-  const updateDoc = useCallback(
-    (updater: (prev: LayoutDocument) => LayoutDocument, recordHistory = true) => {
-      setWorkspace((ws) => {
-        const prevDoc = ws.store.layouts[ws.store.activeName];
-        const nextDoc = updater(prevDoc);
-        return {
-          store: {
-            ...ws.store,
-            layouts: { ...ws.store.layouts, [ws.store.activeName]: nextDoc },
-          },
-          past: recordHistory ? [...ws.past.slice(-39), prevDoc] : ws.past,
-          future: recordHistory ? [] : ws.future,
-        };
-      });
-    },
-    [],
-  );
-
-  const commitDocument = useCallback(
-    (next: LayoutDocument, recordHistory = true) => {
-      updateDoc(() => next, recordHistory);
-    },
-    [updateDoc],
-  );
-
-  const handleUndo = useCallback(() => {
-    setWorkspace((ws) => {
-      if (ws.past.length === 0) return ws;
-      const current = ws.store.layouts[ws.store.activeName];
-      const previous = ws.past[ws.past.length - 1];
-      return {
-        store: {
-          ...ws.store,
-          layouts: { ...ws.store.layouts, [ws.store.activeName]: previous },
-        },
-        past: ws.past.slice(0, -1),
-        future: [current, ...ws.future.slice(0, 39)],
-      };
-    });
-  }, []);
-
-  const handleRedo = useCallback(() => {
-    setWorkspace((ws) => {
-      if (ws.future.length === 0) return ws;
-      const current = ws.store.layouts[ws.store.activeName];
-      const next = ws.future[0];
-      return {
-        store: {
-          ...ws.store,
-          layouts: { ...ws.store.layouts, [ws.store.activeName]: next },
-        },
-        past: [...ws.past.slice(-39), current],
-        future: ws.future.slice(1),
-      };
-    });
-  }, []);
+  const {
+    linkedFile,
+    linkedFileChanged,
+    setLinkedFileChanged,
+    linkedFileDirty,
+    linkedFileError,
+    setLinkedFileError,
+    handleLinkFile,
+    handleSaveLinkedFile,
+    handleReloadLinkedFile,
+    handleUnlinkFile,
+  } = useLinkedFileSync({
+    activeLayoutName: store.activeName,
+    doc,
+    commitDocument,
+    onClearSelection: clearSelection,
+    triggerTone,
+  });
 
   const handleUpdateConfig = useCallback(
     (patch: Partial<CanvasConfig>) => {
@@ -645,264 +573,12 @@ export default function App() {
     }
   }, [doc.config.themeId, previousThemeBeforeAlert, updateDoc]);
 
-  // --- Named layouts (§4.4) -------------------------------------------------
-
-  const handleSwitchLayout = useCallback((name: string) => {
-    setWorkspace((ws) => ({
-      store: ws.store.layouts[name] ? { ...ws.store, activeName: name } : ws.store,
-      past: [],
-      future: [],
-    }));
-    setSelectedIds([]);
-  }, []);
-
-  const handleCreateLayout = useCallback((name: string) => {
-    setWorkspace((ws) => ({
-      store: createLayout(ws.store, name, ws.store.layouts[ws.store.activeName]),
-      past: [],
-      future: [],
-    }));
-    setSelectedIds([]);
-  }, []);
-
-  const handleRenameLayout = useCallback((oldName: string, newName: string) => {
-    setWorkspace((ws) => ({
-      ...ws,
-      store: renameLayout(ws.store, oldName, newName),
-    }));
-  }, []);
-
-  const handleDuplicateLayout = useCallback((name: string) => {
-    setWorkspace((ws) => ({
-      store: duplicateLayout(ws.store, name),
-      past: [],
-      future: [],
-    }));
-    setSelectedIds([]);
-  }, []);
-
-  const handleDeleteLayout = useCallback((name: string) => {
-    setWorkspace((ws) => ({
-      store: deleteLayout(ws.store, name),
-      past: [],
-      future: [],
-    }));
-    setSelectedIds([]);
-  }, []);
-
-  const handleLoadLayoutDocument = useCallback((name: string, loaded: LayoutDocument) => {
-    setWorkspace((ws) => ({
-      store: createLayout(ws.store, name, loaded),
-      past: [],
-      future: [],
-    }));
-    setSelectedIds([]);
-  }, []);
-
-  // --- Linked file (§7.3, Phase 5) -----------------------------------------
-  // The link belongs to the active layout: switching layouts drops it
-  // (the file itself is untouched on disk).
-
-  useEffect(() => {
-    setLinkedFile(null);
-    setLinkedFileChanged(false);
-    setLinkedFileDirty(false);
-    setLinkedFileError(null);
-    lastSavedJsonRef.current = null;
-  }, [store.activeName]);
-
-  // Dirty tracking: the document differs from what the linked file holds.
-  useEffect(() => {
-    if (!linkedFile || lastSavedJsonRef.current === null) {
-      setLinkedFileDirty(false);
-      return;
-    }
-    setLinkedFileDirty(serializeLayout(doc) !== lastSavedJsonRef.current);
-  }, [doc, linkedFile]);
-
-  // Watch polling: ~1 s while the tab is focused. `FileSystemObserver`
-  // is still experimental, so polling `getFile().lastModified` is the
-  // mechanism the plan specifies. Never auto-reloads — the user may have
-  // unsaved edits, so an external change only raises the banner.
-  useEffect(() => {
-    if (!linkedFile) return;
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      void linkedFile.handle
-        .getFile()
-        .then((file) => {
-          if (hasExternalChange(linkedFile.lastModified, file.lastModified)) {
-            setLinkedFileChanged(true);
-          }
-        })
-        .catch(() => {
-          setLinkedFileError(
-            `Could not read the linked file "${linkedFile.name}" — it may have been moved or deleted.`,
-          );
-          setLinkedFile(null);
-        });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [linkedFile]);
-
-  const handleLinkFile = useCallback(async () => {
-    try {
-      const picked = await pickLayoutFile();
-      if (!picked) return; // picker unavailable or user cancelled
-      const text = await picked.file.text();
-      const loaded = parseLayoutFileText(text);
-      commitDocument(loaded);
-      setSelectedIds([]);
-      lastSavedJsonRef.current = text;
-      setLinkedFile({
-        handle: picked.handle,
-        name: picked.handle.name,
-        lastModified: picked.file.lastModified,
-      });
-      setLinkedFileChanged(false);
-      setLinkedFileError(null);
-      triggerTone('confirm');
-    } catch (err) {
-      if (err instanceof LayoutImportError) {
-        setLinkedFileError(
-          `Invalid layout file: ${err.issues.slice(0, 3).join('; ')}`,
-        );
-      } else {
-        setLinkedFileError('Could not open that file as a layout.');
-      }
-    }
-  }, [commitDocument, triggerTone]);
-
-  const handleSaveLinkedFile = useCallback(async () => {
-    if (!linkedFile) return;
-    try {
-      const text = serializeLayout(doc);
-      const lastModified = await writeLinkedFile(linkedFile.handle, text);
-      lastSavedJsonRef.current = text;
-      setLinkedFile({ ...linkedFile, lastModified });
-      setLinkedFileDirty(false);
-      setLinkedFileError(null);
-      triggerTone('confirm');
-    } catch {
-      setLinkedFileError(`Could not write to "${linkedFile.name}".`);
-    }
-  }, [linkedFile, doc, triggerTone]);
-
-  const handleReloadLinkedFile = useCallback(async () => {
-    if (!linkedFile) return;
-    try {
-      const { text, lastModified } = await readLinkedFile(linkedFile.handle);
-      const loaded = parseLayoutFileText(text);
-      commitDocument(loaded);
-      setSelectedIds([]);
-      lastSavedJsonRef.current = text;
-      setLinkedFile({ ...linkedFile, lastModified });
-      setLinkedFileChanged(false);
-      setLinkedFileError(null);
-      triggerTone('confirm');
-    } catch (err) {
-      if (err instanceof LayoutImportError) {
-        setLinkedFileError(
-          `The file on disk is no longer a valid layout: ${err.issues.slice(0, 3).join('; ')}`,
-        );
-      } else {
-        setLinkedFileError(`Could not read "${linkedFile.name}".`);
-      }
-    }
-  }, [linkedFile, commitDocument, triggerTone]);
-
-  const handleUnlinkFile = useCallback(() => {
-    setLinkedFile(null);
-    setLinkedFileChanged(false);
-    setLinkedFileDirty(false);
-    setLinkedFileError(null);
-    lastSavedJsonRef.current = null;
-  }, []);
-
-  // Global keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isEditingText =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable);
-
-      if (isEditingText) return;
-
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) {
-          handleRedo();
-        } else {
-          handleUndo();
-        }
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'c' && selectedIds.length > 0 && !isPreview) {
-        e.preventDefault();
-        void handleCopyWidgets(selectedIds);
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'v' && !isPreview) {
-        e.preventDefault();
-        void handlePasteWidgets();
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'a' && !isPreview) {
-        e.preventDefault();
-        setSelectedIds(doc.widgets.map((w) => w.id));
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'd' && selectedIds.length > 0 && !isPreview) {
-        e.preventDefault();
-        handleDuplicateWidgets(selectedIds);
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'g' && selectedIds.length > 1 && !isPreview) {
-        // Group the selection (mini-plan Phase 3). The handler itself
-        // refuses selections that can't group (a group, or an
-        // already-grouped widget), so this is a no-op there.
-        e.preventDefault();
-        handleGroupWidgets(selectedIds);
-        return;
-      }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0 && !isPreview) {
-        e.preventDefault();
-        handleDeleteWidgets(selectedIds);
-        return;
-      }
-      if (e.key === 'Escape') {
-        setSelectedIds([]);
-        return;
-      }
-
-      if (selectedWidgets.length > 0 && !isPreview) {
-        if (e.key === 'ArrowLeft') {
-          e.preventDefault();
-          handleMoveWidgets(selectedIds, -1, 0);
-        } else if (e.key === 'ArrowRight') {
-          e.preventDefault();
-          handleMoveWidgets(selectedIds, 1, 0);
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          handleMoveWidgets(selectedIds, 0, -1);
-        } else if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          handleMoveWidgets(selectedIds, 0, 1);
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
+  useKeyboardShortcuts({
+    doc,
     selectedIds,
     selectedWidgets,
     isPreview,
+    setSelectedIds,
     handleUndo,
     handleRedo,
     handleDuplicateWidgets,
@@ -911,8 +587,7 @@ export default function App() {
     handleCopyWidgets,
     handlePasteWidgets,
     handleMoveWidgets,
-    doc,
-  ]);
+  });
 
   const snapOn = doc.config.snapToGrid !== false;
 
