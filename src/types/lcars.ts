@@ -67,6 +67,32 @@ export type WidgetType =
   | 'line-chart';
 
 /**
+ * OpenSolarPi render hint (Phase 8, §6.2). Attached per widget by the
+ * OpenSolarPi export so the renderer on the other side knows what to do
+ * with the widget. It is export metadata, not layout: the Studio never
+ * edits it, and it is recomputed from the widget type on every export.
+ *
+ * - `component`: a real OpenSolarPi PWA component renders this widget.
+ *   The component names are the ones that exist in the PWA today
+ *   (`web/src/lib/components/`); the plan's §6.2 examples (`MetricCard`,
+ *   `PowerFlowDiagram`) do not exist and are never used here.
+ * - `chrome`: pure LCARS frame decoration — the renderer's theme draws
+ *   it, no component is involved, and it is not a warning.
+ * - `unmapped`: no OpenSolarPi component renders this widget yet. The
+ *   export still includes the widget (never silently dropped); the
+ *   Export modal lists it as a warning with the reason.
+ */
+export type OpenSolarPiRenderHint =
+  | {
+      kind: 'component';
+      target: 'pwa';
+      component: string;
+      note?: string;
+    }
+  | { kind: 'chrome'; note: string }
+  | { kind: 'unmapped'; reason: string };
+
+/**
  * Elbow variant (Phase 2, §3.2). The `corner` field holds the full LCARdS
  * elbow type set: the four corners, the two contained bars (mirrored
  * elbows at both ends), the two open bars (plain horizontal bar, no arms)
@@ -547,6 +573,13 @@ export interface LcarsWidget {
   lineHeight?: number;
   fontWeight?: 400 | 600 | 700;
   letterSpacing?: number; // px
+
+  /**
+   * OpenSolarPi render hint (Phase 8, §6.2). Export metadata, attached
+   * by `exportToOpenSolarPi` and recomputed on every export — never
+   * edited in the Inspector and never MCP-patchable.
+   */
+  renderHint?: OpenSolarPiRenderHint;
 }
 
 /** A user-defined theme (Phase 4, §4.5). Same shape as a built-in
@@ -594,6 +627,13 @@ export interface CanvasConfig {
 export interface LayoutDocument {
   /** Schema version. Absent (or 1) = v1; 2 = v2. See src/utils/layoutSchema.ts. */
   version?: 1 | 2;
+  /**
+   * Export target marker (Phase 8, §6.2). Only present on documents
+   * produced by the OpenSolarPi export; a plain save has no target.
+   * The OpenSolarPi renderer uses it to confirm the document is meant
+   * for it before rendering.
+   */
+  target?: 'opensolarpi';
   config: CanvasConfig;
   widgets: LcarsWidget[];
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveColor } from '../../data/themes';
 import { CapStyle, LcarsThemePalette, LcarsWidget, WidgetBinding } from '../../types/lcars';
 import { LcarsTone } from '../../utils/sound';
+import { starfleetEmblemUrl } from '../../utils/assets';
 import {
   DEMO_SNAPSHOT,
   knownPathForBinding,
@@ -3223,7 +3224,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               style={{ border: `2px solid ${secondary}` }}
             >
               <img
-                src={widget.imageUrl || '/assets/aistudio/sfcmd_6af63a7a.png'}
+                src={widget.imageUrl || starfleetEmblemUrl()}
                 alt={widget.label}
                 referrerPolicy="no-referrer"
                 className="max-w-full max-h-full object-contain"
@@ -3268,7 +3269,7 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
           }}
         >
           <img
-            src={widget.imageUrl || '/assets/aistudio/sfcmd_6af63a7a.png'}
+            src={widget.imageUrl || starfleetEmblemUrl()}
             alt="Starfleet Command Emblem"
             referrerPolicy="no-referrer"
             className="h-[52%] max-h-[110px] w-auto object-contain mb-1.5"

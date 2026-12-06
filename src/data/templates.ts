@@ -1,7 +1,8 @@
 import { LayoutTemplate } from '../types/lcars';
+import { starfleetEmblemUrl } from '../utils/assets';
 import { powerFlowPresetEdges, powerFlowPresetNodes } from '../utils/powerFlow';
 
-const STARFLEET_EMBLEM = '/assets/aistudio/sfcmd_6af63a7a.png';
+const STARFLEET_EMBLEM = starfleetEmblemUrl();
 
 export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
   {

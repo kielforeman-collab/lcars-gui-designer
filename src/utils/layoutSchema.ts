@@ -311,6 +311,21 @@ const lineChartSeriesSchema = z.object({
   binding: bindingSchema.optional(),
 });
 
+// OpenSolarPi render hint (Phase 8, §6.2). Export metadata attached by
+// `exportToOpenSolarPi` — see src/utils/openSolarPiExport.ts for the
+// mapping table. Optional and additive: a plain save has no renderHint,
+// and an OpenSolarPi export re-imported here keeps its hints.
+const openSolarPiRenderHintSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('component'),
+    target: z.literal('pwa'),
+    component: z.string().min(1),
+    note: z.string().optional(),
+  }),
+  z.object({ kind: z.literal('chrome'), note: z.string() }),
+  z.object({ kind: z.literal('unmapped'), reason: z.string() }),
+]);
+
 const widgetSchema = z.object({
   id: z.string().min(1),
   type: widgetTypeSchema,
@@ -475,6 +490,9 @@ const widgetSchema = z.object({
   lineHeight: z.number().min(0.5).max(3).optional(),
   fontWeight: z.union([z.literal(400), z.literal(600), z.literal(700)]).optional(),
   letterSpacing: z.number().min(-5).max(50).optional(),
+
+  // OpenSolarPi render hint (Phase 8, §6.2). Export metadata only.
+  renderHint: openSolarPiRenderHintSchema.optional(),
 });
 
 const typeScaleSchema = z.object({
@@ -500,6 +518,9 @@ const layoutVersionSchema = z.union([z.literal(1), z.literal(2)]).optional();
 
 export const layoutDocumentSchema = z.object({
   version: layoutVersionSchema,
+  // Export target marker (Phase 8, §6.2). Only present on documents
+  // produced by the OpenSolarPi export; a plain save has no target.
+  target: z.literal('opensolarpi').optional(),
   config: canvasConfigSchema,
   widgets: z.array(widgetSchema),
 });

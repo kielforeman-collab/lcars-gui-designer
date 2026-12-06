@@ -32,6 +32,12 @@ const commitSha = resolveCommitSha();
 
 export default defineConfig(() => {
   return {
+    // Subpath hosting (Phase 8, §6.3): OpenSolarPi's daemon serves the
+    // built bundle under /designer, so asset URLs must be relative by
+    // default. VITE_BASE overrides it (e.g. '/designer/' for an
+    // absolute subpath, '/' for the old root behaviour). Relative base
+    // also works served from the site root on Vercel.
+    base: process.env.VITE_BASE ?? './',
     define: {
       __APP_VERSION__: JSON.stringify(appVersion),
       __APP_COMMIT_FULL__: JSON.stringify(commitSha),
