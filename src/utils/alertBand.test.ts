@@ -10,6 +10,7 @@ import {
   bandCycleMs,
   bandDashDelayMs,
   bandDashHeight,
+  bandEffectiveGrow,
   bandEmblemSize,
   bandLayout,
 } from './alertBand';
@@ -119,10 +120,43 @@ describe('Alert band geometry (LCARdS)', () => {
     expect(tooNarrow.emblemX).toBe(0);
   });
 
-  it('dash height is a short rect, clamped to 8–16 px', () => {
-    expect(bandDashHeight(44)).toBeCloseTo(13.2, 5);
-    expect(bandDashHeight(20)).toBe(8);
-    expect(bandDashHeight(200)).toBe(16);
+  it('dash height is ~4× the old rule, capped at the row (max 64 px)', () => {
+    // Tall rows: exactly 4× the old 16 px cap.
+    expect(bandDashHeight(100)).toBe(64);
+    expect(bandDashHeight(200)).toBe(64);
+    // Short rows: the dash fills the row.
+    expect(bandDashHeight(44)).toBe(44);
+    expect(bandDashHeight(50)).toBe(50);
+    expect(bandDashHeight(20)).toBe(20);
+  });
+
+  it('new dash height is ~4× the old height', () => {
+    const old = (rowH: number) => Math.min(16, Math.max(8, rowH * 0.3));
+    for (const rowH of [100, 200]) {
+      expect(bandDashHeight(rowH) / old(rowH)).toBeCloseTo(4, 5);
+    }
+    // In a 1-row band the row cap binds: 44 / 13.2 ≈ 3.33×.
+    expect(bandDashHeight(44) / old(44)).toBeCloseTo(3.33, 1);
+  });
+
+  it('dash height never exceeds its row', () => {
+    for (const rowH of [8, 12, 20, 30, 44, 50, 52, 60, 100, 200, 400]) {
+      expect(bandDashHeight(rowH)).toBeLessThanOrEqual(rowH);
+    }
+  });
+
+  it('effective grow caps the swell so the swollen dash fits the row', () => {
+    // 1-row band: the dash already fills the row, so no swell.
+    expect(bandEffectiveGrow(2, 44, 44)).toBe(1);
+    expect(bandEffectiveGrow(4, 44, 44)).toBe(1);
+    // Tall row: grow 2 fits under the cap.
+    expect(bandEffectiveGrow(2, 64, 200)).toBe(2);
+    // Tall row, grow 4: capped at 200/64.
+    expect(bandEffectiveGrow(4, 64, 200)).toBeCloseTo(3.125, 5);
+    // Unset grow defaults to 2, then caps.
+    expect(bandEffectiveGrow(undefined, 64, 100)).toBeCloseTo(1.5625, 5);
+    // Degenerate rows fall back to the plain grow.
+    expect(bandEffectiveGrow(2, 0, 44)).toBe(2);
   });
 
   it('emblem keeps the 100:73.49 aspect and never exceeds the cell', () => {
@@ -222,7 +256,9 @@ describe('Alert band exports', () => {
     const html = exportToStandaloneHtml(bandDoc());
     expect(html).toContain('lcars-alert-band-dash');
     expect(html).toContain('@keyframes lcars-alert-band-sweep');
-    expect(html).toContain('--band-grow:2;');
+    // The 1-row labelled band's dash fills its row, so the grow
+    // caps to 1 (the widget still asks for 2×).
+    expect(html).toContain('--band-grow:1;');
     // The emblem is nested in the middle of the band.
     expect(html).toContain('lcars-alert-bar');
     // A symbol widget exports no band dash rects (the shared style
@@ -263,10 +299,11 @@ describe('Alert band exports', () => {
     // Same travelling flash: per-dash delays and the 2000 ms cycle.
     expect(html).toContain('--band-delay:0ms;');
     expect(html).toContain('--band-cycle:2000ms;');
-    // The default (no style field) is sweep, with grow.
+    // The default (no style field) is sweep, with grow — capped to 1
+    // here because the 1-row band's dash already fills its row.
     const sweepHtml = exportToStandaloneHtml(bandDoc());
     expect(sweepHtml).toContain('class="lcars-alert-band-dash"');
-    expect(sweepHtml).toContain('--band-grow:2;');
+    expect(sweepHtml).toContain('--band-grow:1;');
   });
 
   it('YAML export carries display and grow explicitly', () => {
