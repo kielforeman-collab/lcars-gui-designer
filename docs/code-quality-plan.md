@@ -20,14 +20,10 @@
 - Cleaned up 9 dead imports/variables surfaced by `oxlint` across `layoutStore.ts`, `groups.test.ts`, `LcarsWidgetRenderer.tsx`, `CanvasStage.tsx`, and `InspectorSidebar.tsx`.
 - Ran `npm audit fix` in `mcp-server/` (now 0 vulnerabilities).
 
-### 2. Bundle Code-Splitting (Effort: S — ~0.5 day)
-- Root `dist/assets/index-*.js` is currently **740.68 kB** (above Vite's 500 kB chunk warning).
-- Lazy-load modals that are closed on initial render using `React.lazy` + `<Suspense>`:
-  - `ExportModal` (and dynamic-import `src/utils/exporters.ts` / `openSolarPiExport.ts` on modal open)
-  - `TemplatesModal`
-  - `LayoutsModal`
-  - `DataSourceModal`
-- **Done means:** `npm run build` produces zero chunk-size warnings and initial JS drops below 450 kB.
+### 2. Bundle Code-Splitting — **DONE**
+- Lazy-loaded `ExportModal` (which pulls in `exporters.ts` and `openSolarPiExport.ts`), `TemplatesModal`, `LayoutsModal`, and `DataSourceModal` via `React.lazy` + `<Suspense>` in `src/App.tsx`.
+- Configured Vite 8 / Rolldown vendor chunk splitting (`vendor-react`, `vendor-zod`, `vendor-icons`) in `vite.config.ts`.
+- **Result:** Zero Vite chunk-size warnings; main `index-*.js` dropped from **740.79 kB (197.61 kB gzip)** to **331.77 kB (79.78 kB gzip)**, with `ExportModal` (**78.09 kB**), `LayoutsModal` (**9.02 kB**), `DataSourceModal` (**6.53 kB**), and `TemplatesModal` (**2.45 kB**) loaded on demand.
 
 ### 3. Home Assistant WebSocket Resilience (Effort: S — ~0.5 day)
 - In `src/utils/dataSources.ts` (`HomeAssistantClient`):

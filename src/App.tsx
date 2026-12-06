@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -26,12 +26,21 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { CanvasStage } from './components/builder/CanvasStage';
-import { DataSourceModal } from './components/builder/DataSourceModal';
-import { ExportModal } from './components/builder/ExportModal';
 import { InspectorSidebar } from './components/builder/InspectorSidebar';
-import { LayoutsModal } from './components/builder/LayoutsModal';
 import { PaletteSidebar } from './components/builder/PaletteSidebar';
-import { TemplatesModal } from './components/builder/TemplatesModal';
+
+const DataSourceModal = lazy(() =>
+  import('./components/builder/DataSourceModal').then((m) => ({ default: m.DataSourceModal })),
+);
+const ExportModal = lazy(() =>
+  import('./components/builder/ExportModal').then((m) => ({ default: m.ExportModal })),
+);
+const LayoutsModal = lazy(() =>
+  import('./components/builder/LayoutsModal').then((m) => ({ default: m.LayoutsModal })),
+);
+const TemplatesModal = lazy(() =>
+  import('./components/builder/TemplatesModal').then((m) => ({ default: m.TemplatesModal })),
+);
 import { getCatalogItem } from './data/catalog';
 import { LAYOUT_TEMPLATES } from './data/templates';
 import { LCARS_THEME_LIST, resolveTheme } from './data/themes';
@@ -1504,58 +1513,60 @@ export default function App() {
         )}
       </div>
 
-      {showDataSources && (
-        <DataSourceModal
-          settings={dataSources}
-          onChange={setDataSources}
-          onClose={() => setShowDataSources(false)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {showDataSources && (
+          <DataSourceModal
+            settings={dataSources}
+            onChange={setDataSources}
+            onClose={() => setShowDataSources(false)}
+          />
+        )}
 
-      {showExport && (
-        <ExportModal
-          document={doc}
-          onClose={() => setShowExport(false)}
-          onImportDocument={(imported) => {
-            commitDocument(imported);
-            setSelectedIds([]);
-            triggerTone('confirm');
-          }}
-        />
-      )}
+        {showExport && (
+          <ExportModal
+            document={doc}
+            onClose={() => setShowExport(false)}
+            onImportDocument={(imported) => {
+              commitDocument(imported);
+              setSelectedIds([]);
+              triggerTone('confirm');
+            }}
+          />
+        )}
 
-      {showTemplates && (
-        <TemplatesModal
-          onClose={() => setShowTemplates(false)}
-          onSelectTemplate={(tplDoc) => {
-            commitDocument(tplDoc);
-            setSelectedIds([]);
-            triggerTone('confirm');
-          }}
-        />
-      )}
+        {showTemplates && (
+          <TemplatesModal
+            onClose={() => setShowTemplates(false)}
+            onSelectTemplate={(tplDoc) => {
+              commitDocument(tplDoc);
+              setSelectedIds([]);
+              triggerTone('confirm');
+            }}
+          />
+        )}
 
-      {showLayouts && (
-        <LayoutsModal
-          store={store}
-          onClose={() => setShowLayouts(false)}
-          onSwitchLayout={handleSwitchLayout}
-          onCreateLayout={handleCreateLayout}
-          onRenameLayout={handleRenameLayout}
-          onDuplicateLayout={handleDuplicateLayout}
-          onDeleteLayout={handleDeleteLayout}
-          onLoadLayoutDocument={handleLoadLayoutDocument}
-          onPlayTone={triggerTone}
-          linkedFile={linkedFile}
-          fileSyncSupported={isFileSyncSupported()}
-          linkedFileDirty={linkedFileDirty}
-          linkedFileChanged={linkedFileChanged}
-          onLinkFile={() => void handleLinkFile()}
-          onSaveLinkedFile={() => void handleSaveLinkedFile()}
-          onReloadLinkedFile={() => void handleReloadLinkedFile()}
-          onUnlinkFile={handleUnlinkFile}
-        />
-      )}
+        {showLayouts && (
+          <LayoutsModal
+            store={store}
+            onClose={() => setShowLayouts(false)}
+            onSwitchLayout={handleSwitchLayout}
+            onCreateLayout={handleCreateLayout}
+            onRenameLayout={handleRenameLayout}
+            onDuplicateLayout={handleDuplicateLayout}
+            onDeleteLayout={handleDeleteLayout}
+            onLoadLayoutDocument={handleLoadLayoutDocument}
+            onPlayTone={triggerTone}
+            linkedFile={linkedFile}
+            fileSyncSupported={isFileSyncSupported()}
+            linkedFileDirty={linkedFileDirty}
+            linkedFileChanged={linkedFileChanged}
+            onLinkFile={() => void handleLinkFile()}
+            onSaveLinkedFile={() => void handleSaveLinkedFile()}
+            onReloadLinkedFile={() => void handleReloadLinkedFile()}
+            onUnlinkFile={handleUnlinkFile}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
