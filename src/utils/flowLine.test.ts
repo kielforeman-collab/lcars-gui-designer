@@ -504,6 +504,20 @@ describe('flow-line exporters', () => {
     expect(html).not.toContain('fl-arrow-solar-line');
   });
 
+  it('keeps the 14 px arrowhead on a thin line', () => {
+    // 4820 W, zero extra → 6.8 px line, below the 9 px nominal width.
+    const html = exportToStandaloneHtml(flowLineDoc());
+    expect(html).toContain('markerWidth="14"');
+  });
+
+  it('scales the arrowhead with the line width at +32 px extra', () => {
+    // 4820 W, +32 extra → 38.8 px line → 14 + 3·(38.8 − 9) = 103 px arrow.
+    const doc = flowLineDoc();
+    doc.widgets[2].flowLineWidthExtra = 32;
+    const html = exportToStandaloneHtml(doc);
+    expect(html).toContain('markerWidth="103"');
+  });
+
   it('emits a flow_line block in YAML with endpoints, faces and settings', () => {
     const doc = flowLineDoc();
     const line = doc.widgets[2];

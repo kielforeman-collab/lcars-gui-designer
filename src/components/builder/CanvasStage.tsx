@@ -9,6 +9,7 @@ import {
   WidgetType,
 } from '../../types/lcars';
 import {
+  flowArrowSize,
   flowLineColors,
   flowLineDuration,
   flowLineLabelText,
@@ -597,6 +598,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       labelAnchor: 'start' | 'end';
       labelSize: number;
       width: number;
+      arrowSize: number;
       duration: number | null;
       idle: boolean;
       baseColor: string;
@@ -623,6 +625,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           labelAnchor: 'start',
           labelSize: 12,
           width: 3,
+          arrowSize: flowArrowSize(3),
           duration: null,
           idle: true,
           baseColor: '',
@@ -671,6 +674,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       const colors = flowLineColors(line, visibleWidgets);
       const idle = watts < 50;
       const duration = flowLineDuration(line, watts);
+      const width = flowLineWidth(line, watts);
       out.push({
         widget: line,
         d: laid.d,
@@ -679,7 +683,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         labelY: laid.labelY,
         labelAnchor: laid.labelAnchor,
         labelSize,
-        width: flowLineWidth(line, watts),
+        width,
+        // The arrowhead scales with the line: a fixed 14 px marker is
+        // swallowed whole by the round cap once the line passes ~20 px.
+        arrowSize: flowArrowSize(width),
         duration,
         idle,
         baseColor: resolveColor(theme, colors.base),
@@ -1185,8 +1192,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       viewBox="0 0 14 14"
                       refX="11"
                       refY="7"
-                      markerWidth="14"
-                      markerHeight="14"
+                      markerWidth={l.arrowSize}
+                      markerHeight={l.arrowSize}
                       markerUnits="userSpaceOnUse"
                       orient="auto-start-reverse"
                     >

@@ -344,6 +344,28 @@ export function flowEdgeWidth(watts: number, extraPx = 0): number {
 }
 
 /**
+ * Arrowhead size in px for a line of `width` px. The markers are fixed
+ * 14×14 `userSpaceOnUse` triangles anchored with refX 11/14 of the way
+ * along, and the line ends in a round cap — a disc of radius width/2
+ * around the path end. While the width extra capped at +4 px the
+ * thickest line was 13 px, so the 14 px arrow still poked out; at the
+ * new +32 px cap a line can be 41 px wide, and the whole triangle
+ * (11 px behind the end, 3 px beyond it) sits inside the 20.5 px cap
+ * disc. Same fill colour as the stroke, so the arrow vanishes into
+ * the cap.
+ *
+ * The arrow therefore scales with the line: 14 px at the nominal 9 px
+ * line (reference power, zero extra — thin lines don't change), then
+ * +3 px for every extra px of line width. That keeps the arrow wider
+ * than the line at every width, and above ~20 px the tip pokes out
+ * past the cap too: the tip overhang is 3/14 of the size, and
+ * 3/14·(14 + 3·(w − 9)) > w/2 exactly when w > 19.5.
+ */
+export function flowArrowSize(width: number): number {
+  return Math.round(14 + 3 * Math.max(0, width - 9));
+}
+
+/**
  * Dash-animation cycle in seconds for a flow of `watts`. Faster flow =
  * shorter cycle (0.6 s at reference power), slower flow = longer cycle
  * (up to 1.5 s). Idle flows do not animate at all. The curve is
