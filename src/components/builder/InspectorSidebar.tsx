@@ -40,6 +40,8 @@ import {
   CanvasConfig,
   CapStyle,
   CustomTheme,
+  DpadSegment,
+  DpadSegmentId,
   ElbowCorner,
   LcarsColorToken,
   LcarsThemeId,
@@ -61,6 +63,11 @@ import {
   knownPathsForSource,
 } from '../../utils/bindings';
 import { AlignMode, DistributeAxis, describeSubGridOffset, isOffMainGrid } from '../../utils/grid';
+import {
+  DPAD_SEGMENT_IDS,
+  DPAD_SEGMENT_NAMES,
+  resolveDpadSegments,
+} from '../../utils/dpad';
 import {
   canGroupSelection,
   groupChildren,
@@ -1453,6 +1460,169 @@ const PowerNodeSection: React.FC<{
         (next) => update({ powerNodeShowGraph: next }),
         'Renders the widget\u2019s Bars as little rows. No bars, no graph — a graph is never invented data.',
       )}
+    </div>
+  );
+};
+
+/**
+ * D-pad section (borrowed from LCARdS — see src/utils/dpad.ts). Nine
+ * fixed segments, one row each: label, active/inactive colours, demo
+ * state, tap-action name, and a per-segment data binding (the same
+ * Link2 expand pattern as the status-list rows). The Studio has no
+ * runtime actions — the tap action is stored for the YAML export and
+ * never executed here.
+ */
+const DpadSection: React.FC<{
+  w: LcarsWidget;
+  theme: LcarsThemePalette;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+}> = ({ w, theme, update }) => {
+  const [bindingRow, setBindingRow] = useState<string | null>(null);
+  const segments = resolveDpadSegments(w.dpadSegments);
+  const patchSegment = (
+    id: DpadSegmentId,
+    patch: Partial<DpadSegment>,
+    recordHistory = true,
+  ) => {
+    const next = segments.map((s) => (s.id === id ? { ...s, ...patch } : s));
+    update({ dpadSegments: next }, recordHistory);
+  };
+  const selectCls =
+    'bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]';
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-[#222632]">
+      <span className="block text-[11px] font-medium text-neutral-400">
+        D-Pad Segments
+      </span>
+      <p className="text-[11px] text-neutral-500 leading-relaxed -mt-1">
+        Nine fixed segments. A segment lights up from its binding
+        (&ldquo;on&rdquo; / non-zero = active) or its demo Active flag
+        when unbound. Tap actions are stored for the YAML export — the
+        Studio never runs them.
+      </p>
+
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Show segment labels</span>
+        <input
+          type="checkbox"
+          checked={w.dpadShowLabels !== false}
+          onChange={(e) => update({ dpadShowLabels: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+
+      <div className="space-y-2">
+        {DPAD_SEGMENT_IDS.map((id) => {
+          const seg = segments.find((s) => s.id === id)!;
+          return (
+            <div key={id} className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <span className="w-[74px] shrink-0 text-[11px] text-neutral-400 truncate">
+                  {DPAD_SEGMENT_NAMES[id]}
+                </span>
+                <input
+                  type="text"
+                  value={seg.label}
+                  onChange={(e) =>
+                    patchSegment(id, { label: e.target.value }, false)
+                  }
+                  title="Segment label (drawn inside the segment)"
+                  className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs"
+                />
+                <button
+                  type="button"
+                  title={seg.binding ? 'Edit data binding' : 'Bind to live data'}
+                  onClick={() =>
+                    setBindingRow(bindingRow === id ? null : id)
+                  }
+                  className={`p-1 shrink-0 ${
+                    seg.binding ? 'text-[#FF9900]' : 'text-neutral-500 hover:text-neutral-200'
+                  }`}
+                >
+                  <Link2 className="w-3 h-3" />
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 pl-[82px]">
+                <label className="flex items-center gap-1 text-[11px] text-neutral-500">
+                  Active
+                  <select
+                    value={seg.color ?? ''}
+                    onChange={(e) =>
+                      patchSegment(id, {
+                        color: (e.target.value || undefined) as DpadSegment['color'],
+                      })
+                    }
+                    title="Fill when the segment is active (blank = widget colour)"
+                    className={selectCls}
+                  >
+                    <option value="">Widget</option>
+                    {COLOR_TOKENS.map((tok) => (
+                      <option key={tok} value={tok}>
+                        {theme.colorLabels[tok]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1 text-[11px] text-neutral-500">
+                  Inactive
+                  <select
+                    value={seg.inactiveColor ?? ''}
+                    onChange={(e) =>
+                      patchSegment(id, {
+                        inactiveColor: (e.target.value || undefined) as DpadSegment['inactiveColor'],
+                      })
+                    }
+                    title="Fill when the segment is inactive (blank = muted)"
+                    className={selectCls}
+                  >
+                    <option value="">Muted</option>
+                    {COLOR_TOKENS.map((tok) => (
+                      <option key={tok} value={tok}>
+                        {theme.colorLabels[tok]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label
+                  className="flex items-center gap-1 text-[11px] text-neutral-400 cursor-pointer ml-auto"
+                  title="Demo state when the segment has no binding"
+                >
+                  <input
+                    type="checkbox"
+                    checked={seg.active ?? false}
+                    onChange={(e) => patchSegment(id, { active: e.target.checked })}
+                    className="accent-[#FF9900]"
+                  />
+                  Active
+                </label>
+              </div>
+              {bindingRow === id && (
+                <div className="pl-[82px] space-y-1.5">
+                  <BindingSection
+                    binding={seg.binding}
+                    onChange={(next) => patchSegment(id, { binding: next })}
+                  />
+                  <label className="block">
+                    <span className="block text-[11px] text-neutral-400 mb-1">
+                      Tap action (stored for export — not run here)
+                    </span>
+                    <input
+                      type="text"
+                      value={seg.action ?? ''}
+                      onChange={(e) =>
+                        patchSegment(id, { action: e.target.value || undefined }, false)
+                      }
+                      placeholder="media_player.volume_up"
+                      className="w-full bg-[#0A0C10] border border-[#252A36] rounded px-2 py-1 text-xs font-code"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };
@@ -3043,6 +3213,11 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         {/* Generic power node */}
         {w.type === 'power-node' && (
           <PowerNodeSection w={w} update={update} />
+        )}
+
+        {/* D-pad */}
+        {w.type === 'dpad' && (
+          <DpadSection w={w} theme={theme} update={update} />
         )}
 
         {/* Flow line */}

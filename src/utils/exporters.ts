@@ -38,6 +38,13 @@ import {
 import { describeSubGridOffset } from './grid';
 import { groupChildren, groupFrameRect } from './groups';
 import {
+  DPAD_VIEWBOX,
+  dpadLabelFontUnits,
+  dpadSvgInner,
+  dpadSvgPx,
+  resolveDpadSegments,
+} from './dpad';
+import {
   ResolvedTypography,
   resolveTypography,
   zoneFillFontSize,
@@ -736,6 +743,35 @@ ${footerHtml}
     </div>`;
     }
 
+    case 'dpad': {
+      // D-pad (borrowed from LCARdS — see src/utils/dpad.ts): a static
+      // snapshot of the pad — the nine segment paths with their demo
+      // fills, the decorative lines, and the segment labels. Each
+      // segment's live binding rides on its path as a data-binding
+      // attribute, like the power-flow nodes'.
+      const segments = resolveDpadSegments(w.dpadSegments);
+      const rect = exportWidgetRect(w, doc);
+      const cellW = rect.x1 - rect.x0;
+      const cellH = rect.y1 - rect.y0;
+      const captionH = w.label ? Math.round(t.sublabel * 1.6) + 4 : 0;
+      const svgPx = dpadSvgPx(cellW, cellH, captionH);
+      const showLabels = w.dpadShowLabels !== false;
+      const rendered = segments.map((seg) => ({
+        id: seg.id,
+        fill: seg.active
+          ? resolveColor(theme, seg.color ?? w.color)
+          : resolveColor(theme, seg.inactiveColor ?? 'muted'),
+        label: seg.label,
+        fontUnits: dpadLabelFontUnits(seg.label, seg.id, t.label, svgPx),
+        opacity: 1,
+        bindingAttr: bindingAttr(seg.binding),
+      }));
+      return `    <div class="lcars-dpad" style="${posStyle}display:flex;flex-direction:column;align-items:center;justify-content:center;">
+      <svg width="${svgPx}" height="${svgPx}" viewBox="0 0 ${DPAD_VIEWBOX} ${DPAD_VIEWBOX}" role="img" aria-label="${escapeHtml(w.label || 'D-pad')}">${dpadSvgInner(rendered, { showLabels, textOnBlock: theme.textOnBlock, background: theme.background })}</svg>
+      ${w.label ? `<div style="color:${color};font-family:Antonio,sans-serif;font-weight:700;${typoCss(t, t.sublabel)}">${escapeHtml(w.label)}</div>` : ''}
+    </div>`;
+    }
+
     case 'flow-line': {
       // Flow line (mini-plan Phase 2): same route math as the canvas
       // overlay, rendered as an absolutely positioned SVG spanning the
@@ -1184,7 +1220,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         ? 'custom:lcards-elbow'
         : w.type === 'bar' || w.type === 'text-bar' || w.type === 'bar-panel'
         ? 'custom:lcards-bar'
-        : w.type === 'button' || w.type === 'flatside-button' || w.type === 'button-group'
+        : w.type === 'button' || w.type === 'flatside-button' || w.type === 'button-group' || w.type === 'dpad'
         ? 'custom:lcards-button'
         : w.type === 'keypad'
         ? 'custom:lcards-keypad'
@@ -1305,6 +1341,39 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         lines.push(`          show_state: ${w.powerNodeShowState ? 'true' : 'false'}`);
       }
       if (w.hiddenStrings?.length) lines.push(`          hidden_strings: [${w.hiddenStrings.join(', ')}]`);
+    }
+    if (w.type === 'dpad') {
+      // D-pad (borrowed from LCARdS — see src/utils/dpad.ts): LCARdS
+      // has a real dpad component (`custom:lcards-button`,
+      // `component: dpad`), so this maps onto it directly. A segment's
+      // Home Assistant binding is its entity; other sources are
+      // comments. The tap action is a comment too — the Studio stores
+      // the name, it never runs it, so wire it up in HA.
+      lines.push(`        component: dpad`);
+      lines.push(`        dpad:`);
+      if (w.dpadShowLabels != null) {
+        lines.push(`          show_labels: ${w.dpadShowLabels ? 'true' : 'false'}`);
+      }
+      lines.push(`          segments:`);
+      for (const seg of resolveDpadSegments(w.dpadSegments)) {
+        lines.push(`            ${seg.id}:`);
+        lines.push(`              label: "${seg.label}"`);
+        if (seg.binding?.source === 'home-assistant') {
+          lines.push(`              entity: ${seg.binding.path}`);
+        } else if (seg.binding) {
+          lines.push(
+            `              # binding: ${seg.binding.source}:${seg.binding.path} — not a Home Assistant entity`,
+          );
+        }
+        if (seg.color) lines.push(`              active_color: ${seg.color}`);
+        if (seg.inactiveColor) lines.push(`              inactive_color: ${seg.inactiveColor}`);
+        if (seg.active != null) lines.push(`              active: ${seg.active ? 'true' : 'false'}`);
+        if (seg.action) {
+          lines.push(
+            `              # tap action: ${seg.action} — stored in the Studio; wire it up in HA`,
+          );
+        }
+      }
     }
     if (w.type === 'flow-line') {
       // Flow line (mini-plan Phase 2): endpoints + faces + per-line

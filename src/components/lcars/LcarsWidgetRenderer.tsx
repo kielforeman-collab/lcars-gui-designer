@@ -10,6 +10,16 @@ import {
   type LiveData,
 } from '../../utils/bindings';
 import {
+  DPAD_DECORATIVE_LINES,
+  DPAD_SEGMENT_PATHS,
+  DPAD_VIEWBOX,
+  dpadLabelCentre,
+  dpadLabelFontUnits,
+  dpadSvgPx,
+  dpadValueIsActive,
+  resolveDpadSegments,
+} from '../../utils/dpad';
+import {
   buildElbowPaths,
   elbowBarSide,
   elbowPillarSide,
@@ -1506,6 +1516,141 @@ const PowerNodeWidget: React.FC<{
 };
 
 /**
+ * D-pad (borrowed from LCARdS — see src/utils/dpad.ts for the
+ * attribution). Nine fixed segments from the LCARdS 80×80 SVG: four
+ * directional arrows, four diagonal corners, one plus-shaped centre.
+ * Each segment lights up from its binding (word "on" / non-zero number
+ * = active) or its static `active` demo flag when unbound; a threshold
+ * breach paints the segment the alert colour. Stale/error in preview
+ * dims the segment and shows `—` for its label — never a frozen state.
+ * Labels are SVG text, so they scale with the pad; the font is sized
+ * in viewBox units from the typography label size and clamped to fit
+ * its segment zone. The pad is always square and centred, with the
+ * widget label as a caption underneath when set.
+ */
+const DpadWidget: React.FC<{
+  widget: LcarsWidget;
+  theme: LcarsThemePalette;
+  typo: ResolvedTypography;
+  liveData?: LiveData;
+  isPreview: boolean;
+}> = ({ widget, theme, typo, liveData, isPreview }) => {
+  const { ref, width, height } = useElementSize();
+  const segments = resolveDpadSegments(widget.dpadSegments);
+  const showLabels = widget.dpadShowLabels !== false;
+  const captionH = widget.label
+    ? Math.round(typo.sublabel * 1.6) + 4
+    : 0;
+  const svgPx = dpadSvgPx(width, height, captionH);
+  const anyBound = segments.some((s) => s.binding);
+  // Bound segments show their demo value in the editor (§5.1) — the
+  // DEMO marker on the caption says so.
+  const anyDemo = !isPreview && anyBound;
+
+  const states = segments.map((seg) => {
+    const live = liveValueFor(seg.binding, liveData, isPreview);
+    if (!seg.binding) {
+      return { active: seg.active ?? false, fault: false, unavailable: false };
+    }
+    if (live.unavailable) {
+      return { active: false, fault: false, unavailable: true };
+    }
+    if (live.demo) {
+      return { active: seg.active ?? false, fault: false, unavailable: false };
+    }
+    const active =
+      live.numeric != null
+        ? live.numeric !== 0
+        : dpadValueIsActive(live.text);
+    return { active, fault: live.status === 'alert', unavailable: false };
+  });
+
+  return (
+    <div
+      ref={ref}
+      className="w-full h-full flex flex-col items-center justify-center overflow-hidden select-none"
+    >
+      {width > 0 && height > 0 && svgPx > 0 && (
+        <svg
+          width={svgPx}
+          height={svgPx}
+          viewBox={`0 0 ${DPAD_VIEWBOX} ${DPAD_VIEWBOX}`}
+          role="img"
+          aria-label={widget.label || 'D-pad'}
+          className="shrink-0"
+        >
+          {segments.map((seg, i) => {
+            const state = states[i];
+            const fill = state.fault
+              ? resolveColor(theme, 'alert')
+              : state.active
+                ? resolveColor(theme, seg.color ?? widget.color)
+                : resolveColor(theme, seg.inactiveColor ?? 'muted');
+            return (
+              <path
+                key={seg.id}
+                d={DPAD_SEGMENT_PATHS[seg.id]}
+                fill={fill}
+                stroke={theme.background}
+                strokeWidth={0.5}
+                opacity={state.unavailable ? 0.35 : 1}
+              />
+            );
+          })}
+          <g opacity={0.3}>
+            {DPAD_DECORATIVE_LINES.map((line, i) => (
+              <path
+                key={i}
+                d={line.d}
+                stroke="#000"
+                strokeWidth={line.strokeWidth}
+                fill="none"
+              />
+            ))}
+          </g>
+          {showLabels &&
+            segments.map((seg, i) => {
+              const state = states[i];
+              const centre = dpadLabelCentre(seg.id);
+              const fontUnits = dpadLabelFontUnits(
+                state.unavailable ? '—' : seg.label,
+                seg.id,
+                typo.label,
+                svgPx,
+              );
+              return (
+                <text
+                  key={seg.id}
+                  x={centre.x}
+                  y={centre.y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill={theme.textOnBlock}
+                  fontSize={fontUnits}
+                  fontWeight={700}
+                  fontFamily="Antonio, sans-serif"
+                  opacity={state.unavailable ? 0.35 : 1}
+                >
+                  {state.unavailable ? '—' : seg.label}
+                </text>
+              );
+            })}
+        </svg>
+      )}
+      {(widget.label || anyDemo) && (
+        <div
+          className="font-lcars font-bold tracking-widest text-center truncate max-w-full shrink-0 flex items-center gap-1.5"
+          style={{ color: resolveColor(theme, widget.color), ...textStyle(typo.sublabel, typo) }}
+        >
+          <span className="truncate">{widget.label}</span>
+          {anyDemo && <DemoBadge />}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
  * Big Number / Hero Readout (Phase 3, §3.3). The value is the largest type
  * on the screen by design: its default is 64 px (the 56–72 px hero range
  * at 1024×600) and the Inspector's typography controls scale it. Label
@@ -2663,6 +2808,10 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
 
     case 'power-node': {
       return <PowerNodeWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
+    }
+
+    case 'dpad': {
+      return <DpadWidget widget={widget} theme={theme} typo={typo} liveData={liveData} isPreview={isPreview} />;
     }
 
     case 'flow-line': {

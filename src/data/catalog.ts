@@ -1,4 +1,5 @@
 import { PaletteCatalogItem, WidgetCategory } from '../types/lcars';
+import { defaultDpadSegments } from '../utils/dpad';
 import { powerFlowPresetEdges, powerFlowPresetNodes } from '../utils/powerFlow';
 
 export const CATEGORY_LABELS: Record<WidgetCategory, string> = {
@@ -228,6 +229,28 @@ export const WIDGET_CATALOG: PaletteCatalogItem[] = [
       sound: 'picard-key',
       keypadBuffer: '',
       keypadFooterLabels: ['03-967', '47-185', '26-317'],
+    }),
+  },
+  {
+    type: 'dpad',
+    name: 'D-Pad',
+    category: 'controls',
+    description: 'Nine-segment directional pad — arrows, corners and centre, each bound to live data',
+    defaultColSpan: 3,
+    defaultRowSpan: 3,
+    createDefault: (id, col, row) => ({
+      id,
+      type: 'dpad',
+      col,
+      row,
+      colSpan: 3,
+      rowSpan: 3,
+      label: 'NAV PAD',
+      fontSize: 16,
+      labelSize: 16,
+      sublabelSize: 14,
+      color: 'primary',
+      dpadSegments: defaultDpadSegments(),
     }),
   },
   {

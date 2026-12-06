@@ -237,6 +237,9 @@ export const WIDGET_FIELD_NAMES = new Set([
   'showFrameInPreview',
   'stripItems',
   'showClock',
+  // D-pad (borrowed from LCARdS).
+  'dpadSegments',
+  'dpadShowLabels',
   'fontSize',
   'labelSize',
   'sublabelSize',
