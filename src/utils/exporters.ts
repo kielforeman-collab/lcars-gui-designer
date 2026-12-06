@@ -16,6 +16,7 @@ import {
   POWER_FLOW_STRING_BAR_H,
   fitStateLine,
   flowArrowSize,
+  flowDashPattern,
   flowLineColors,
   flowLineDuration,
   flowLineLabelText,
@@ -592,10 +593,19 @@ ${footerHtml}
           );
           const animate = w.animated && laid.edge.animated !== false && laid.duration != null;
           const alternate = w.flowAlternateColors !== false;
-          const base = `<path d="${laid.d}" fill="none" stroke="${ec}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"` : ''}${showArrow ? ` marker-end="url(#pf-arrow-${w.id}-${laid.edge.from}-${laid.edge.to})"` : ''}/>`;
+          // The dash pattern scales with the edge width
+          // (flowDashPattern) and animates with SMIL, like the canvas
+          // renderer: the old CSS class ran a fixed -12 keyframes
+          // offset, which cannot carry a per-edge period.
+          const dash = flowDashPattern(laid.width);
+          const dashSmil =
+            laid.duration != null
+              ? `<animate attributeName="stroke-dashoffset" from="0" to="-${dash.period}" dur="${laid.duration}s" repeatCount="indefinite"/>`
+              : '';
+          const base = `<path d="${laid.d}" fill="none" stroke="${ec}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="${dash.dash} ${dash.gap}"` : ''}${showArrow ? ` marker-end="url(#pf-arrow-${w.id}-${laid.edge.from}-${laid.edge.to})"` : ''}>${animate && !alternate ? dashSmil : ''}</path>`;
           const overlay =
             animate && alternate
-              ? `<path d="${laid.d}" fill="none" stroke="${ac}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"/>`
+              ? `<path d="${laid.d}" fill="none" stroke="${ac}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="${dash.dash} ${dash.gap}">${dashSmil}</path>`
               : '';
           return `<g opacity="${laid.idle ? 0.35 : 1}">${base}${overlay}</g>`;
         })
@@ -776,6 +786,15 @@ ${footerHtml}
       const idle = watts < 50;
       const animate = w.animated !== false && duration != null;
       const alternate = w.flowLineAlternateColors !== false;
+      // The dash pattern scales with the line width (flowDashPattern)
+      // and animates with SMIL, like the canvas renderer: the old CSS
+      // class ran a fixed -12 keyframes offset, which cannot carry a
+      // per-line period.
+      const dash = flowDashPattern(width);
+      const dashSmil =
+        duration != null
+          ? `<animate attributeName="stroke-dashoffset" from="0" to="-${dash.period}" dur="${duration}s" repeatCount="indefinite"/>`
+          : '';
       // The label can sit a little outside the endpoint boxes (above a
       // horizontal leg), so the SVG gets a margin around both boxes.
       const margin = 24;
@@ -785,10 +804,10 @@ ${footerHtml}
       const maxY = Math.ceil(Math.max(fromBox.y1, toBox.y1) + margin);
       const svgW = maxX - minX;
       const svgH = maxY - minY;
-      const base = `<path d="${laid.d}" fill="none" stroke="${baseColor}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${duration}s"` : ''}${showArrow ? ` marker-end="url(#fl-arrow-${w.id})"` : ''}/>`;
+      const base = `<path d="${laid.d}" fill="none" stroke="${baseColor}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="${dash.dash} ${dash.gap}"` : ''}${showArrow ? ` marker-end="url(#fl-arrow-${w.id})"` : ''}>${animate && !alternate ? dashSmil : ''}</path>`;
       const overlay =
         animate && alternate
-          ? `<path d="${laid.d}" fill="none" stroke="${altColor}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${duration}s"/>`
+          ? `<path d="${laid.d}" fill="none" stroke="${altColor}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="${dash.dash} ${dash.gap}">${dashSmil}</path>`
           : '';
       const labelSvg = labelText
         ? `<text x="${laid.labelX}" y="${laid.labelY}" text-anchor="${laid.labelAnchor}" fill="${theme.textOnDark}" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace" letter-spacing="1" stroke="${theme.background}" stroke-width="3" paint-order="stroke">${escapeHtml(labelText)}</text>`
@@ -983,8 +1002,6 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
     .lcars-blockquote-content p { font-size: 0.82rem; text-transform: none; line-height: 1.4; }
     .lcars-power-flow { overflow: hidden; }
     .lcars-power-flow svg { display: block; width: 100%; height: 100%; }
-    @keyframes lcars-flow-dash { to { stroke-dashoffset: -12; } }
-    .lcars-flow-dash { animation: lcars-flow-dash 1.6s linear infinite; }
     .lcars-hero-val { font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
     .lcars-hero-val span { font-size: 0.5em; margin-left: 4px; opacity: 0.85; }
     .lcars-status-strip { border: 2px solid; border-radius: 10px; overflow: hidden; display: flex; align-items: stretch; background: #050507; }

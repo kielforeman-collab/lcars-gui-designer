@@ -366,6 +366,37 @@ export function flowArrowSize(width: number): number {
 }
 
 /**
+ * Dash pattern (px) for a flow line of `width` px. Every animated dash
+ * used the same fixed `6 6` pattern with round line caps — and round
+ * caps extend each dash by half the stroke width on each end, so the
+ * visible gap between dashes is `6 − width` px. Once the line is 6 px
+ * wide the gaps close completely and the dashed overlay renders as a
+ * solid line: the dashoffset animation has no visible pattern to move,
+ * so the animation vanishes. That is why it only showed at the lowest
+ * line widths (3–5 px) and disappeared as soon as the line scaled up
+ * — the same family as the arrowhead being swallowed by the round cap,
+ * but in the dash pattern instead of the marker.
+ *
+ * The pattern therefore scales with the line: below 6 px it stays
+ * exactly `6 6` (thin lines don't change); at 6 px and above the dash
+ * tracks the width and the gap is twice the dash, so the visible gap
+ * (gap minus the width the round caps eat) is one full line width and
+ * the visible dash is two — clear marching segments at every width,
+ * up to the 41 px max (41/82). `period` is dash + gap: the dashoffset
+ * animation must move by exactly one period per cycle for a seamless
+ * loop, so the renderers animate `to` by `-period`, not a fixed -12.
+ */
+export function flowDashPattern(width: number): {
+  dash: number;
+  gap: number;
+  period: number;
+} {
+  const w = Math.max(0, Math.round(width));
+  if (w < 6) return { dash: 6, gap: 6, period: 12 };
+  return { dash: w, gap: 2 * w, period: 3 * w };
+}
+
+/**
  * Dash-animation cycle in seconds for a flow of `watts`. Faster flow =
  * shorter cycle (0.6 s at reference power), slower flow = longer cycle
  * (up to 1.5 s). Idle flows do not animate at all. The curve is

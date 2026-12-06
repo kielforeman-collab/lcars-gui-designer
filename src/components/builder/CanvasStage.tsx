@@ -10,6 +10,7 @@ import {
 } from '../../types/lcars';
 import {
   flowArrowSize,
+  flowDashPattern,
   flowLineColors,
   flowLineDuration,
   flowLineLabelText,
@@ -1239,6 +1240,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                     </g>
                   );
                 }
+                // The dash pattern scales with the line width
+                // (flowDashPattern): a fixed 6 6 pattern with round caps
+                // closes its gaps entirely once the line is 6 px wide,
+                // and the animation vanishes into a solid line.
+                const dash = flowDashPattern(l.width);
                 return (
                   <g key={l.widget.id} opacity={l.idle ? 0.35 : 1}>
                     {isSelected && (
@@ -1259,14 +1265,16 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       strokeWidth={l.width}
                       strokeLinejoin="round"
                       strokeLinecap="round"
-                      strokeDasharray={l.animate && !l.alternate ? '6 6' : undefined}
+                      strokeDasharray={
+                        l.animate && !l.alternate ? `${dash.dash} ${dash.gap}` : undefined
+                      }
                       markerEnd={l.showArrow ? `url(#fl-arrow-${l.widget.id})` : undefined}
                     >
                       {l.animate && !l.alternate && l.duration != null && (
                         <animate
                           attributeName="stroke-dashoffset"
                           from="0"
-                          to="-12"
+                          to={`-${dash.period}`}
                           dur={`${l.duration}s`}
                           repeatCount="indefinite"
                         />
@@ -1280,12 +1288,12 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                         strokeWidth={l.width}
                         strokeLinejoin="round"
                         strokeLinecap="round"
-                        strokeDasharray="6 6"
+                        strokeDasharray={`${dash.dash} ${dash.gap}`}
                       >
                         <animate
                           attributeName="stroke-dashoffset"
                           from="0"
-                          to="-12"
+                          to={`-${dash.period}`}
                           dur={`${l.duration}s`}
                           repeatCount="indefinite"
                         />
