@@ -121,6 +121,8 @@ export const WIDGET_TYPOGRAPHY_ROLES: Record<WidgetType, TypographyRole[]> = {
   // label role is the line label, sized from sublabel like the old
   // power-flow edge labels.
   'flow-line': ['label', 'sublabel'],
+  // Group wrapper (mini-plan Phase 3): only its label tab renders.
+  group: ['label'],
   'hero-readout': ['value', 'label', 'sublabel'],
   'status-strip': ['value', 'label'],
   'bullet-list': ['value', 'label'],
@@ -165,6 +167,8 @@ export const DEFAULT_ROLE_SIZES: Record<WidgetType, Required<RoleSizes>> = {
   // Flow line (mini-plan Phase 2): label text at the old edge-label
   // size (14 px sublabel); value unused.
   'flow-line': { value: 30, label: 16, sublabel: 14 },
+  // Group wrapper (mini-plan Phase 3): only the label tab renders.
+  group: { value: 14, label: 14, sublabel: 11 },
   'hero-readout': { value: 64, label: 16, sublabel: 14 },
   'status-strip': { value: 16, label: 16, sublabel: 14 },
   'bullet-list': { value: 14, label: 12, sublabel: 12 },

@@ -21,6 +21,10 @@ import {
   layoutFlowLine,
   type FlowLineBox,
 } from '../../utils/powerFlow';
+import {
+  groupFrameRect,
+  groupMoveIds,
+} from '../../utils/groups';
 import { resolveTypography } from '../../utils/typography';
 import {
   clampRect,
@@ -365,12 +369,17 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             const hit = widgets
               .filter((w) => {
                 // Pixel box of the widget, including any sub-grid offset.
-                const colOff8 = (w.colOff ?? 0) / SUB_GRID_DIVISIONS;
-                const rowOff8 = (w.rowOff ?? 0) / SUB_GRID_DIVISIONS;
-                const colSpan8 = w.colSpan + (w.colSpanOff ?? 0) / SUB_GRID_DIVISIONS;
-                const rowSpan8 = w.rowSpan + (w.rowSpanOff ?? 0) / SUB_GRID_DIVISIONS;
-                const wx0 = (w.col - 1 + colOff8) * metrics.colStep;
-                const wy0 = (w.row - 1 + rowOff8) * metrics.rowStep;
+                // A group is measured by its derived frame (Phase 3),
+                // not its stored rect, so the marquee follows the frame
+                // the children actually sit in.
+                const eff =
+                  w.type === 'group' ? groupFrameRect(w, widgets, config) : w;
+                const colOff8 = (eff.colOff ?? 0) / SUB_GRID_DIVISIONS;
+                const rowOff8 = (eff.rowOff ?? 0) / SUB_GRID_DIVISIONS;
+                const colSpan8 = eff.colSpan + (eff.colSpanOff ?? 0) / SUB_GRID_DIVISIONS;
+                const rowSpan8 = eff.rowSpan + (eff.rowSpanOff ?? 0) / SUB_GRID_DIVISIONS;
+                const wx0 = (eff.col - 1 + colOff8) * metrics.colStep;
+                const wy0 = (eff.row - 1 + rowOff8) * metrics.rowStep;
                 const wx1 = wx0 + colSpan8 * metrics.colStep - config.gap;
                 const wy1 = wy0 + rowSpan8 * metrics.rowStep - config.gap;
                 return wx0 < x1 && wx1 > x0 && wy0 < y1 && wy1 > y0;
@@ -476,38 +485,63 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
    * smooth pointer offset for snap-off drags. The widget map and the
    * flow-line overlay both use this, so lines follow their endpoints
    * live, during a drag as well as after it.
+   *
+   * A group (mini-plan Phase 3) renders at its derived frame — the
+   * children's bounding box — so the frame follows a child dragged
+   * inside it, and follows the children during a group drag. The
+   * `plain` helper is the non-group branch, reused for the children
+   * so the frame never recurses through a nested group (v1 has no
+   * nesting; a group-typed child is measured by its stored rect).
    */
   const displayRectFor = useCallback(
     (widget: LcarsWidget): { rect: GridRect; smoothOffset: { x: number; y: number } | null } => {
-      const inMoveGroup =
-        moveInteraction !== null &&
-        moveInteraction.moved &&
-        moveInteraction.groupIds.includes(widget.id);
-      const isBeingResized =
-        interaction?.kind === 'resize' && interaction.widgetId === widget.id;
-      const dCol8 =
-        moveInteraction && inMoveGroup
-          ? rectToEighths(moveInteraction.preview).col8 -
-            rectToEighths(moveInteraction.orig).col8
-          : 0;
-      const dRow8 =
-        moveInteraction && inMoveGroup
-          ? rectToEighths(moveInteraction.preview).row8 -
-            rectToEighths(moveInteraction.orig).row8
-          : 0;
-      const rect =
-        isBeingResized && interaction?.kind === 'resize'
-          ? interaction.preview
-          : inMoveGroup
-            ? shiftRectEighths(widget, dCol8, dRow8)
-            : widget;
-      const smoothOffset =
-        moveInteraction && !moveInteraction.snap && inMoveGroup
-          ? { x: moveInteraction.offsetX, y: moveInteraction.offsetY }
-          : null;
-      return { rect, smoothOffset };
+      const plain = (w: LcarsWidget): { rect: GridRect; smoothOffset: { x: number; y: number } | null } => {
+        const inMoveGroup =
+          moveInteraction !== null &&
+          moveInteraction.moved &&
+          moveInteraction.groupIds.includes(w.id);
+        const isBeingResized =
+          interaction?.kind === 'resize' && interaction.widgetId === w.id;
+        const dCol8 =
+          moveInteraction && inMoveGroup
+            ? rectToEighths(moveInteraction.preview).col8 -
+              rectToEighths(moveInteraction.orig).col8
+            : 0;
+        const dRow8 =
+          moveInteraction && inMoveGroup
+            ? rectToEighths(moveInteraction.preview).row8 -
+              rectToEighths(moveInteraction.orig).row8
+            : 0;
+        const rect =
+          isBeingResized && interaction?.kind === 'resize'
+            ? interaction.preview
+            : inMoveGroup
+              ? shiftRectEighths(w, dCol8, dRow8)
+              : w;
+        const smoothOffset =
+          moveInteraction && !moveInteraction.snap && inMoveGroup
+            ? { x: moveInteraction.offsetX, y: moveInteraction.offsetY }
+            : null;
+        return { rect, smoothOffset };
+      };
+      if (widget.type === 'group') {
+        const rect = groupFrameRect(widget, widgets, config, (child) =>
+          child.type === 'group' ? widgetRect(child) : plain(child).rect,
+        );
+        // Snap-off group drag: the frame translates with the pointer,
+        // exactly like the children do.
+        const smoothOffset =
+          moveInteraction !== null &&
+          !moveInteraction.snap &&
+          moveInteraction.moved &&
+          moveInteraction.groupIds.includes(widget.id)
+            ? { x: moveInteraction.offsetX, y: moveInteraction.offsetY }
+            : null;
+        return { rect, smoothOffset };
+      }
+      return plain(widget);
     },
-    [interaction, moveInteraction],
+    [interaction, moveInteraction, widgets, config],
   );
 
   /**
@@ -663,7 +697,18 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const hasOverlapWarning = useMemo(() => {
     if (!activePreviewRect) return false;
     const ignoreIds = moveInteraction?.groupIds ?? [];
-    return widgets.some((w) => !ignoreIds.includes(w.id) && rectsOverlapEighths(activePreviewRect, w));
+    return widgets.some((w) => {
+      if (ignoreIds.includes(w.id)) return false;
+      // A child dragged inside its own group is not an overlap: the
+      // group frame surrounds its children by design (Phase 3).
+      if (
+        w.type === 'group' &&
+        (w.groupChildren ?? []).some((id) => ignoreIds.includes(id))
+      ) {
+        return false;
+      }
+      return rectsOverlapEighths(activePreviewRect, w);
+    });
   }, [activePreviewRect, moveInteraction, widgets]);
 
   const gridCells = useMemo(() => {
@@ -893,17 +938,30 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                     : [widget.id];
                   if (!selectedIds.includes(widget.id)) onSelectWidgets([widget.id]);
                   if (widget.locked) return;
+                  // A group drag moves the frame and every child with it
+                  // (Phase 3). The drag starts from the group's derived
+                  // frame, not its stored rect — the stored rect goes
+                  // stale the moment a child is dragged inside, and
+                  // starting from it would make the ghost jump.
+                  const moveIds =
+                    widget.type === 'group'
+                      ? groupMoveIds(widget, widgets)
+                      : groupIds;
+                  const moveOrig =
+                    widget.type === 'group'
+                      ? groupFrameRect(widget, widgets, config)
+                      : widgetRect(widget);
                   // Start from the widget's full rect, sub-grid offsets
                   // included — dropping them makes the ghost jump back
                   // onto the main grid and the widget land away from it.
                   setInteraction({
                     kind: 'move',
                     widgetId: widget.id,
-                    groupIds,
+                    groupIds: moveIds,
                     startX: e.clientX,
                     startY: e.clientY,
-                    orig: widgetRect(widget),
-                    preview: widgetRect(widget),
+                    orig: moveOrig,
+                    preview: moveOrig,
                     moved: false,
                     offsetX: 0,
                     offsetY: 0,
@@ -917,8 +975,13 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                   gridColumn: `${displayRect.col} / span ${displayRect.colSpan}`,
                   gridRow: `${displayRect.row} / span ${displayRect.rowSpan}`,
                   ...subGridPxStyle(displayRect),
-                  // Z-order (§4.3) is the widgets array order.
-                  zIndex: arrayIndex + 10,
+                  // Z-order (§4.3) is the widgets array order — except
+                  // a group frame, which sits below every widget cell
+                  // (Phase 3): its children are separate cells that must
+                  // stay clickable above the frame, and the frame's own
+                  // border is only a backdrop. Flow lines (z-5) paint
+                  // over the frame border but under the node boxes.
+                  zIndex: widget.type === 'group' ? 5 : arrayIndex + 10,
                   opacity:
                     inMoveGroup
                       ? (widget.opacity ?? 1) * 0.88
@@ -977,18 +1040,22 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                     placed or sized in eighth steps sits off the main grid
                     by design — e.g. a pill button flush to an elbow sweep.
                     The chip names the offset; the Inspector has the
-                    details and a snap-back-to-main-grid button. */}
-                {!isPreview && isOffMainGrid(widget) && (
+                    details and a snap-back-to-main-grid button. A group
+                    is measured by its derived frame (Phase 3). */}
+                {!isPreview && isOffMainGrid(displayRect) && (
                   <span
                     className="absolute bottom-1 right-1 z-40 px-1 py-px rounded border border-dashed bg-black/70 text-[9px] font-semibold pointer-events-none"
                     style={{ color: theme.colors.ice, borderColor: theme.colors.ice }}
-                    title={`Editor aid only — not part of the layout. Off the main grid (${describeSubGridOffset(widget) ?? ''}) — placed on sub-grid eighths, e.g. to sit flush on an elbow sweep`}
+                    title={`Editor aid only — not part of the layout. Off the main grid (${describeSubGridOffset(displayRect) ?? ''}) — placed on sub-grid eighths, e.g. to sit flush on an elbow sweep`}
                   >
                     ⅛ off-grid
                   </span>
                 )}
 
-                {/* Quick Actions & Resize Handles for the last-selected widget */}
+                {/* Quick Actions & Resize Handles for the last-selected widget.
+                    Groups get the actions but no resize handles (Phase 3):
+                    resizing a frame has no meaning while the frame is
+                    derived from its children — resize the children. */}
                 {isLastSelected && !widget.locked && (
                   <>
                     <div
@@ -1020,66 +1087,74 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       </button>
                     </div>
 
-                    {/* Right Edge Resize Handle */}
-                    <div
-                      data-handle="resize-e"
-                      title="Drag to resize width"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setInteraction({
-                          kind: 'resize',
-                          widgetId: widget.id,
-                          edge: 'e',
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          orig: widgetRect(widget),
-                          preview: widgetRect(widget),
-                        });
-                      }}
-                      className="absolute top-2 bottom-2 -right-1.5 w-3 cursor-ew-resize z-30 flex items-center justify-center"
-                    >
-                      <div className="w-1 h-5 rounded-full bg-white shadow" />
-                    </div>
+                    {/* Right Edge Resize Handle — not for groups: the
+                        frame is derived from the children, so resize
+                        the children instead. */}
+                    {widget.type !== 'group' && (
+                      <div
+                        data-handle="resize-e"
+                        title="Drag to resize width"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setInteraction({
+                            kind: 'resize',
+                            widgetId: widget.id,
+                            edge: 'e',
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            orig: widgetRect(widget),
+                            preview: widgetRect(widget),
+                          });
+                        }}
+                        className="absolute top-2 bottom-2 -right-1.5 w-3 cursor-ew-resize z-30 flex items-center justify-center"
+                      >
+                        <div className="w-1 h-5 rounded-full bg-white shadow" />
+                      </div>
+                    )}
 
                     {/* Bottom Edge Resize Handle */}
-                    <div
-                      data-handle="resize-s"
-                      title="Drag to resize height"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setInteraction({
-                          kind: 'resize',
-                          widgetId: widget.id,
-                          edge: 's',
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          orig: widgetRect(widget),
-                          preview: widgetRect(widget),
-                        });
-                      }}
-                      className="absolute left-2 right-2 -bottom-1.5 h-3 cursor-ns-resize z-30 flex items-center justify-center"
-                    >
-                      <div className="h-1 w-5 rounded-full bg-white shadow" />
-                    </div>
+                    {widget.type !== 'group' && (
+                      <div
+                        data-handle="resize-s"
+                        title="Drag to resize height"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setInteraction({
+                            kind: 'resize',
+                            widgetId: widget.id,
+                            edge: 's',
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            orig: widgetRect(widget),
+                            preview: widgetRect(widget),
+                          });
+                        }}
+                        className="absolute left-2 right-2 -bottom-1.5 h-3 cursor-ns-resize z-30 flex items-center justify-center"
+                      >
+                        <div className="h-1 w-5 rounded-full bg-white shadow" />
+                      </div>
+                    )}
 
                     {/* Bottom-Right Corner Resize Handle */}
-                    <div
-                      data-handle="resize-se"
-                      title="Drag to resize width and height"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setInteraction({
-                          kind: 'resize',
-                          widgetId: widget.id,
-                          edge: 'se',
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          orig: widgetRect(widget),
-                          preview: widgetRect(widget),
-                        });
-                      }}
-                      className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-[3px] bg-white border border-black cursor-nwse-resize z-40 shadow"
-                    />
+                    {widget.type !== 'group' && (
+                      <div
+                        data-handle="resize-se"
+                        title="Drag to resize width and height"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setInteraction({
+                            kind: 'resize',
+                            widgetId: widget.id,
+                            edge: 'se',
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            orig: widgetRect(widget),
+                            preview: widgetRect(widget),
+                          });
+                        }}
+                        className="absolute -right-1.5 -bottom-1.5 w-3.5 h-3.5 rounded-[3px] bg-white border border-black cursor-nwse-resize z-40 shadow"
+                      />
+                    )}
                   </>
                 )}
               </div>

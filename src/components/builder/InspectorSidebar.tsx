@@ -16,10 +16,12 @@ import {
   Eye,
   EyeOff,
   FileUp,
+  Group,
   Link2,
   Lock,
   Plus,
   Trash2,
+  Ungroup,
   Unlock,
   Upload,
   Volume2,
@@ -59,6 +61,11 @@ import {
   knownPathsForSource,
 } from '../../utils/bindings';
 import { AlignMode, DistributeAxis, describeSubGridOffset, isOffMainGrid } from '../../utils/grid';
+import {
+  canGroupSelection,
+  groupChildren,
+  groupIssues,
+} from '../../utils/groups';
 import { playLcarsTone } from '../../utils/sound';
 import {
   FLOW_LINE_FACES,
@@ -114,6 +121,10 @@ interface InspectorSidebarProps {
   onAlignWidgets: (mode: AlignMode) => void;
   onDistributeWidgets: (axis: DistributeAxis) => void;
   onReorderWidget: (id: string, direction: 'forward' | 'backward' | 'front' | 'back') => void;
+  /** Group the given selection (mini-plan Phase 3). */
+  onGroupWidgets: (ids: string[]) => void;
+  /** Remove a group frame; its children stay where they are. */
+  onUngroupWidget: (id: string) => void;
 }
 
 const CAP_STYLES: { value: CapStyle; label: string }[] = [
@@ -1626,6 +1637,86 @@ const FlowLineSection: React.FC<{
   );
 };
 
+/** Group wrapper section (mini-plan Phase 3): children, lock, ungroup.
+ *  The frame itself is derived from the children, so there is no frame
+ *  size to edit here — resize the children and the frame follows. */
+const GroupSection: React.FC<{
+  w: LcarsWidget;
+  widgets: LcarsWidget[];
+  theme: LcarsThemePalette;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+  onUngroupWidget: (id: string) => void;
+}> = ({ w, widgets, theme, update, onUngroupWidget }) => {
+  const children = groupChildren(w, widgets);
+  const issues = groupIssues(w, widgets);
+  const byId = new Map(widgets.map((cand) => [cand.id, cand]));
+  return (
+    <div className="space-y-3 pt-2 border-t border-[#222632]">
+      <span className="block text-[11px] font-medium text-neutral-400">
+        Group · {children.length} widget{children.length === 1 ? '' : 's'}
+      </span>
+
+      {issues.length > 0 && (
+        <div
+          className="rounded-md border px-2.5 py-2"
+          style={{
+            borderColor: theme.colors.alert,
+            backgroundColor: 'rgba(255, 68, 68, 0.08)',
+          }}
+        >
+          <p className="text-[11px] leading-relaxed" style={{ color: theme.colors.alert }}>
+            ⚠ {issues.join('; ')} — the frame ignores what it cannot find.
+          </p>
+        </div>
+      )}
+
+      {children.length > 0 ? (
+        <ul className="space-y-1">
+          {children.map((child) => (
+            <li
+              key={child.id}
+              className="flex items-center justify-between rounded-md border border-[#252A36] bg-[#0A0C10] px-2 py-1.5 text-xs"
+            >
+              <span className="text-neutral-200 truncate">{child.label || child.type}</span>
+              <span className="text-neutral-500 shrink-0 ml-2">{child.type}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-[11px] text-neutral-500 leading-relaxed">
+          Empty group — nothing inside it yet. Ungroup to remove the frame.
+        </p>
+      )}
+
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Lock group (frame cannot move)</span>
+        <input
+          type="checkbox"
+          checked={w.locked ?? false}
+          onChange={(e) => update({ locked: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+
+      <button
+        type="button"
+        onClick={() => onUngroupWidget(w.id)}
+        className="w-full px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+      >
+        <Ungroup className="w-3.5 h-3.5" />
+        Ungroup — keep children in place
+      </button>
+
+      <p className="text-[11px] text-neutral-500 leading-relaxed">
+        Dragging the frame moves every child with it; dragging a child
+        inside moves just that child, and the frame follows. Deleting
+        the group removes the frame only — the children stay. Groups
+        cannot contain groups in v1.
+      </p>
+    </div>
+  );
+};
+
 /** Status-strip section (Phase 3, §3.4): up to 4 items + clock toggle. */
 const StatusStripSection: React.FC<{
   w: LcarsWidget;
@@ -1999,6 +2090,8 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   onAlignWidgets,
   onDistributeWidgets,
   onReorderWidget,
+  onGroupWidgets,
+  onUngroupWidget,
 }) => {
   const typeScale = getTypeScale(config);
   const typeSteps = getTypeSteps(typeScale);
@@ -2351,6 +2444,32 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
             )}
           </div>
           <div className="pt-2 border-t border-[#222632] space-y-2">
+            {/* Group (mini-plan Phase 3): the selection becomes one
+                group that moves together. Disabled with the reason
+                when the selection can't group (a group, or a widget
+                already in one) — no error path to hit. */}
+            {(() => {
+              const check = canGroupSelection(widgets, ids);
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onGroupWidgets(ids)}
+                    disabled={!check.ok}
+                    title={check.ok ? 'Group the selection (Ctrl+G)' : check.reason}
+                    className="w-full px-2 py-1.5 text-xs rounded-md border border-[#252A36] bg-[#0A0C10] text-neutral-300 hover:text-white disabled:opacity-35 disabled:pointer-events-none inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Group className="w-3.5 h-3.5" />
+                    Group {selectedWidgets.length} widgets
+                  </button>
+                  {!check.ok && (
+                    <p className="text-[11px] text-neutral-500 leading-relaxed">
+                      {check.reason}
+                    </p>
+                  )}
+                </>
+              );
+            })()}
             <button
               type="button"
               onClick={() => onUpdateWidgets(ids, { locked: !allLocked })}
@@ -2854,6 +2973,17 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         {/* Flow line */}
         {w.type === 'flow-line' && (
           <FlowLineSection w={w} widgets={widgets} theme={theme} update={update} />
+        )}
+
+        {/* Group wrapper */}
+        {w.type === 'group' && (
+          <GroupSection
+            w={w}
+            widgets={widgets}
+            theme={theme}
+            update={update}
+            onUngroupWidget={onUngroupWidget}
+          />
         )}
 
         {/* Status strip */}

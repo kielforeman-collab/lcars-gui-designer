@@ -91,6 +91,7 @@ const widgetTypeSchema = z.enum([
   'power-flow',
   'power-node',
   'flow-line',
+  'group',
   'hero-readout',
   'status-strip',
 ]);
@@ -365,6 +366,12 @@ const widgetSchema = z.object({
   flowLineColor: colorTokenSchema.optional(),
   flowLineAltColor: colorTokenSchema.optional(),
   flowLineAlternateColors: z.boolean().optional(),
+
+  // Group wrapper (mini-plan Phase 3): the ids of the widgets inside
+  // the group. All optional and additive — old documents load
+  // unchanged. A group with no resolvable children renders at its
+  // stored rect; dangling ids are warnings, never errors.
+  groupChildren: z.array(z.string().min(1)).optional(),
 
   // Status strip (Phase 3, §3.4)
   stripItems: z.array(statusStripItemSchema).max(STATUS_STRIP_MAX_ITEMS).optional(),

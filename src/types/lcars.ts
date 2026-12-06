@@ -59,6 +59,7 @@ export type WidgetType =
   | 'power-flow'
   | 'power-node'
   | 'flow-line'
+  | 'group'
   | 'hero-readout'
   | 'status-strip';
 
@@ -394,6 +395,15 @@ export interface LcarsWidget {
   // Alternate the animated dashes between the base and alt colours
   // (default on — same as the old power-flow widget).
   flowLineAlternateColors?: boolean;
+
+  // Group wrapper (mini-plan Phase 3). A group holds `children` —
+  // the ids of the widgets inside it. Any first-class component can
+  // be a child (power nodes, flow lines, pill buttons, anything).
+  // The group's frame is derived from its children's bounding box
+  // (see groupFrameRect in utils/groups), so the stored col/row is
+  // only the fallback for an empty group. v1: no nesting — a group
+  // cannot contain a group — and no collapse.
+  groupChildren?: string[];
 
   // Status strip (Phase 3, §3.4). At most 4 items; `showClock` adds a live
   // clock as the last strip cell. Reuses the StatusListItem shape.
