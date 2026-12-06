@@ -80,6 +80,7 @@ import {
   groupIssues,
 } from '../../utils/groups';
 import { playLcarsTone } from '../../utils/sound';
+import { PanelPinButton } from './PanelPinButton';
 import {
   FLOW_LINE_FACES,
   POWER_FLOW_KIND_LABELS,
@@ -138,6 +139,9 @@ interface InspectorSidebarProps {
   onGroupWidgets: (ids: string[]) => void;
   /** Remove a group frame; its children stay where they are. */
   onUngroupWidget: (id: string) => void;
+  /** Docked open when true; auto-hides into the right edge when false. */
+  pinned?: boolean;
+  onTogglePin?: () => void;
 }
 
 const CAP_STYLES: { value: CapStyle; label: string }[] = [
@@ -2459,6 +2463,8 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
   onReorderWidget,
   onGroupWidgets,
   onUngroupWidget,
+  pinned = true,
+  onTogglePin,
 }) => {
   const typeScale = getTypeScale(config);
   const typeSteps = getTypeSteps(typeScale);
@@ -2472,11 +2478,16 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
     const fit = fitsViewport(config);
     return (
       <aside className="w-[288px] shrink-0 bg-[#111318] border-l border-[#222632] flex flex-col h-full overflow-hidden">
-        <div className="p-3.5 border-b border-[#222632]">
-          <h2 className="text-xs font-semibold text-neutral-200 tracking-wide">Canvas Settings</h2>
-          <p className="text-[11px] text-neutral-500 mt-0.5 tabular-nums">
-            {config.columns} columns · {widgetCount} widgets
-          </p>
+        <div className="p-3.5 border-b border-[#222632] flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-xs font-semibold text-neutral-200 tracking-wide">Canvas Settings</h2>
+            <p className="text-[11px] text-neutral-500 mt-0.5 tabular-nums">
+              {config.columns} columns · {widgetCount} widgets
+            </p>
+          </div>
+          {onTogglePin && (
+            <PanelPinButton pinned={pinned} label="Inspector" onToggle={onTogglePin} />
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-3.5 space-y-5">
@@ -2743,11 +2754,16 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
     const allHidden = selectedWidgets.every((w) => w.hidden);
     return (
       <aside className="w-[288px] shrink-0 bg-[#111318] border-l border-[#222632] flex flex-col h-full overflow-hidden">
-        <div className="p-3.5 border-b border-[#222632]">
-          <h2 className="text-xs font-semibold text-neutral-100">Multiple Selection</h2>
-          <p className="text-[11px] text-neutral-500 mt-0.5">
-            {selectedWidgets.length} widgets selected
-          </p>
+        <div className="p-3.5 border-b border-[#222632] flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-xs font-semibold text-neutral-100">Multiple Selection</h2>
+            <p className="text-[11px] text-neutral-500 mt-0.5">
+              {selectedWidgets.length} widgets selected
+            </p>
+          </div>
+          {onTogglePin && (
+            <PanelPinButton pinned={pinned} label="Inspector" onToggle={onTogglePin} />
+          )}
         </div>
         <div className="flex-1 overflow-y-auto p-3.5 space-y-5">
           <div>
@@ -2915,6 +2931,9 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
           </p>
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          {onTogglePin && (
+            <PanelPinButton pinned={pinned} label="Inspector" onToggle={onTogglePin} />
+          )}
           <button
             type="button"
             title="Duplicate widget"

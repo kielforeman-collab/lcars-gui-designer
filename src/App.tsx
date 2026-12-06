@@ -8,6 +8,8 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalDistributeCenter,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   Database,
   Eye,
@@ -70,6 +72,11 @@ import {
 import { LayoutImportError } from './utils/layoutSchema';
 import { LcarsTone, playLcarsTone } from './utils/sound';
 import {
+  loadPanelPrefs,
+  savePanelPrefs,
+  type PanelPrefs,
+} from './utils/panelVisibility';
+import {
   loadDataSourceSettings,
   saveDataSourceSettings,
   useLiveData,
@@ -103,6 +110,36 @@ export default function App() {
   const [showExport, setShowExport] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showLayouts, setShowLayouts] = useState(false);
+
+  // Collapsible side panels: the Components palette and the Inspector
+  // auto-hide into the screen edge and slide out on hover; pin either
+  // one open to keep it docked. Pin state is editor-only UI chrome,
+  // persisted in localStorage — never in the layout file.
+  const [panelPrefs, setPanelPrefs] = useState<PanelPrefs>(() => loadPanelPrefs());
+  useEffect(() => {
+    savePanelPrefs(panelPrefs);
+  }, [panelPrefs]);
+  const [paletteHoverOpen, setPaletteHoverOpen] = useState(false);
+  const [inspectorHoverOpen, setInspectorHoverOpen] = useState(false);
+  const panelCloseTimerRef = useRef<number | null>(null);
+  const cancelPanelClose = useCallback(() => {
+    if (panelCloseTimerRef.current !== null) {
+      window.clearTimeout(panelCloseTimerRef.current);
+      panelCloseTimerRef.current = null;
+    }
+  }, []);
+  // Short delay so a brief pointer excursion doesn't slam the panel shut.
+  const schedulePanelClose = useCallback(
+    (side: 'palette' | 'inspector') => {
+      cancelPanelClose();
+      panelCloseTimerRef.current = window.setTimeout(() => {
+        if (side === 'palette') setPaletteHoverOpen(false);
+        else setInspectorHoverOpen(false);
+        panelCloseTimerRef.current = null;
+      }, 250);
+    },
+    [cancelPanelClose],
+  );
 
   // Live data (§5.2, Phase 6): where Live Preview gets its values.
   // Stored in localStorage only — never in the layout file.
@@ -942,13 +979,68 @@ export default function App() {
 
       {/* Main Studio Workspace */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {!isPreview && (
+        {!isPreview && panelPrefs.palettePinned && (
           <PaletteSidebar
             theme={theme}
             onQuickAdd={handleQuickAdd}
             onStartCatalogDrag={(type) => setDraggingCatalogType(type)}
             onEndCatalogDrag={() => setDraggingCatalogType(null)}
+            pinned
+            onTogglePin={() =>
+              setPanelPrefs((p) => ({ ...p, palettePinned: false }))
+            }
           />
+        )}
+        {!isPreview && !panelPrefs.palettePinned && (
+          <div
+            className="relative shrink-0"
+            onMouseEnter={() => {
+              cancelPanelClose();
+              setPaletteHoverOpen(true);
+            }}
+            onMouseLeave={() => {
+              // Don't close mid-drag: the panel is the drag source.
+              if (draggingCatalogType) return;
+              schedulePanelClose('palette');
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setPaletteHoverOpen(false);
+            }}
+          >
+            {/* Edge tab: the only thing visible while auto-hidden. */}
+            <button
+              type="button"
+              aria-label="Show components panel"
+              title="Components — hover to reveal"
+              onClick={() => setPaletteHoverOpen(true)}
+              onFocus={() => {
+                cancelPanelClose();
+                setPaletteHoverOpen(true);
+              }}
+              className="absolute left-0 top-0 bottom-0 z-30 w-3 bg-[#111318] border-r border-[#222632] hover:bg-[#1D2230] flex items-center justify-center text-neutral-500 hover:text-[#FF9900] transition-colors"
+            >
+              <ChevronRight className="w-3 h-3" />
+            </button>
+            {/* Slide-out panel: overlays the canvas while open. */}
+            <div
+              aria-hidden={!paletteHoverOpen}
+              className={`absolute left-0 top-0 bottom-0 z-40 shadow-2xl transition-transform duration-200 ease-out ${
+                paletteHoverOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
+              }`}
+            >
+              <PaletteSidebar
+                theme={theme}
+                onQuickAdd={handleQuickAdd}
+                onStartCatalogDrag={(type) => setDraggingCatalogType(type)}
+                onEndCatalogDrag={() => setDraggingCatalogType(null)}
+                pinned={false}
+                onTogglePin={() => {
+                  setPaletteHoverOpen(false);
+                  setPanelPrefs((p) => ({ ...p, palettePinned: true }));
+                }}
+              />
+            </div>
+          </div>
         )}
 
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
@@ -1322,7 +1414,7 @@ export default function App() {
           />
         </main>
 
-        {!isPreview && (
+        {!isPreview && panelPrefs.inspectorPinned && (
           <InspectorSidebar
             config={doc.config}
             theme={theme}
@@ -1340,7 +1432,70 @@ export default function App() {
             onReorderWidget={handleReorderWidget}
             onGroupWidgets={handleGroupWidgets}
             onUngroupWidget={handleUngroupWidget}
+            pinned
+            onTogglePin={() =>
+              setPanelPrefs((p) => ({ ...p, inspectorPinned: false }))
+            }
           />
+        )}
+        {!isPreview && !panelPrefs.inspectorPinned && (
+          <div
+            className="relative shrink-0"
+            onMouseEnter={() => {
+              cancelPanelClose();
+              setInspectorHoverOpen(true);
+            }}
+            onMouseLeave={() => schedulePanelClose('inspector')}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setInspectorHoverOpen(false);
+            }}
+          >
+            {/* Edge tab: the only thing visible while auto-hidden. */}
+            <button
+              type="button"
+              aria-label="Show inspector panel"
+              title="Inspector — hover to reveal"
+              onClick={() => setInspectorHoverOpen(true)}
+              onFocus={() => {
+                cancelPanelClose();
+                setInspectorHoverOpen(true);
+              }}
+              className="absolute right-0 top-0 bottom-0 z-30 w-3 bg-[#111318] border-l border-[#222632] hover:bg-[#1D2230] flex items-center justify-center text-neutral-500 hover:text-[#FF9900] transition-colors"
+            >
+              <ChevronLeft className="w-3 h-3" />
+            </button>
+            {/* Slide-out panel: overlays the canvas while open. */}
+            <div
+              aria-hidden={!inspectorHoverOpen}
+              className={`absolute right-0 top-0 bottom-0 z-40 shadow-2xl transition-transform duration-200 ease-out ${
+                inspectorHoverOpen ? 'translate-x-0' : 'translate-x-full pointer-events-none'
+              }`}
+            >
+              <InspectorSidebar
+                config={doc.config}
+                theme={theme}
+                selectedWidget={selectedWidget}
+                selectedWidgets={selectedWidgets}
+                widgets={doc.widgets}
+                widgetCount={doc.widgets.length}
+                onUpdateConfig={handleUpdateConfig}
+                onUpdateWidget={handleUpdateWidget}
+                onUpdateWidgets={handleUpdateWidgets}
+                onDuplicateWidget={handleDuplicateWidget}
+                onDeleteWidgets={handleDeleteWidgets}
+                onAlignWidgets={handleAlignWidgets}
+                onDistributeWidgets={handleDistributeWidgets}
+                onReorderWidget={handleReorderWidget}
+                onGroupWidgets={handleGroupWidgets}
+                onUngroupWidget={handleUngroupWidget}
+                pinned={false}
+                onTogglePin={() => {
+                  setInspectorHoverOpen(false);
+                  setPanelPrefs((p) => ({ ...p, inspectorPinned: true }));
+                }}
+              />
+            </div>
+          </div>
         )}
       </div>
 
