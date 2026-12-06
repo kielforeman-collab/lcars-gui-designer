@@ -372,6 +372,10 @@ const widgetSchema = z.object({
   // unchanged. A group with no resolvable children renders at its
   // stored rect; dangling ids are warnings, never errors.
   groupChildren: z.array(z.string().min(1)).optional(),
+  // Show the group's dotted frame + label tab in Live Preview and
+  // exports. Default off (unset = hidden) — the frame is an editing
+  // aid; the editor canvas always shows it regardless.
+  showFrameInPreview: z.boolean().optional(),
 
   // Status strip (Phase 3, §3.4)
   stripItems: z.array(statusStripItemSchema).max(STATUS_STRIP_MAX_ITEMS).optional(),
