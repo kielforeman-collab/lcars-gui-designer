@@ -563,17 +563,22 @@ ${footerHtml}
       // One marker per edge, not per node: a node can feed two edges at
       // different widths (inverter → home and inverter → battery), and
       // the arrowhead scales with its own edge's line width.
-      const defs = layout.edges
-        .map((laid) => {
-          const fromNode = nodes.find((n) => n.id === laid.edge.from);
-          const kc = resolveColor(
-            theme,
-            POWER_FLOW_KIND_COLORS[fromNode?.kind ?? 'solar'],
-          );
-          const size = flowArrowSize(laid.width);
-          return `<marker id="pf-arrow-${w.id}-${laid.edge.from}-${laid.edge.to}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="${size}" markerHeight="${size}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${kc}"/></marker>`;
-        })
-        .join('');
+      // `flowShowArrow: false` hides the arrowheads entirely
+      // (default on) — a clean line with no marker.
+      const showArrow = w.flowShowArrow !== false;
+      const defs = showArrow
+        ? layout.edges
+            .map((laid) => {
+              const fromNode = nodes.find((n) => n.id === laid.edge.from);
+              const kc = resolveColor(
+                theme,
+                POWER_FLOW_KIND_COLORS[fromNode?.kind ?? 'solar'],
+              );
+              const size = flowArrowSize(laid.width);
+              return `<marker id="pf-arrow-${w.id}-${laid.edge.from}-${laid.edge.to}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="${size}" markerHeight="${size}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${kc}"/></marker>`;
+            })
+            .join('')
+        : '';
       const edgesSvg = layout.edges
         .map((laid) => {
           const fromNode = nodes.find((n) => n.id === laid.edge.from);
@@ -587,7 +592,7 @@ ${footerHtml}
           );
           const animate = w.animated && laid.edge.animated !== false && laid.duration != null;
           const alternate = w.flowAlternateColors !== false;
-          const base = `<path d="${laid.d}" fill="none" stroke="${ec}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"` : ''} marker-end="url(#pf-arrow-${w.id}-${laid.edge.from}-${laid.edge.to})"/>`;
+          const base = `<path d="${laid.d}" fill="none" stroke="${ec}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"` : ''}${showArrow ? ` marker-end="url(#pf-arrow-${w.id}-${laid.edge.from}-${laid.edge.to})"` : ''}/>`;
           const overlay =
             animate && alternate
               ? `<path d="${laid.d}" fill="none" stroke="${ac}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"/>`
@@ -764,6 +769,9 @@ ${footerHtml}
       const altColor = resolveColor(theme, colors.alt);
       const width = flowLineWidth(w, watts);
       const arrowSize = flowArrowSize(width);
+      // `flowLineShowArrow: false` hides the arrowhead entirely
+      // (default on) — a clean line with no marker.
+      const showArrow = w.flowLineShowArrow !== false;
       const duration = flowLineDuration(w, watts);
       const idle = watts < 50;
       const animate = w.animated !== false && duration != null;
@@ -777,7 +785,7 @@ ${footerHtml}
       const maxY = Math.ceil(Math.max(fromBox.y1, toBox.y1) + margin);
       const svgW = maxX - minX;
       const svgH = maxY - minY;
-      const base = `<path d="${laid.d}" fill="none" stroke="${baseColor}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${duration}s"` : ''} marker-end="url(#fl-arrow-${w.id})"/>`;
+      const base = `<path d="${laid.d}" fill="none" stroke="${baseColor}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${duration}s"` : ''}${showArrow ? ` marker-end="url(#fl-arrow-${w.id})"` : ''}/>`;
       const overlay =
         animate && alternate
           ? `<path d="${laid.d}" fill="none" stroke="${altColor}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${duration}s"/>`
@@ -785,8 +793,11 @@ ${footerHtml}
       const labelSvg = labelText
         ? `<text x="${laid.labelX}" y="${laid.labelY}" text-anchor="${laid.labelAnchor}" fill="${theme.textOnDark}" font-size="${Math.max(9, t.sublabel)}" font-family="'JetBrains Mono',monospace" letter-spacing="1" stroke="${theme.background}" stroke-width="3" paint-order="stroke">${escapeHtml(labelText)}</text>`
         : '';
+      const markerDef = showArrow
+        ? `<marker id="fl-arrow-${w.id}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="${arrowSize}" markerHeight="${arrowSize}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${baseColor}"/></marker>`
+        : '';
       return `    <div class="lcars-flow-line" style="position:absolute;left:${minX}px;top:${minY}px;width:${svgW}px;height:${svgH}px;pointer-events:none;">
-      <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}"><defs><marker id="fl-arrow-${w.id}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="${arrowSize}" markerHeight="${arrowSize}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 0 0 L 14 7 L 0 14 z" fill="${baseColor}"/></marker></defs><g transform="translate(${-minX} ${-minY})" opacity="${idle ? 0.35 : 1}">${base}${overlay}${labelSvg}</g></svg>
+      <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}"><defs>${markerDef}</defs><g transform="translate(${-minX} ${-minY})" opacity="${idle ? 0.35 : 1}">${base}${overlay}${labelSvg}</g></svg>
     </div>`;
     }
 
@@ -1229,6 +1240,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       lines.push(`          preset: ${w.powerFlowPreset ?? 'custom'}`);
       if (w.flowWidthExtra != null) lines.push(`          flow_width_extra_px: ${w.flowWidthExtra}`);
       if (w.flowAlternateColors != null) lines.push(`          flow_alternate_colors: ${w.flowAlternateColors ? 'true' : 'false'}`);
+      if (w.flowShowArrow != null) lines.push(`          show_arrow: ${w.flowShowArrow ? 'true' : 'false'}`);
       if (w.stringGraphs != null) lines.push(`          string_graphs: ${w.stringGraphs ? 'true' : 'false'}`);
       if (w.hiddenStrings?.length) lines.push(`          hidden_strings: [${w.hiddenStrings.join(', ')}]`);
       lines.push(`          nodes:`);
@@ -1311,6 +1323,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       if (w.flowLineColor) lines.push(`          color: ${w.flowLineColor}`);
       if (w.flowLineAltColor) lines.push(`          alt_color: ${w.flowLineAltColor}`);
       if (w.flowLineAlternateColors != null) lines.push(`          alternate_colors: ${w.flowLineAlternateColors ? 'true' : 'false'}`);
+      if (w.flowLineShowArrow != null) lines.push(`          show_arrow: ${w.flowLineShowArrow ? 'true' : 'false'}`);
       if (w.animated != null) lines.push(`          animated: ${w.animated ? 'true' : 'false'}`);
     }
     if (w.type === 'group') {

@@ -204,6 +204,7 @@ export const WIDGET_FIELD_NAMES = new Set([
   // Power-flow flow lines + per-string graphs (sub-grid follow-up).
   'flowWidthExtra',
   'flowAlternateColors',
+  'flowShowArrow',
   'stringGraphs',
   'hiddenStrings',
   // Generic power node (mini-plan Phase 1).
@@ -230,6 +231,7 @@ export const WIDGET_FIELD_NAMES = new Set([
   'flowLineColor',
   'flowLineAltColor',
   'flowLineAlternateColors',
+  'flowLineShowArrow',
   // Group wrapper (mini-plan Phase 3).
   'groupChildren',
   'showFrameInPreview',

@@ -82,6 +82,17 @@ describe('Phase 3 schema', () => {
     const back = parseLayoutJson(JSON.stringify(doc)).widgets.find((w) => w.type === 'power-flow');
     expect(back?.flowWidthExtra).toBe(32);
   });
+
+  it('keeps show arrow through a JSON round trip, defaulting to on', () => {
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    // Unset in old documents: the arrow still draws (default on).
+    const back = parseLayoutJson(JSON.stringify(doc)).widgets.find((w) => w.type === 'power-flow');
+    expect(back?.flowShowArrow).toBeUndefined();
+    pf!.flowShowArrow = false;
+    const backOff = parseLayoutJson(JSON.stringify(doc)).widgets.find((w) => w.type === 'power-flow');
+    expect(backOff?.flowShowArrow).toBe(false);
+  });
 });
 
 describe('Phase 3 HTML export', () => {
@@ -114,6 +125,20 @@ describe('Phase 3 HTML export', () => {
     // their own markers: 3580 W → 38.3 px line → 102 px arrow each.
     expect(html).toMatch(/id="pf-arrow-pf-diagram-inverter-home"[^>]*markerWidth="102"/);
     expect(html).toMatch(/id="pf-arrow-pf-diagram-inverter-battery"[^>]*markerWidth="102"/);
+  });
+
+  it('omits all arrowheads when show arrow is off', () => {
+    // The scaled-up arrow can look odd at big widths — off means clean
+    // lines: no markers, no marker-end, but the diagram still draws.
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    pf!.flowShowArrow = false;
+    pf!.flowWidthExtra = 32;
+    const html = exportToStandaloneHtml(doc);
+    expect(html).toContain('lcars-power-flow');
+    expect(html).not.toContain('pf-arrow-');
+    expect(html).not.toContain('marker-end');
+    expect(html).not.toContain('markerWidth');
   });
 
   it('renders the taller inverter node with spec lines and the solar string bars', () => {

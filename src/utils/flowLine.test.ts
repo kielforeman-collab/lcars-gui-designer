@@ -447,6 +447,7 @@ describe('flow-line schema', () => {
     line.flowLineColor = 'info';
     line.flowLineAltColor = 'ice';
     line.flowLineAlternateColors = false;
+    line.flowLineShowArrow = false;
     line.animated = false;
     line.label = 'DC BUS';
     const parsed = parseLayoutJson(JSON.stringify(doc));
@@ -460,6 +461,7 @@ describe('flow-line schema', () => {
     expect(back?.flowLineColor).toBe('info');
     expect(back?.flowLineAltColor).toBe('ice');
     expect(back?.flowLineAlternateColors).toBe(false);
+    expect(back?.flowLineShowArrow).toBe(false);
     expect(back?.animated).toBe(false);
     expect(back?.label).toBe('DC BUS');
   });
@@ -518,6 +520,19 @@ describe('flow-line exporters', () => {
     expect(html).toContain('markerWidth="103"');
   });
 
+  it('omits the arrowhead entirely when show arrow is off', () => {
+    // The scaled-up arrow can look odd at big widths — off means a
+    // clean line: no marker, no marker-end, but the line still draws.
+    const doc = flowLineDoc();
+    doc.widgets[2].flowLineShowArrow = false;
+    doc.widgets[2].flowLineWidthExtra = 32;
+    const html = exportToStandaloneHtml(doc);
+    expect(html).toContain('class="lcars-flow-line"');
+    expect(html).not.toContain('fl-arrow-solar-line');
+    expect(html).not.toContain('marker-end');
+    expect(html).not.toContain('markerWidth');
+  });
+
   it('emits a flow_line block in YAML with endpoints, faces and settings', () => {
     const doc = flowLineDoc();
     const line = doc.widgets[2];
@@ -534,5 +549,12 @@ describe('flow-line exporters', () => {
     expect(yaml).toContain('label: "DC BUS"');
     expect(yaml).toContain('width_extra_px: 2');
     expect(yaml).toContain('duration_s: 1.5');
+  });
+
+  it('emits show_arrow in YAML only when set', () => {
+    const doc = flowLineDoc();
+    expect(exportToLcardsYaml(doc)).not.toContain('show_arrow');
+    doc.widgets[2].flowLineShowArrow = false;
+    expect(exportToLcardsYaml(doc)).toContain('show_arrow: false');
   });
 });

@@ -599,6 +599,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       labelSize: number;
       width: number;
       arrowSize: number;
+      showArrow: boolean;
       duration: number | null;
       idle: boolean;
       baseColor: string;
@@ -626,6 +627,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           labelSize: 12,
           width: 3,
           arrowSize: flowArrowSize(3),
+          showArrow: line.flowLineShowArrow !== false,
           duration: null,
           idle: true,
           baseColor: '',
@@ -687,6 +689,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         // The arrowhead scales with the line: a fixed 14 px marker is
         // swallowed whole by the round cap once the line passes ~20 px.
         arrowSize: flowArrowSize(width),
+        // `flowLineShowArrow: false` hides the arrowhead entirely
+        // (default on): at big widths the scaled-up arrow can look
+        // odd, so a clean line is an option.
+        showArrow: line.flowLineShowArrow !== false,
         duration,
         idle,
         baseColor: resolveColor(theme, colors.base),
@@ -1184,7 +1190,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             >
               <defs>
                 {laidFlowLines
-                  .filter((l) => l.d)
+                  .filter((l) => l.d && l.showArrow)
                   .map((l) => (
                     <marker
                       key={`arrow-${l.widget.id}`}
@@ -1254,7 +1260,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       strokeLinejoin="round"
                       strokeLinecap="round"
                       strokeDasharray={l.animate && !l.alternate ? '6 6' : undefined}
-                      markerEnd={`url(#fl-arrow-${l.widget.id})`}
+                      markerEnd={l.showArrow ? `url(#fl-arrow-${l.widget.id})` : undefined}
                     >
                       {l.animate && !l.alternate && l.duration != null && (
                         <animate

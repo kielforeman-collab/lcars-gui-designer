@@ -915,6 +915,20 @@ const PowerFlowSection: React.FC<{
         flow reads as moving segments.
       </p>
 
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Show arrow</span>
+        <input
+          type="checkbox"
+          checked={w.flowShowArrow !== false}
+          onChange={(e) => update({ flowShowArrow: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+      <p className="text-[11px] text-neutral-500 leading-relaxed -mt-1">
+        The arrowhead scales with the line width — at big widths it can look odd, so
+        turn it off for a clean line.
+      </p>
+
       <label className="block">
         <span className="flex items-center justify-between text-xs text-neutral-300">
           <span>Flow line width</span>
@@ -1587,6 +1601,20 @@ const FlowLineSection: React.FC<{
           className="accent-[#FF9900]"
         />
       </label>
+
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Show arrow</span>
+        <input
+          type="checkbox"
+          checked={w.flowLineShowArrow !== false}
+          onChange={(e) => update({ flowLineShowArrow: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+      <p className="text-[11px] text-neutral-500 leading-relaxed -mt-1">
+        The arrowhead scales with the line width — at big widths it can look odd, so
+        turn it off for a clean line.
+      </p>
 
       <label className="block">
         <span className="flex items-center justify-between text-xs text-neutral-300">
