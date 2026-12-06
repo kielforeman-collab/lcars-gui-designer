@@ -147,6 +147,13 @@ export const WIDGET_FIELD_NAMES = new Set([
   'row',
   'colSpan',
   'rowSpan',
+  // Sub-grid offsets (eighths of a cell, 0–7): patchable like any other
+  // optional field; clampRect carries them through move/resize, and a
+  // whole-cell MCP move/resize keeps the widget's existing offsets.
+  'colOff',
+  'rowOff',
+  'colSpanOff',
+  'rowSpanOff',
   'label',
   'sublabel',
   'code',
@@ -194,6 +201,11 @@ export const WIDGET_FIELD_NAMES = new Set([
   'powerFlowPreset',
   'nodes',
   'edges',
+  // Power-flow flow lines + per-string graphs (sub-grid follow-up).
+  'flowWidthExtra',
+  'flowAlternateColors',
+  'stringGraphs',
+  'hiddenStrings',
   'stripItems',
   'showClock',
   'fontSize',

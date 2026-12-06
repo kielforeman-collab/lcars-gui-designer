@@ -7,7 +7,18 @@ import {
   LcarsWidget,
   WidgetType,
 } from '../../types/lcars';
-import { clampRect, computeRequiredRows, GridRect, rectsOverlap } from '../../utils/grid';
+import {
+  clampRect,
+  computeRequiredRows,
+  describeSubGridOffset,
+  GridRect,
+  isOffMainGrid,
+  rectFromEighths,
+  rectToEighths,
+  rectsOverlap,
+  shiftRectEighths,
+  SUB_GRID_DIVISIONS,
+} from '../../utils/grid';
 import { LcarsTone } from '../../utils/sound';
 import { LcarsWidgetRenderer } from '../lcars/LcarsWidgetRenderer';
 import type { LiveData } from '../../utils/bindings';
@@ -27,7 +38,8 @@ interface CanvasStageProps {
   onDropNewWidget: (type: WidgetType, col: number, row: number) => void;
   onUpdateWidget: (id: string, patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
   onUpdateWidgets: (ids: string[], patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
-  onMoveWidgets: (ids: string[], dCol: number, dRow: number) => void;
+  /** Move several widgets by the same delta, in sub-grid eighth-steps. */
+  onMoveWidgets: (ids: string[], dColEighths: number, dRowEighths: number) => void;
   onDuplicateWidget: (id: string) => void;
   onDeleteWidgets: (ids: string[]) => void;
   onPlayTone: (tone: LcarsTone) => void;
@@ -120,6 +132,51 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     return () => ro.disconnect();
   }, [config, widgets, activeZoom]);
 
+  // Measured cell step in unscaled px, for rendering sub-grid offsets.
+  // The canvas width is fluid, so the px size of a cell (and of 1/8 of
+  // one) is only known after layout; widgets with no sub-grid offset
+  // never need it.
+  const [cellPx, setCellPx] = useState<{ colStep: number; rowStep: number } | null>(null);
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const update = () => {
+      const totalGapX = config.gap * (config.columns - 1);
+      const colWidth = (el.offsetWidth - totalGapX) / config.columns;
+      setCellPx({
+        colStep: colWidth + config.gap,
+        rowStep: config.rowHeight + config.gap,
+      });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [config.columns, config.gap, config.rowHeight]);
+
+  /**
+   * Pixel offsets that place a fractional (sub-grid) rect: the widget
+   * div stays a grid item on its whole-cell rect, and the fractional
+   * part shifts/extends it relatively. No offsets → no overrides, so
+   * on-grid widgets render exactly as before.
+   */
+  const subGridPxStyle = useCallback(
+    (rect: GridRect): React.CSSProperties => {
+      if (!cellPx || !isOffMainGrid(rect)) return {};
+      const style: React.CSSProperties = {};
+      if (rect.colOff) style.left = ((rect.colOff / SUB_GRID_DIVISIONS) * cellPx.colStep);
+      if (rect.rowOff) style.top = ((rect.rowOff / SUB_GRID_DIVISIONS) * cellPx.rowStep);
+      if (rect.colSpanOff) {
+        style.width = `calc(100% + ${(rect.colSpanOff / SUB_GRID_DIVISIONS) * cellPx.colStep}px)`;
+      }
+      if (rect.rowSpanOff) {
+        style.height = `calc(100% + ${(rect.rowSpanOff / SUB_GRID_DIVISIONS) * cellPx.rowStep}px)`;
+      }
+      return style;
+    },
+    [cellPx],
+  );
+
   const totalRows = useMemo(() => {
     const base = computeRequiredRows(widgets, config.rows);
     if (interaction && interaction.kind !== 'marquee') {
@@ -164,15 +221,13 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       if (interaction.kind === 'move') {
         if (!interaction.moved && Math.hypot(dx, dy) < 5) return;
         if (interaction.snap) {
-          const dCols = Math.round(dx / metrics.colStep);
-          const dRows = Math.round(dy / metrics.rowStep);
+          // Sub-grid: snap to 1/8-cell steps, so a widget can be nudged
+          // between main grid lines (e.g. flush to an elbow sweep).
+          // Whole-cell drags still land exactly on main grid lines.
+          const dCols8 = Math.round(dx / (metrics.colStep / SUB_GRID_DIVISIONS));
+          const dRows8 = Math.round(dy / (metrics.rowStep / SUB_GRID_DIVISIONS));
           const next = clampRect(
-            {
-              col: interaction.orig.col + dCols,
-              row: interaction.orig.row + dRows,
-              colSpan: interaction.orig.colSpan,
-              rowSpan: interaction.orig.rowSpan,
-            },
+            shiftRectEighths(interaction.orig, dCols8, dRows8),
             config
           );
           setInteraction((prev) =>
@@ -190,18 +245,33 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           );
         }
       } else if (interaction.kind === 'resize') {
-        const dCols =
+        // Resize in 1/8-cell steps on each active edge.
+        const dCols8 =
           interaction.edge === 'e' || interaction.edge === 'se'
-            ? Math.round(dx / metrics.colStep)
+            ? Math.round(dx / (metrics.colStep / SUB_GRID_DIVISIONS))
             : 0;
-        const dRows =
+        const dRows8 =
           interaction.edge === 's' || interaction.edge === 'se'
-            ? Math.round(dy / metrics.rowStep)
+            ? Math.round(dy / (metrics.rowStep / SUB_GRID_DIVISIONS))
             : 0;
 
-        const maxColSpan = config.columns - interaction.orig.col + 1;
-        const nextColSpan = Math.max(1, Math.min(maxColSpan, interaction.orig.colSpan + dCols));
-        const nextRowSpan = Math.max(1, Math.min(14, interaction.orig.rowSpan + dRows));
+        const orig8 = rectToEighths(interaction.orig);
+        const maxColSpan8 =
+          (config.columns - interaction.orig.col + 1) * SUB_GRID_DIVISIONS -
+          (interaction.orig.colOff ?? 0);
+        const nextColSpan8 = Math.max(
+          SUB_GRID_DIVISIONS,
+          Math.min(maxColSpan8, orig8.colSpan8 + dCols8)
+        );
+        const nextRowSpan8 = Math.max(
+          SUB_GRID_DIVISIONS,
+          Math.min(14 * SUB_GRID_DIVISIONS, orig8.rowSpan8 + dRows8)
+        );
+        const nextSpan = rectFromEighths({
+          ...orig8,
+          colSpan8: nextColSpan8,
+          rowSpan8: nextRowSpan8,
+        });
 
         setInteraction((prev) =>
           prev && prev.kind === 'resize'
@@ -209,8 +279,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 ...prev,
                 preview: {
                   ...interaction.orig,
-                  colSpan: nextColSpan,
-                  rowSpan: nextRowSpan,
+                  colSpan: nextSpan.colSpan,
+                  rowSpan: nextSpan.rowSpan,
+                  colSpanOff: nextSpan.colSpanOff ?? 0,
+                  rowSpanOff: nextSpan.rowSpanOff ?? 0,
                 },
               }
             : prev
@@ -230,27 +302,32 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       if (interaction.kind === 'move') {
         if (interaction.moved) {
           const metrics = getCellMetrics();
-          let dCols = interaction.preview.col - interaction.orig.col;
-          let dRows = interaction.preview.row - interaction.orig.row;
+          // Deltas in eighth-steps; onMoveWidgets shifts each widget by
+          // the same eighth delta, preserving its sub-grid placement.
+          const preview8 = rectToEighths(interaction.preview);
+          const orig8 = rectToEighths(interaction.orig);
+          let dCol8 = preview8.col8 - orig8.col8;
+          let dRow8 = preview8.row8 - orig8.row8;
           if (!interaction.snap && metrics) {
-            dCols = Math.round(interaction.offsetX / metrics.colStep);
-            dRows = Math.round(interaction.offsetY / metrics.rowStep);
+            dCol8 = Math.round(interaction.offsetX / (metrics.colStep / SUB_GRID_DIVISIONS));
+            dRow8 = Math.round(interaction.offsetY / (metrics.rowStep / SUB_GRID_DIVISIONS));
           }
-          if (dCols !== 0 || dRows !== 0) {
-            onMoveWidgets(interaction.groupIds, dCols, dRows);
+          if (dCol8 !== 0 || dRow8 !== 0) {
+            onMoveWidgets(interaction.groupIds, dCol8, dRow8);
             onPlayTone('drop');
           }
         }
       } else if (interaction.kind === 'resize') {
-        if (
-          interaction.preview.colSpan !== interaction.orig.colSpan ||
-          interaction.preview.rowSpan !== interaction.orig.rowSpan
-        ) {
+        const preview8 = rectToEighths(interaction.preview);
+        const orig8 = rectToEighths(interaction.orig);
+        if (preview8.colSpan8 !== orig8.colSpan8 || preview8.rowSpan8 !== orig8.rowSpan8) {
           onUpdateWidget(
             interaction.widgetId,
             {
               colSpan: interaction.preview.colSpan,
               rowSpan: interaction.preview.rowSpan,
+              colSpanOff: interaction.preview.colSpanOff ?? 0,
+              rowSpanOff: interaction.preview.rowSpanOff ?? 0,
             },
             true
           );
@@ -267,10 +344,15 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             const y1 = (Math.max(interaction.startY, interaction.curY) - metrics.rect.top) / metrics.zoom;
             const hit = widgets
               .filter((w) => {
-                const wx0 = (w.col - 1) * metrics.colStep;
-                const wy0 = (w.row - 1) * metrics.rowStep;
-                const wx1 = wx0 + w.colSpan * metrics.colStep - config.gap;
-                const wy1 = wy0 + w.rowSpan * metrics.rowStep - config.gap;
+                // Pixel box of the widget, including any sub-grid offset.
+                const colOff8 = (w.colOff ?? 0) / SUB_GRID_DIVISIONS;
+                const rowOff8 = (w.rowOff ?? 0) / SUB_GRID_DIVISIONS;
+                const colSpan8 = w.colSpan + (w.colSpanOff ?? 0) / SUB_GRID_DIVISIONS;
+                const rowSpan8 = w.rowSpan + (w.rowSpanOff ?? 0) / SUB_GRID_DIVISIONS;
+                const wx0 = (w.col - 1 + colOff8) * metrics.colStep;
+                const wy0 = (w.row - 1 + rowOff8) * metrics.rowStep;
+                const wx1 = wx0 + colSpan8 * metrics.colStep - config.gap;
+                const wy1 = wy0 + rowSpan8 * metrics.rowStep - config.gap;
                 return wx0 < x1 && wx1 > x0 && wy0 < y1 && wy1 > y0;
               })
               .map((w) => w.id);
@@ -381,6 +463,17 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     return Array.from({ length: total }, (_, idx) => idx);
   }, [showGrid, isPreview, config.columns, totalRows]);
 
+  // Sub-grid line colour: the theme's ice token at low strength, so the
+  // eighth-divisions read as a different (cooler) grid from the white
+  // main lines, on every theme.
+  const subGridLineColor = `color-mix(in srgb, ${theme.colors.ice} 16%, transparent)`;
+
+  /** Ghost label, e.g. `C2+3/8:R1 · 2+1/8×2` — the +n/8 parts only show
+   *  when the preview sits off the main grid, which is itself the cue. */
+  const ghostLabel = activePreviewRect
+    ? `C${activePreviewRect.col}${activePreviewRect.colOff ? `+${activePreviewRect.colOff}/8` : ''}:R${activePreviewRect.row}${activePreviewRect.rowOff ? `+${activePreviewRect.rowOff}/8` : ''} · ${activePreviewRect.colSpan}${activePreviewRect.colSpanOff ? `+${activePreviewRect.colSpanOff}/8` : ''}×${activePreviewRect.rowSpan}${activePreviewRect.rowSpanOff ? `+${activePreviewRect.rowSpanOff}/8` : ''}`
+    : '';
+
   // Marquee box in unscaled grid px, for rendering.
   const marqueeBox = useMemo(() => {
     if (!interaction || interaction.kind !== 'marquee' || !interaction.moved) return null;
@@ -451,7 +544,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             minHeight: `${config.rows * config.rowHeight + (config.rows - 1) * config.gap}px`,
           }}
         >
-          {/* Faint Alignment Grid Overlay */}
+          {/* Alignment Grid Overlay — main grid plus its sub-grid.
+              Main lines are white at a readable (not faint) opacity;
+              each main cell is divided into 8 sub-cells whose lines use
+              the theme's ice colour, so the two grids read as different
+              things at a glance. */}
           {!isPreview && showGrid && (
             <div
               className="absolute inset-0 grid pointer-events-none z-0"
@@ -465,7 +562,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               {gridCells.map((idx) => (
                 <div
                   key={idx}
-                  className="border border-dashed border-white/[0.06] rounded-[3px]"
+                  className="border border-dashed border-white/[0.14] rounded-[3px]"
+                  style={{
+                    backgroundImage: `linear-gradient(to right, ${subGridLineColor} 1px, transparent 1px), linear-gradient(to bottom, ${subGridLineColor} 1px, transparent 1px)`,
+                    backgroundSize: '12.5% 12.5%',
+                  }}
                 />
               ))}
             </div>
@@ -510,6 +611,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               style={{
                 gridColumn: `${activePreviewRect.col} / span ${activePreviewRect.colSpan}`,
                 gridRow: `${activePreviewRect.row} / span ${activePreviewRect.rowSpan}`,
+                ...subGridPxStyle(activePreviewRect),
                 borderColor: hasOverlapWarning ? '#F59E0B' : theme.colors.ice,
                 backgroundColor: hasOverlapWarning
                   ? 'rgba(245, 158, 11, 0.14)'
@@ -517,8 +619,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               }}
             >
               <span className="font-code text-[11px] font-semibold px-2 py-0.5 rounded bg-black/85 text-white tabular-nums">
-                C{activePreviewRect.col}:R{activePreviewRect.row} · {activePreviewRect.colSpan}×
-                {activePreviewRect.rowSpan}
+                {ghostLabel}
               </span>
             </div>
           )}
@@ -550,21 +651,22 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             const isBeingResized =
               interaction?.kind === 'resize' && interaction.widgetId === widget.id;
 
-            const dCol = moveInteraction && inMoveGroup
-              ? moveInteraction.preview.col - moveInteraction.orig.col
-              : 0;
-            const dRow = moveInteraction && inMoveGroup
-              ? moveInteraction.preview.row - moveInteraction.orig.row
-              : 0;
+            const dCol8 =
+              moveInteraction && inMoveGroup
+                ? rectToEighths(moveInteraction.preview).col8 -
+                  rectToEighths(moveInteraction.orig).col8
+                : 0;
+            const dRow8 =
+              moveInteraction && inMoveGroup
+                ? rectToEighths(moveInteraction.preview).row8 -
+                  rectToEighths(moveInteraction.orig).row8
+                : 0;
             const displayRect =
               isBeingResized && interaction?.kind === 'resize'
                 ? interaction.preview
-                : {
-                    col: widget.col + dCol,
-                    row: widget.row + dRow,
-                    colSpan: widget.colSpan,
-                    rowSpan: widget.rowSpan,
-                  };
+                : inMoveGroup
+                  ? shiftRectEighths(widget, dCol8, dRow8)
+                  : widget;
 
             // Snap-off smooth drag: the widget translates with the pointer.
             const smoothOffset =
@@ -625,6 +727,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 style={{
                   gridColumn: `${displayRect.col} / span ${displayRect.colSpan}`,
                   gridRow: `${displayRect.row} / span ${displayRect.rowSpan}`,
+                  ...subGridPxStyle(displayRect),
                   // Z-order (§4.3) is the widgets array order.
                   zIndex: arrayIndex + 10,
                   opacity:
@@ -642,7 +745,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                   theme={theme}
                   isPreview={isPreview}
                   widgetHeightPx={
-                    widget.rowSpan * config.rowHeight + (widget.rowSpan - 1) * config.gap
+                    (displayRect.rowSpan +
+                      (displayRect.rowSpanOff ?? 0) / SUB_GRID_DIVISIONS) *
+                      (config.rowHeight + config.gap) -
+                    config.gap
                   }
                   onUpdateWidget={onUpdateWidget}
                   onPlayTone={onPlayTone}
@@ -678,6 +784,21 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                   </span>
                 )}
 
+                {/* Sub-grid marker: informational, not an error. A widget
+                    placed or sized in eighth steps sits off the main grid
+                    by design — e.g. a pill button flush to an elbow sweep.
+                    The chip names the offset; the Inspector has the
+                    details and a snap-back-to-main-grid button. */}
+                {!isPreview && isOffMainGrid(widget) && (
+                  <span
+                    className="absolute bottom-1 right-1 z-40 px-1 py-px rounded bg-black/70 text-[9px] font-semibold pointer-events-none"
+                    style={{ color: theme.colors.ice }}
+                    title={`Off the main grid (${describeSubGridOffset(widget) ?? ''}) — placed on sub-grid eighths, e.g. to sit flush on an elbow sweep`}
+                  >
+                    ⅛
+                  </span>
+                )}
+
                 {/* Quick Actions & Resize Handles for the last-selected widget */}
                 {isLastSelected && !widget.locked && (
                   <>
@@ -687,7 +808,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       onPointerDown={(e) => e.stopPropagation()}
                     >
                       <span className="font-code text-[10px] text-neutral-400 px-1.5 tabular-nums">
-                        {widget.colSpan}×{widget.rowSpan}
+                        {displayRect.colSpan}
+                        {displayRect.colSpanOff ? `+${displayRect.colSpanOff}/8` : ''}×
+                        {displayRect.rowSpan}
+                        {displayRect.rowSpanOff ? `+${displayRect.rowSpanOff}/8` : ''}
                       </span>
                       <button
                         type="button"

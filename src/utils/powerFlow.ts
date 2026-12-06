@@ -1,11 +1,13 @@
 import type {
   LcarsColorToken,
+  LcarsWidget,
   PowerFlowEdge,
   PowerFlowNode,
   PowerFlowNodeKind,
   PowerFlowNodeState,
   PowerFlowPreset,
 } from '../types/lcars';
+import { DEMO_SNAPSHOT, getPathValue } from './bindings';
 
 /**
  * Power-flow schematic model — Phase 3 (§3.1, §3.3, §3.4).
@@ -40,6 +42,22 @@ export const POWER_FLOW_KIND_LABELS: Record<PowerFlowNodeKind, string> = {
   grid: 'Grid',
 };
 
+/**
+ * Second colour for the animated dashes: while a flow is animating, the
+ * dash segments alternate between the kind colour (the solid base line)
+ * and this token (the moving dashed overlay), so the animation reads as
+ * moving segments rather than a single-colour march. Per-kind colours
+ * themselves are unchanged.
+ */
+export const POWER_FLOW_KIND_ALT_COLORS: Record<PowerFlowNodeKind, LcarsColorToken> = {
+  solar: 'highlight', // orange base, barley dashes
+  battery: 'info', // pale blue base, blue dashes
+  inverter: 'ice', // blue base, pale blue dashes
+  generator: 'primary', // barley base, orange dashes
+  load: 'accent', // violet base, red dashes
+  grid: 'ice', // muted base, pale blue dashes
+};
+
 export const POWER_FLOW_NODE_STATES: PowerFlowNodeState[] = [
   'active',
   'idle',
@@ -61,17 +79,151 @@ export const POWER_FLOW_IDLE_WATTS = 50;
 export const POWER_FLOW_REFERENCE_WATTS = 12000;
 
 // ---------------------------------------------------------------------------
+// Inverter model specs (nameplate ratings, not live values)
+// ---------------------------------------------------------------------------
+
+/**
+ * Rated specs for a known inverter model, shown as extra lines in the
+ * taller inverter node. These are the manufacturer's nameplate numbers
+ * — Kiel's verified hardware truth for the RX-12K (11.4 kW output,
+ * 17.1 kW PV max, 228 A battery, 4 MPPTs) — not live readings; the live
+ * output is the node's big value. Unknown models get no spec lines
+ * (and the generic unit pictogram); never invent specs for a model
+ * that is not listed here.
+ */
+export interface InverterModelSpec {
+  /** Display name, e.g. 'RUiXU RX-12K'. */
+  model: string;
+  /** Substrings that identify the model in a node `model`/sublabel. */
+  match: string[];
+  /** Rated AC output, kW. */
+  outputKw: number;
+  /** Max PV input, kW. */
+  pvMaxKw: number;
+  /** Max battery charge/discharge current, A. */
+  batteryAmps: number;
+  /** MPPT tracker count. */
+  mppts: number;
+}
+
+export const INVERTER_MODEL_SPECS: InverterModelSpec[] = [
+  {
+    model: 'RUiXU RX-12K',
+    match: ['rx12k', 'rx-12k'],
+    outputKw: 11.4,
+    pvMaxKw: 17.1,
+    batteryAmps: 228,
+    mppts: 4,
+  },
+];
+
+/** The spec for a model string (node `model`, else its sublabel), or null. */
+export function inverterSpecForModel(model: string | undefined): InverterModelSpec | null {
+  if (!model) return null;
+  const key = model.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return INVERTER_MODEL_SPECS.find((s) => s.match.some((m) => key.includes(m))) ?? null;
+}
+
+/** The two spec lines for an inverter node, e.g. `OUT 11.4 kW · PV MAX 17.1 kW`. */
+export function inverterSpecLines(spec: InverterModelSpec): string[] {
+  return [
+    `OUT ${spec.outputKw} kW · PV MAX ${spec.pvMaxKw} kW`,
+    `BATT ${spec.batteryAmps} A · ${spec.mppts} MPPT`,
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Per-string solar graphs
+// ---------------------------------------------------------------------------
+
+/** Height (px) of the mini inverter pictogram inside an inverter node. */
+export const POWER_FLOW_INVERTER_ICON_H = 30;
+
+/** Height (px) of one per-string bar row inside a solar node. */
+export const POWER_FLOW_STRING_BAR_H = 13;
+
+/**
+ * Per-string MPPT powers for a solar node, resolved from a snapshot
+ * (live or demo). The string count follows the data — the `mppts` array
+ * length when present (4 on Kiel's RX-12K) — and falls back to the
+ * demo snapshot (4 strings) when there is no snapshot at all. A null
+ * value means unknown (stale/error in preview): the bar renders `—`,
+ * never a frozen number. `visible` applies the widget's per-string
+ * toggles; `stringGraphs` off hides every bar.
+ */
+export interface SolarStringData {
+  values: (number | null)[];
+  visible: boolean[];
+}
+
+export function resolveSolarStrings(
+  widget: Pick<LcarsWidget, 'stringGraphs' | 'hiddenStrings'>,
+  snapshot: Record<string, unknown> | null | undefined,
+  unavailable: boolean,
+): SolarStringData {
+  const enabled = widget.stringGraphs !== false;
+  const hidden = new Set(widget.hiddenStrings ?? []);
+  const data = snapshot ?? DEMO_SNAPSHOT;
+  const mppts = getPathValue(data, 'inverters[0].mppts');
+  const count =
+    Array.isArray(mppts) && mppts.length > 0 ? mppts.length : 4;
+  const values = Array.from({ length: count }, (_, i) => {
+    if (unavailable) return null;
+    const v = getPathValue(data, `inverters[0].mppts[${i}].power_w`);
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  });
+  return { values, visible: values.map((_, i) => enabled && !hidden.has(i)) };
+}
+
+/**
+ * Extra node height (px) beyond the base box: the inverter pictogram +
+ * spec lines for inverter nodes, the visible string bars for solar
+ * nodes. The layout and the renderer both use this, so the box always
+ * fits its content.
+ */
+export function powerFlowNodeExtraHeight(
+  node: PowerFlowNode,
+  sublabelSize: number,
+  stringBarCount: number,
+): number {
+  let extra = 0;
+  if (node.kind === 'inverter') {
+    extra += POWER_FLOW_INVERTER_ICON_H + 6;
+    if (inverterSpecForModel(node.model ?? node.sublabel)) {
+      extra += sublabelSize * 1.5 * 2 + 4;
+    }
+  }
+  if (node.kind === 'solar' && stringBarCount > 0) {
+    extra += stringBarCount * POWER_FLOW_STRING_BAR_H + 6;
+  }
+  return extra;
+}
+
+/** Full box height (px) for one node, base content plus its extras. */
+export function powerFlowNodeBoxHeight(
+  node: PowerFlowNode,
+  valueSize: number,
+  sublabelSize: number,
+  stringBarCount: number,
+): number {
+  const base = Math.round(24 + valueSize * 1.15 + sublabelSize * 2.8 + 16);
+  return base + powerFlowNodeExtraHeight(node, sublabelSize, stringBarCount);
+}
+
+// ---------------------------------------------------------------------------
 // Flow math
 // ---------------------------------------------------------------------------
 
 /**
  * Edge pipe thickness in px for a flow of `watts`. Sub-linear (square
- * root) and capped: 2 px at rest, 8 px at or above the reference power.
- * Idle flows stay at the 2 px floor.
+ * root) and capped: 3 px at rest, 9 px at or above the reference power
+ * (raised a notch from 2–8 px so the lines read thicker without
+ * overwhelming the nodes). `extraPx` is the widget's flow-width
+ * property (0 by default); idle flows stay at the floor.
  */
-export function flowEdgeWidth(watts: number): number {
+export function flowEdgeWidth(watts: number, extraPx = 0): number {
   const w = Math.max(0, watts);
-  return 2 + 6 * Math.min(1, Math.sqrt(w / POWER_FLOW_REFERENCE_WATTS));
+  return 3 + Math.max(0, extraPx) + 6 * Math.min(1, Math.sqrt(w / POWER_FLOW_REFERENCE_WATTS));
 }
 
 /**
@@ -159,6 +311,7 @@ interface PresetNodeSpec {
   secondaryValue?: number;
   secondaryUnit?: string;
   state: PowerFlowNodeState;
+  model?: string;
   x: number;
   y: number;
 }
@@ -188,7 +341,7 @@ const PRESETS: Record<
     nodes: [
       { id: 'solar', label: 'SOLAR ARRAY', sublabel: '4 STRINGS', kind: 'solar', value: 4820, unit: 'W', secondaryValue: 28.4, secondaryUnit: 'kWh today', state: 'active', x: 0.16, y: 0.22 },
       { id: 'generator', label: 'GENERATOR', sublabel: 'BACKUP', kind: 'generator', value: 0, unit: 'W', secondaryValue: 0, secondaryUnit: 'kWh today', state: 'standby', x: 0.16, y: 0.68 },
-      { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', x: 0.5, y: 0.45 },
+      { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', model: 'RX-12K', x: 0.5, y: 0.45 },
       { id: 'home', label: 'HOME LOAD', kind: 'load', value: 1240, unit: 'W', secondaryValue: 9.7, secondaryUnit: 'kWh today', state: 'active', x: 0.84, y: 0.22 },
       { id: 'battery', label: 'BATTERY BANK', sublabel: 'LFP48100', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.84, y: 0.68 },
     ],
@@ -202,7 +355,7 @@ const PRESETS: Record<
   'solar-battery': {
     nodes: [
       { id: 'solar', label: 'SOLAR ARRAY', sublabel: '4 STRINGS', kind: 'solar', value: 4820, unit: 'W', secondaryValue: 28.4, secondaryUnit: 'kWh today', state: 'active', x: 0.16, y: 0.25 },
-      { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', x: 0.5, y: 0.45 },
+      { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', model: 'RX-12K', x: 0.5, y: 0.45 },
       { id: 'home', label: 'HOME LOAD', kind: 'load', value: 1240, unit: 'W', secondaryValue: 9.7, secondaryUnit: 'kWh today', state: 'active', x: 0.84, y: 0.25 },
       { id: 'battery', label: 'BATTERY BANK', sublabel: 'LFP48100', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.84, y: 0.68 },
     ],
@@ -215,7 +368,7 @@ const PRESETS: Record<
   'grid-tied': {
     nodes: [
       { id: 'solar', label: 'SOLAR ARRAY', sublabel: '4 STRINGS', kind: 'solar', value: 4820, unit: 'W', secondaryValue: 28.4, secondaryUnit: 'kWh today', state: 'active', x: 0.16, y: 0.22 },
-      { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', x: 0.5, y: 0.45 },
+      { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', model: 'RX-12K', x: 0.5, y: 0.45 },
       { id: 'home', label: 'HOME LOAD', kind: 'load', value: 1240, unit: 'W', secondaryValue: 9.7, secondaryUnit: 'kWh today', state: 'active', x: 0.84, y: 0.22 },
       { id: 'battery', label: 'BATTERY BANK', sublabel: 'LFP48100', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.84, y: 0.68 },
       { id: 'grid', label: 'GRID', sublabel: 'GRID', kind: 'grid', value: 420, unit: 'W', secondaryValue: 3.1, secondaryUnit: 'kWh today', state: 'active', x: 0.16, y: 0.68 },
@@ -362,11 +515,20 @@ export function placeEdgeLabel(
 /**
  * Place nodes and route edges for a widget of `width` × `height` px.
  * Node boxes scale with the widget (27% of width, 140–230 px); their
- * height follows the type sizes. Node centres are clamped so boxes stay
- * inside. Edges are orthogonal L-shaped routes between the facing sides
- * of the two boxes. The same layout feeds the canvas renderer and the
- * standalone HTML export, so they agree.
+ * height follows the type sizes, plus per-node extras (the inverter
+ * pictogram + spec lines, the solar string bars), so each box fits its
+ * own content. Node centres are clamped so boxes stay inside. Edges
+ * are orthogonal L-shaped routes between the facing sides of the two
+ * boxes. The same layout feeds the canvas renderer and the standalone
+ * HTML export, so they agree.
  */
+export interface PowerFlowLayoutOptions {
+  /** Extra px on every flow edge (the widget's `flowWidthExtra`). */
+  flowWidthExtra?: number;
+  /** Visible per-string bar counts per solar node id. */
+  stringBars?: Record<string, number>;
+}
+
 export function layoutPowerFlow(
   width: number,
   height: number,
@@ -374,11 +536,17 @@ export function layoutPowerFlow(
   edges: PowerFlowEdge[],
   valueSize: number,
   sublabelSize: number,
+  options?: PowerFlowLayoutOptions,
 ): { nodes: PowerFlowLayoutNode[]; edges: PowerFlowLayoutEdge[] } {
   const boxW = Math.max(140, Math.min(230, Math.round(width * 0.27)));
-  const boxH = Math.round(24 + valueSize * 1.15 + sublabelSize * 2.8 + 16);
 
   const placed: PowerFlowLayoutNode[] = nodes.map((node) => {
+    const boxH = powerFlowNodeBoxHeight(
+      node,
+      valueSize,
+      sublabelSize,
+      options?.stringBars?.[node.id] ?? 0,
+    );
     const cx = Math.max(boxW / 2 + 2, Math.min(width - boxW / 2 - 2, node.x * width));
     const cy = Math.max(boxH / 2 + 2, Math.min(height - boxH / 2 - 2, node.y * height));
     return { node, cx, cy, x0: cx - boxW / 2, y0: cy - boxH / 2, boxW, boxH };
@@ -399,10 +567,13 @@ export function layoutPowerFlow(
       tx = b.cx - (dx >= 0 ? boxW / 2 : -boxW / 2);
       ty = b.cy;
     } else {
+      // Vertical route: anchor on each node's own top/bottom face, so a
+      // taller node (inverter, solar with string bars) still connects
+      // exactly at its edge.
       sx = a.cx;
-      sy = a.cy + (dy >= 0 ? boxH / 2 : -boxH / 2);
+      sy = a.cy + (dy >= 0 ? a.boxH / 2 : -a.boxH / 2);
       tx = b.cx;
-      ty = b.cy - (dy >= 0 ? boxH / 2 : -boxH / 2);
+      ty = b.cy - (dy >= 0 ? b.boxH / 2 : -b.boxH / 2);
     }
     const mx = (sx + tx) / 2;
     const my = (sy + ty) / 2;
@@ -443,7 +614,7 @@ export function layoutPowerFlow(
       labelAnchor: label.anchor,
       watts,
       idle: isFlowIdle(watts),
-      width: flowEdgeWidth(watts),
+      width: flowEdgeWidth(watts, options?.flowWidthExtra ?? 0),
       duration: flowEdgeDuration(watts),
     });
   }

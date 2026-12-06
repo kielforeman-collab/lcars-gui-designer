@@ -41,7 +41,7 @@ import {
   LayoutStore,
   WidgetType,
 } from './types/lcars';
-import { alignRects, clampRect, createWidgetId, distributeRects, duplicateOffsetSlot, findOpenSlot } from './utils/grid';
+import { alignRects, clampRect, createWidgetId, distributeRects, duplicateOffsetSlot, findOpenSlot, mergeRect, shiftRectEighths } from './utils/grid';
 import {
   hasExternalChange,
   isFileSyncSupported,
@@ -203,8 +203,7 @@ export default function App() {
         const nextWidgets = prev.widgets.map((w) => {
           if (w.id !== id) return w;
           const merged = { ...w, ...patch };
-          const clamped = clampRect(merged, prev.config);
-          return { ...merged, ...clamped };
+          return mergeRect(merged, clampRect(merged, prev.config));
         });
         const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
         if (recordHistory) {
@@ -224,8 +223,7 @@ export default function App() {
         const nextWidgets = prev.widgets.map((w) => {
           if (!ids.includes(w.id)) return w;
           const merged = { ...w, ...patch };
-          const clamped = clampRect(merged, prev.config);
-          return { ...merged, ...clamped };
+          return mergeRect(merged, clampRect(merged, prev.config));
         });
         const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
         if (recordHistory) {
@@ -238,18 +236,19 @@ export default function App() {
     []
   );
 
-  /** Move several widgets by the same cell delta, skipping locked ones (§4.3). */
+  /** Move several widgets by the same delta, in sub-grid eighth-steps,
+   *  skipping locked ones (§4.3). Each widget keeps its own sub-grid
+   *  placement — the whole group shifts by the same eighths. */
   const handleMoveWidgets = useCallback(
-    (ids: string[], dCol: number, dRow: number) => {
-      if (dCol === 0 && dRow === 0) return;
+    (ids: string[], dColEighths: number, dRowEighths: number) => {
+      if (dColEighths === 0 && dRowEighths === 0) return;
       setDoc((prev) => {
         const nextWidgets = prev.widgets.map((w) => {
           if (!ids.includes(w.id) || w.locked) return w;
-          const clamped = clampRect(
-            { col: w.col + dCol, row: w.row + dRow, colSpan: w.colSpan, rowSpan: w.rowSpan },
-            prev.config,
+          return mergeRect(
+            w,
+            clampRect(shiftRectEighths(w, dColEighths, dRowEighths), prev.config),
           );
-          return { ...w, ...clamped };
         });
         const nextDoc: LayoutDocument = { ...prev, widgets: nextWidgets };
         setPast((h) => [...h.slice(-39), prev]);

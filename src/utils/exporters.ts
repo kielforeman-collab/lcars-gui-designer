@@ -10,13 +10,20 @@ import {
   resolveElbowRadii,
 } from './elbowGeometry';
 import {
+  POWER_FLOW_INVERTER_ICON_H,
+  POWER_FLOW_KIND_ALT_COLORS,
   POWER_FLOW_KIND_COLORS,
+  POWER_FLOW_STRING_BAR_H,
   fitStateLine,
   formatPower,
   formatSecondary,
+  inverterSpecForModel,
+  inverterSpecLines,
   layoutPowerFlow,
+  resolveSolarStrings,
   truncateText,
 } from './powerFlow';
+import { describeSubGridOffset } from './grid';
 import {
   ResolvedTypography,
   resolveTypography,
@@ -38,6 +45,19 @@ function escapeHtml(str: string): string {
 function bindingAttr(binding: WidgetBinding | undefined): string {
   if (!binding) return '';
   return ` data-binding="${escapeHtml(JSON.stringify(binding))}"`;
+}
+
+/**
+ * Sub-grid annotation for the HTML export. The export grid is fluid, so
+ * a fractional widget renders at its whole-cell rect; its eighth offsets
+ * ride along as a data attribute instead of being silently dropped.
+ * The first `>` in the rendered string ends the opening tag (attribute
+ * values are escapeHtml'd, so no raw `>` hides inside one).
+ */
+function withSubGridAttr(html: string, w: LcarsWidget): string {
+  const desc = describeSubGridOffset(w);
+  if (!desc) return html;
+  return html.replace(/>/, ` data-sub-grid="${desc}">`);
 }
 
 /** Inline typography CSS for an exported text element. */
@@ -477,6 +497,9 @@ ${footerHtml}
       // defined in the export stylesheet (per-edge duration inline).
       const nodes = w.nodes ?? [];
       const edges = w.edges ?? [];
+      // Per-string solar graphs use the demo snapshot in a static
+      // export (no live data here), same as the editor.
+      const solarStrings = resolveSolarStrings(w, null, false);
       const cellW = doc.config.targetWidth
         ? Math.round(
             ((doc.config.targetWidth - (doc.config.columns - 1) * doc.config.gap) /
@@ -487,7 +510,14 @@ ${footerHtml}
         : w.colSpan * 90;
       const cellH =
         w.rowSpan * doc.config.rowHeight + (w.rowSpan - 1) * doc.config.gap;
-      const layout = layoutPowerFlow(cellW, cellH, nodes, edges, t.value, t.sublabel);
+      const layout = layoutPowerFlow(cellW, cellH, nodes, edges, t.value, t.sublabel, {
+        flowWidthExtra: w.flowWidthExtra ?? 0,
+        stringBars: Object.fromEntries(
+          nodes
+            .filter((n) => n.kind === 'solar')
+            .map((n) => [n.id, solarStrings.visible.filter(Boolean).length]),
+        ),
+      });
       const defs = nodes
         .map((n) => {
           const kc = resolveColor(theme, POWER_FLOW_KIND_COLORS[n.kind]);
@@ -501,8 +531,18 @@ ${footerHtml}
             theme,
             fromNode ? POWER_FLOW_KIND_COLORS[fromNode.kind] : 'primary',
           );
+          const ac = resolveColor(
+            theme,
+            fromNode ? POWER_FLOW_KIND_ALT_COLORS[fromNode.kind] : 'highlight',
+          );
           const animate = w.animated && laid.edge.animated !== false && laid.duration != null;
-          return `<g opacity="${laid.idle ? 0.35 : 1}"><path d="${laid.d}" fill="none" stroke="${ec}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round"${animate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"` : ''} marker-end="url(#pf-arrow-${w.id}-${laid.edge.from})"/></g>`;
+          const alternate = w.flowAlternateColors !== false;
+          const base = `<path d="${laid.d}" fill="none" stroke="${ec}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round"${animate && !alternate ? ` stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"` : ''} marker-end="url(#pf-arrow-${w.id}-${laid.edge.from})"/>`;
+          const overlay =
+            animate && alternate
+              ? `<path d="${laid.d}" fill="none" stroke="${ac}" stroke-width="${laid.width}" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6" class="lcars-flow-dash" style="animation-duration:${laid.duration}s"/>`
+              : '';
+          return `<g opacity="${laid.idle ? 0.35 : 1}">${base}${overlay}</g>`;
         })
         .join('');
       // Edge labels render after the nodes, so a label near a node box
@@ -520,10 +560,50 @@ ${footerHtml}
           const fault = node.state === 'fault';
           const border = fault ? resolveColor(theme, 'alert') : kc;
           const headerH = 24;
-          const valueY = y0 + headerH + t.value * 0.95;
+          const isInverter = node.kind === 'inverter';
+          const spec = isInverter
+            ? inverterSpecForModel(node.model ?? node.sublabel)
+            : null;
+          const specLines = spec ? inverterSpecLines(spec) : [];
+          const contentY = y0 + headerH + (isInverter ? POWER_FLOW_INVERTER_ICON_H + 6 : 0);
+          const valueY = contentY + t.value * 0.95;
           const secondary = formatSecondary(node.secondaryValue, node.secondaryUnit);
+          const afterValueY = valueY + t.sublabel * 1.5;
+          const secondaryY = secondary ? afterValueY : null;
+          const afterSecondaryY =
+            secondaryY != null ? secondaryY + t.sublabel * 1.5 : afterValueY;
           const stateLine = fitStateLine(node.sublabel, node.state, boxW - 16, Math.max(9, t.sublabel - 2));
-          return `<g opacity="${node.state === 'idle' ? 0.7 : 1}"${bindingAttr(node.binding)}><rect x="${x0}" y="${y0}" width="${boxW}" height="${boxH}" rx="10" fill="#050507" stroke="${border}" stroke-width="2"/><rect x="${x0}" y="${y0}" width="${boxW}" height="${headerH}" rx="10" fill="${border}"/><rect x="${x0}" y="${y0 + headerH - 10}" width="${boxW}" height="10" fill="${border}"/><text x="${x0 + 8}" y="${y0 + headerH / 2 + t.label * 0.35}" fill="${theme.textOnBlock}" font-size="${t.label}" font-weight="700" font-family="Antonio,sans-serif" letter-spacing="1">${escapeHtml(truncateText(node.label, boxW - 16, t.label))}</text><text x="${x0 + boxW / 2}" y="${valueY}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : kc}" font-size="${t.value}" font-weight="700" font-family="Antonio,sans-serif">${formatPower(node.value)}</text>${secondary ? `<text x="${x0 + boxW / 2}" y="${valueY + t.sublabel * 1.5}" text-anchor="middle" fill="${theme.textOnDark}" font-size="${t.sublabel}" font-family="'JetBrains Mono',monospace">${escapeHtml(secondary)}</text>` : ''}<text x="${x0 + boxW / 2}" y="${y0 + boxH - 8}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : theme.textOnDark}" font-size="${Math.max(9, t.sublabel - 2)}" font-family="Antonio,sans-serif" letter-spacing="1.5">${escapeHtml(stateLine)}</text></g>`;
+          const iconSvg = isInverter
+            ? `<g transform="translate(${x0 + boxW / 2} ${y0 + headerH + 3})"><rect x="-22" y="0" width="44" height="26" rx="3" fill="#050507" stroke="${kc}" stroke-width="1.5"/><rect x="-8" y="4" width="16" height="7" rx="1" fill="${kc}" opacity="0.3" stroke="${kc}" stroke-width="0.75"/><circle cx="-15" cy="7.5" r="1.2" fill="${kc}"/><circle cx="15" cy="7.5" r="1.2" fill="${kc}"/><line x1="-16" y1="15" x2="16" y2="15" stroke="${kc}" stroke-width="1" opacity="0.5"/><line x1="-16" y1="18" x2="16" y2="18" stroke="${kc}" stroke-width="1" opacity="0.5"/><line x1="-16" y1="21" x2="16" y2="21" stroke="${kc}" stroke-width="1" opacity="0.5"/><rect x="-12" y="26" width="5" height="3" fill="${kc}" opacity="0.7"/><rect x="7" y="26" width="5" height="3" fill="${kc}" opacity="0.7"/></g>`
+            : '';
+          const specSvg = specLines
+            .map(
+              (line, i) =>
+                `<text x="${x0 + boxW / 2}" y="${afterSecondaryY + i * t.sublabel * 1.5}" text-anchor="middle" fill="${theme.textOnDark}" font-size="${t.sublabel}" font-family="'JetBrains Mono',monospace">${escapeHtml(line)}</text>`,
+            )
+            .join('');
+          const isSolar = node.kind === 'solar';
+          const visibleStrings = isSolar
+            ? solarStrings.values
+                .map((v, i) => ({ index: i, value: v }))
+                .filter((s) => solarStrings.visible[s.index])
+            : [];
+          const stringMax = Math.max(
+            0,
+            ...solarStrings.values.map((v, i) =>
+              solarStrings.visible[i] && v != null ? v : 0,
+            ),
+          );
+          const stringsSvg = visibleStrings
+            .map(({ index: i, value: v }, rowIdx) => {
+              const rowTop = afterSecondaryY + 4 + rowIdx * POWER_FLOW_STRING_BAR_H;
+              const trackX = x0 + 34;
+              const trackW = Math.max(0, boxW - 34 - 62);
+              const fillW = stringMax > 0 && v != null ? (trackW * v) / stringMax : 0;
+              return `<g><text x="${x0 + 8}" y="${rowTop + 10}" fill="${theme.textOnDark}" font-size="10" font-family="'JetBrains Mono',monospace">S${i + 1}</text><rect x="${trackX}" y="${rowTop + 3}" width="${trackW}" height="5" rx="2.5" fill="#ffffff" opacity="0.08"/>${fillW > 0 ? `<rect x="${trackX}" y="${rowTop + 3}" width="${fillW}" height="5" rx="2.5" fill="${kc}"/>` : ''}<text x="${x0 + boxW - 8}" y="${rowTop + 10}" text-anchor="end" fill="${theme.textOnDark}" font-size="10" font-family="'JetBrains Mono',monospace">${v == null ? '—' : formatPower(v)}</text></g>`;
+            })
+            .join('');
+          return `<g opacity="${node.state === 'idle' ? 0.7 : 1}"${bindingAttr(node.binding)}><rect x="${x0}" y="${y0}" width="${boxW}" height="${boxH}" rx="10" fill="#050507" stroke="${border}" stroke-width="2"/><rect x="${x0}" y="${y0}" width="${boxW}" height="${headerH}" rx="10" fill="${border}"/><rect x="${x0}" y="${y0 + headerH - 10}" width="${boxW}" height="10" fill="${border}"/><text x="${x0 + 8}" y="${y0 + headerH / 2 + t.label * 0.35}" fill="${theme.textOnBlock}" font-size="${t.label}" font-weight="700" font-family="Antonio,sans-serif" letter-spacing="1">${escapeHtml(truncateText(node.label, boxW - 16, t.label))}</text>${iconSvg}<text x="${x0 + boxW / 2}" y="${valueY}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : kc}" font-size="${t.value}" font-weight="700" font-family="Antonio,sans-serif">${formatPower(node.value)}</text>${secondary && secondaryY != null ? `<text x="${x0 + boxW / 2}" y="${secondaryY}" text-anchor="middle" fill="${theme.textOnDark}" font-size="${t.sublabel}" font-family="'JetBrains Mono',monospace">${escapeHtml(secondary)}</text>` : ''}${specSvg}${stringsSvg}<text x="${x0 + boxW / 2}" y="${y0 + boxH - 8}" text-anchor="middle" fill="${fault ? resolveColor(theme, 'alert') : theme.textOnDark}" font-size="${Math.max(9, t.sublabel - 2)}" font-family="Antonio,sans-serif" letter-spacing="1.5">${escapeHtml(stateLine)}</text></g>`;
         })
         .join('');
       return `    <div class="lcars-power-flow" style="${posStyle}">
@@ -569,7 +649,7 @@ export function exportToStandaloneHtml(doc: LayoutDocument): string {
   // Hidden widgets (§4.3) are excluded from exports but kept in the document.
   const widgetsHtml = doc.widgets
     .filter((w) => !w.hidden)
-    .map((w) => renderWidgetHtml(w, doc))
+    .map((w) => withSubGridAttr(renderWidgetHtml(w, doc), w))
     .join('\n');
 
   return `<!DOCTYPE html>
@@ -936,6 +1016,10 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
       // new fields are not silently dropped (HA has no native flow card).
       lines.push(`        power_flow:`);
       lines.push(`          preset: ${w.powerFlowPreset ?? 'custom'}`);
+      if (w.flowWidthExtra != null) lines.push(`          flow_width_extra_px: ${w.flowWidthExtra}`);
+      if (w.flowAlternateColors != null) lines.push(`          flow_alternate_colors: ${w.flowAlternateColors ? 'true' : 'false'}`);
+      if (w.stringGraphs != null) lines.push(`          string_graphs: ${w.stringGraphs ? 'true' : 'false'}`);
+      if (w.hiddenStrings?.length) lines.push(`          hidden_strings: [${w.hiddenStrings.join(', ')}]`);
       lines.push(`          nodes:`);
       for (const n of w.nodes ?? []) {
         lines.push(`            - id: ${n.id}`);
@@ -943,6 +1027,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
         lines.push(`              kind: ${n.kind}`);
         lines.push(`              value: ${n.value}`);
         lines.push(`              state: ${n.state}`);
+        if (n.model) lines.push(`              model: "${n.model}"`);
         if (n.binding?.source === 'home-assistant') {
           lines.push(`              entity: ${n.binding.path}`);
         } else if (n.binding) {
@@ -1029,6 +1114,13 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
     lines.push(`        view_layout:`);
     lines.push(`          grid-column: "${w.col} / span ${w.colSpan}"`);
     lines.push(`          grid-row: "${w.row} / span ${w.rowSpan}"`);
+    // Sub-grid offsets ride as a comment: the Home Assistant card only
+    // understands whole-cell placement, so the widget renders at the
+    // rect above and the eighths are preserved here, not dropped.
+    const subGrid = describeSubGridOffset(w);
+    if (subGrid) {
+      lines.push(`          # sub-grid: ${subGrid} (off the main grid)`);
+    }
   }
 
   return lines.join('\n');

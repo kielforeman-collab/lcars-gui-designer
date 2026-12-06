@@ -50,6 +50,30 @@ describe('Phase 3 schema', () => {
     (pf!.nodes![0] as unknown as Record<string, unknown>).kind = 'warp-core';
     expect(() => parseLayoutJson(JSON.stringify(doc))).toThrow();
   });
+
+  it('keeps the new power-flow fields through a JSON round trip', () => {
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    pf!.flowWidthExtra = 2;
+    pf!.flowAlternateColors = false;
+    pf!.stringGraphs = true;
+    pf!.hiddenStrings = [3];
+    pf!.nodes!.find((n) => n.kind === 'inverter')!.model = 'RX-12K';
+    const parsed = parseLayoutJson(JSON.stringify(doc));
+    const back = parsed.widgets.find((w) => w.type === 'power-flow');
+    expect(back?.flowWidthExtra).toBe(2);
+    expect(back?.flowAlternateColors).toBe(false);
+    expect(back?.stringGraphs).toBe(true);
+    expect(back?.hiddenStrings).toEqual([3]);
+    expect(back?.nodes?.find((n) => n.kind === 'inverter')?.model).toBe('RX-12K');
+  });
+
+  it('rejects an out-of-range flow width', () => {
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    pf!.flowWidthExtra = 9;
+    expect(() => parseLayoutJson(JSON.stringify(doc))).toThrow();
+  });
 });
 
 describe('Phase 3 HTML export', () => {
@@ -65,6 +89,22 @@ describe('Phase 3 HTML export', () => {
     expect(html).toContain('lcars-flow-dash');
     // No silent drops: node data must appear, not "undefined".
     expect(html).not.toContain('undefined');
+  });
+
+  it('renders the taller inverter node with spec lines and the solar string bars', () => {
+    const html = exportToStandaloneHtml(phase3Doc());
+    // Inverter nameplate ratings from the model spec.
+    expect(html).toContain('OUT 11.4 kW');
+    expect(html).toContain('BATT 228 A');
+    // Per-string bars: one per MPPT string, each with its own power.
+    expect(html).toContain('S1');
+    expect(html).toContain('S4');
+    expect(html).toContain('2.68 kW');
+    expect(html).toContain('2.54 kW');
+    // Alternating dashes: each animated edge draws its alt-colour
+    // overlay as well as the solid base line.
+    const dashUses = html.split('lcars-flow-dash').length - 1;
+    expect(dashUses).toBeGreaterThanOrEqual(4); // 3 overlays + the CSS rule
   });
 
   it('renders the hero readout at 64 px with its unit and direction', () => {
@@ -90,8 +130,23 @@ describe('Phase 3 YAML export', () => {
     expect(yaml).toContain('kind: generator');
     expect(yaml).toContain('from: solar');
     expect(yaml).toContain('to: inverter');
+    expect(yaml).toContain('model: "RX-12K"');
     expect(yaml).toContain('strip:');
     expect(yaml).toContain('show_clock: true');
     expect(yaml).not.toContain('undefined');
+  });
+
+  it('emits the flow-line and string-graph settings when set', () => {
+    const doc = phase3Doc();
+    const pf = doc.widgets.find((w) => w.type === 'power-flow');
+    pf!.flowWidthExtra = 2;
+    pf!.flowAlternateColors = false;
+    pf!.stringGraphs = true;
+    pf!.hiddenStrings = [3];
+    const yaml = exportToLcardsYaml(doc);
+    expect(yaml).toContain('flow_width_extra_px: 2');
+    expect(yaml).toContain('flow_alternate_colors: false');
+    expect(yaml).toContain('string_graphs: true');
+    expect(yaml).toContain('hidden_strings: [3]');
   });
 });

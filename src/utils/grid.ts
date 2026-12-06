@@ -5,6 +5,143 @@ export interface GridRect {
   row: number;
   colSpan: number;
   rowSpan: number;
+  /**
+   * Sub-grid offsets (eighth-increments, 0–7). The main grid is whole
+   * cells; each main cell is divided into 8 sub-cells so a widget can
+   * be nudged or sized in 1/8 steps — e.g. to sit a pill button flush
+   * along an elbow sweep, which the coarse main grid cannot do.
+   * Absent (or 0) = exactly on the main grid; old documents without
+   * these fields load unchanged.
+   */
+  colOff?: number;
+  rowOff?: number;
+  colSpanOff?: number;
+  rowSpanOff?: number;
+}
+
+/** One main grid cell divides into this many sub-grid steps. */
+export const SUB_GRID_DIVISIONS = 8;
+
+/** Eighths of a cell: `colOff`/`rowOff`/`colSpanOff`/`rowSpanOff` in 0–7. */
+export function clampSubOffset(value: number | undefined): number | undefined {
+  if (value == null) return undefined;
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(SUB_GRID_DIVISIONS - 1, Math.round(value)));
+}
+
+/**
+ * True when any edge of the rect sits off the main grid lines — i.e.
+ * the widget was placed or sized in sub-grid (eighth) steps. This is
+ * information, not an error: elbow-aligned buttons are off the main
+ * grid by design.
+ */
+export function isOffMainGrid(rect: GridRect): boolean {
+  return (
+    (rect.colOff ?? 0) !== 0 ||
+    (rect.rowOff ?? 0) !== 0 ||
+    (rect.colSpanOff ?? 0) !== 0 ||
+    (rect.rowSpanOff ?? 0) !== 0
+  );
+}
+
+/** Rect expressed in absolute eighth-steps (0-based, like pixel coords). */
+export interface EighthsRect {
+  col8: number;
+  row8: number;
+  colSpan8: number;
+  rowSpan8: number;
+}
+
+export function rectToEighths(rect: GridRect): EighthsRect {
+  return {
+    col8: (rect.col - 1) * SUB_GRID_DIVISIONS + (rect.colOff ?? 0),
+    row8: (rect.row - 1) * SUB_GRID_DIVISIONS + (rect.rowOff ?? 0),
+    colSpan8: rect.colSpan * SUB_GRID_DIVISIONS + (rect.colSpanOff ?? 0),
+    rowSpan8: rect.rowSpan * SUB_GRID_DIVISIONS + (rect.rowSpanOff ?? 0),
+  };
+}
+
+/**
+ * Back from eighth-steps, normalising carries (8 eighths = 1 cell) and
+ * enforcing the 1-cell minimum span. Fractional parts that would push
+ * a span below one cell are dropped.
+ */
+export function rectFromEighths(e: EighthsRect): GridRect {
+  const col8 = Math.max(0, Math.round(e.col8));
+  const row8 = Math.max(0, Math.round(e.row8));
+  const colSpan8 = Math.max(SUB_GRID_DIVISIONS, Math.round(e.colSpan8));
+  const rowSpan8 = Math.max(SUB_GRID_DIVISIONS, Math.round(e.rowSpan8));
+  const rect: GridRect = {
+    col: Math.floor(col8 / SUB_GRID_DIVISIONS) + 1,
+    row: Math.floor(row8 / SUB_GRID_DIVISIONS) + 1,
+    colSpan: Math.floor(colSpan8 / SUB_GRID_DIVISIONS),
+    rowSpan: Math.floor(rowSpan8 / SUB_GRID_DIVISIONS),
+  };
+  const colOff = col8 % SUB_GRID_DIVISIONS;
+  const rowOff = row8 % SUB_GRID_DIVISIONS;
+  const colSpanOff = colSpan8 % SUB_GRID_DIVISIONS;
+  const rowSpanOff = rowSpan8 % SUB_GRID_DIVISIONS;
+  if (colOff) rect.colOff = colOff;
+  if (rowOff) rect.rowOff = rowOff;
+  if (colSpanOff) rect.colSpanOff = colSpanOff;
+  if (rowSpanOff) rect.rowSpanOff = rowSpanOff;
+  return rect;
+}
+
+/** Shift a rect by eighth-steps, preserving its sub-grid placement. */
+export function shiftRectEighths(rect: GridRect, dCol8: number, dRow8: number): GridRect {
+  const e = rectToEighths(rect);
+  return rectFromEighths({
+    ...e,
+    col8: e.col8 + Math.round(dCol8),
+    row8: e.row8 + Math.round(dRow8),
+  });
+}
+
+/**
+ * Human-readable sub-grid offset, e.g. `+3/8 col, +1/8 row`, or null
+ * when the rect sits exactly on the main grid.
+ */
+export function describeSubGridOffset(rect: GridRect): string | null {
+  const parts: string[] = [];
+  const colOff = rect.colOff ?? 0;
+  const rowOff = rect.rowOff ?? 0;
+  const colSpanOff = rect.colSpanOff ?? 0;
+  const rowSpanOff = rect.rowSpanOff ?? 0;
+  if (colOff) parts.push(`+${colOff}/8 col`);
+  if (rowOff) parts.push(`+${rowOff}/8 row`);
+  if (colSpanOff) parts.push(`+${colSpanOff}/8 wide`);
+  if (rowSpanOff) parts.push(`+${rowSpanOff}/8 tall`);
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+/**
+ * Drop zero-valued sub-grid offsets so stored documents only carry the
+ * fields that actually place a widget off the main grid (absent = 0).
+ */
+export function stripZeroSubOffsets(rect: GridRect): GridRect {
+  const next: GridRect = { ...rect };
+  if (!next.colOff) delete next.colOff;
+  if (!next.rowOff) delete next.rowOff;
+  if (!next.colSpanOff) delete next.colSpanOff;
+  if (!next.rowSpanOff) delete next.rowSpanOff;
+  return next;
+}
+
+/**
+ * Merge a rect onto a widget, dropping stale sub-grid offsets the rect
+ * no longer carries. A plain `{ ...widget, ...rect }` spread cannot do
+ * this: a rect without `colOff` would leave the widget's old `colOff`
+ * in place after a move back onto the main grid.
+ */
+export function mergeRect<T extends GridRect>(widget: T, rect: GridRect): T {
+  const clean = stripZeroSubOffsets(rect);
+  const next: T = { ...widget, ...clean };
+  if (!('colOff' in clean)) delete next.colOff;
+  if (!('rowOff' in clean)) delete next.rowOff;
+  if (!('colSpanOff' in clean)) delete next.colSpanOff;
+  if (!('rowSpanOff' in clean)) delete next.rowSpanOff;
+  return next;
 }
 
 export function rectsOverlap(a: GridRect, b: GridRect): boolean {
@@ -20,7 +157,20 @@ export function clampRect(rect: GridRect, config: CanvasConfig): GridRect {
   const rowSpan = Math.max(1, Math.min(rect.rowSpan, 20));
   const col = Math.max(1, Math.min(rect.col, config.columns - colSpan + 1));
   const row = Math.max(1, Math.min(rect.row, Math.max(config.rows, 20)));
-  return { col, row, colSpan, rowSpan };
+  const clamped: GridRect = { col, row, colSpan, rowSpan };
+  // Sub-grid offsets ride along, clamped to 0–7 eighths. Callers that
+  // build a whole-cell rect (align, MCP move/resize) keep a widget's
+  // existing offsets only when they pass them in — see shiftRectEighths
+  // and the MCP ops, which carry the widget's own offsets through.
+  const colOff = clampSubOffset(rect.colOff);
+  const rowOff = clampSubOffset(rect.rowOff);
+  const colSpanOff = clampSubOffset(rect.colSpanOff);
+  const rowSpanOff = clampSubOffset(rect.rowSpanOff);
+  if (colOff) clamped.colOff = colOff;
+  if (rowOff) clamped.rowOff = rowOff;
+  if (colSpanOff) clamped.colSpanOff = colSpanOff;
+  if (rowSpanOff) clamped.rowSpanOff = rowSpanOff;
+  return clamped;
 }
 
 export function findOpenSlot(

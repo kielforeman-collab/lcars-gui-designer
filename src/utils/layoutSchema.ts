@@ -229,6 +229,9 @@ const powerFlowNodeSchema = z.object({
   // Phase 3/5 free-text path — accepted here and migrated to
   // `{ source: 'demo', path }` in migrateLayoutDocument below.
   binding: z.union([bindingSchema, z.string()]).optional(),
+  // Inverter model (e.g. 'RX-12K') — drives the taller node's spec
+  // lines and mini pictogram. Optional; old documents load unchanged.
+  model: z.string().optional(),
   x: z.number().min(0).max(1),
   y: z.number().min(0).max(1),
 });
@@ -254,6 +257,13 @@ const widgetSchema = z.object({
   row: z.number().int().min(1),
   colSpan: z.number().int().min(1),
   rowSpan: z.number().int().min(1),
+  // Sub-grid offsets (eighths of a cell, 0–7). Optional: absent = on
+  // the main grid, so v2 documents written before the sub-grid load
+  // unchanged and validate exactly as before.
+  colOff: z.number().int().min(0).max(7).optional(),
+  rowOff: z.number().int().min(0).max(7).optional(),
+  colSpanOff: z.number().int().min(0).max(7).optional(),
+  rowSpanOff: z.number().int().min(0).max(7).optional(),
   label: z.string(),
   sublabel: z.string().optional(),
   code: z.string().optional(),
@@ -317,6 +327,12 @@ const widgetSchema = z.object({
   powerFlowPreset: powerFlowPresetSchema.optional(),
   nodes: z.array(powerFlowNodeSchema).optional(),
   edges: z.array(powerFlowEdgeSchema).optional(),
+  // Power-flow flow lines + per-string graphs (sub-grid follow-up):
+  // all optional, so old documents load unchanged.
+  flowWidthExtra: z.number().min(0).max(4).optional(),
+  flowAlternateColors: z.boolean().optional(),
+  stringGraphs: z.boolean().optional(),
+  hiddenStrings: z.array(z.number().int().min(0).max(15)).optional(),
 
   // Status strip (Phase 3, §3.4)
   stripItems: z.array(statusStripItemSchema).max(STATUS_STRIP_MAX_ITEMS).optional(),

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Download, Upload, X } from 'lucide-react';
 import { LayoutDocument } from '../../types/lcars';
 import { resolveTheme } from '../../data/themes';
@@ -31,6 +31,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [jsonInput, setJsonInput] = useState(() => JSON.stringify(document, null, 2));
   const [importError, setImportError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const code = useMemo(() => {
     if (tab === 'html') return exportToStandaloneHtml(document);
@@ -99,6 +100,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       } else {
         setImportError('Invalid layout JSON.');
       }
+    }
+  };
+
+  // File import: read a .lcars.json into the textarea and let the
+  // existing Apply path validate it — a bad file shows the same error
+  // message instead of applying. The paste path is untouched.
+  const handleImportFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setJsonInput(await file.text());
+      setImportError(null);
+    } catch {
+      setImportError('Could not read that file.');
     }
   };
 
@@ -227,7 +241,27 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 a <span className="font-code text-neutral-400">.lcars.json</span> file to keep the
                 layout in a repo, and load it back from Layouts → Load File.
               </p>
-              <div className="mt-3 flex justify-end">
+              <div className="mt-3 flex justify-end gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".lcars.json,application/json"
+                  className="hidden"
+                  aria-label="Choose a layout JSON file to import"
+                  onChange={(e) => {
+                    void handleImportFile(e.target.files?.[0]);
+                    // Reset so the same file can be picked again.
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-4 py-2 text-xs font-semibold text-neutral-200 bg-[#1A1E28] border border-[#2A3040] rounded-md hover:bg-[#232836] inline-flex items-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Import file…
+                </button>
                 <button
                   type="button"
                   onClick={handleImportJson}

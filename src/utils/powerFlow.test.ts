@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PowerFlowNodeKind } from '../types/lcars';
 import {
+  POWER_FLOW_KIND_ALT_COLORS,
   POWER_FLOW_KIND_COLORS,
   STATUS_STRIP_MAX_ITEMS,
   edgeFlowWatts,
@@ -9,11 +10,15 @@ import {
   flowEdgeWidth,
   formatPower,
   formatSecondary,
+  inverterSpecForModel,
+  inverterSpecLines,
   isFlowIdle,
   layoutPowerFlow,
+  powerFlowNodeBoxHeight,
   powerFlowPresetEdges,
   powerFlowPresetNodes,
   powerFlowReferencesValid,
+  resolveSolarStrings,
   truncateText,
 } from './powerFlow';
 import type { PowerFlowNode } from '../types/lcars';
@@ -30,18 +35,32 @@ describe('power-flow kind colours', () => {
     expect(kinds).toEqual(['solar', 'battery', 'inverter', 'generator', 'load', 'grid']);
     expect(new Set(Object.values(POWER_FLOW_KIND_COLORS)).size).toBe(6);
   });
+
+  it('assigns a second accent per kind for the alternating dashes', () => {
+    const kinds = Object.keys(POWER_FLOW_KIND_ALT_COLORS) as (keyof typeof POWER_FLOW_KIND_ALT_COLORS)[];
+    expect(kinds).toEqual(['solar', 'battery', 'inverter', 'generator', 'load', 'grid']);
+    for (const k of kinds) {
+      expect(POWER_FLOW_KIND_ALT_COLORS[k]).not.toBe(POWER_FLOW_KIND_COLORS[k]);
+    }
+  });
 });
 
 describe('flow edge width', () => {
-  it('is 2 px at rest and 8 px at or above the reference power', () => {
-    expect(flowEdgeWidth(0)).toBe(2);
-    expect(flowEdgeWidth(12000)).toBe(8);
-    expect(flowEdgeWidth(48000)).toBe(8); // capped
+  it('is 3 px at rest and 9 px at or above the reference power', () => {
+    expect(flowEdgeWidth(0)).toBe(3);
+    expect(flowEdgeWidth(12000)).toBe(9);
+    expect(flowEdgeWidth(48000)).toBe(9); // capped
   });
 
   it('scales sub-linearly (square root)', () => {
     // At 1/4 of reference power the width is half the way up.
-    expect(flowEdgeWidth(3000)).toBeCloseTo(5, 5);
+    expect(flowEdgeWidth(3000)).toBeCloseTo(6, 5);
+  });
+
+  it('adds the widget width property on top of the base', () => {
+    expect(flowEdgeWidth(0, 2)).toBe(5);
+    expect(flowEdgeWidth(12000, 4)).toBe(13);
+    expect(flowEdgeWidth(0, -3)).toBe(3); // negative extra is ignored
   });
 });
 
@@ -235,8 +254,8 @@ describe('layoutPowerFlow', () => {
     expect(layout.edges).toHaveLength(2);
     for (const e of layout.edges) {
       expect(e.d).toMatch(/^M /);
-      expect(e.width).toBeGreaterThanOrEqual(2);
-      expect(e.width).toBeLessThanOrEqual(8);
+      expect(e.width).toBeGreaterThanOrEqual(3);
+      expect(e.width).toBeLessThanOrEqual(9);
     }
   });
 
@@ -287,7 +306,7 @@ describe('layoutPowerFlow', () => {
     const layout = layoutPowerFlow(600, 400, nodes, [{ from: 'gen', to: 'inv' }], 30, 14);
     expect(layout.edges[0].idle).toBe(true);
     expect(layout.edges[0].duration).toBeNull();
-    expect(layout.edges[0].width).toBe(2);
+    expect(layout.edges[0].width).toBe(3);
   });
 });
 
@@ -317,5 +336,133 @@ describe('truncateText / fitStateLine', () => {
 
   it('returns just the state word when there is no sublabel', () => {
     expect(fitStateLine(undefined, 'fault', 100, 12)).toBe('FAULT');
+  });
+});
+
+describe('inverter model specs', () => {
+  it('knows the RX-12K nameplate ratings (verified hardware truth)', () => {
+    const spec = inverterSpecForModel('RX-12K');
+    expect(spec).not.toBeNull();
+    expect(spec?.model).toBe('RUiXU RX-12K');
+    expect(spec?.outputKw).toBe(11.4);
+    expect(spec?.pvMaxKw).toBe(17.1);
+    expect(spec?.batteryAmps).toBe(228);
+    expect(spec?.mppts).toBe(4);
+  });
+
+  it('matches the full model name and is case-insensitive', () => {
+    expect(inverterSpecForModel('RUiXU RX-12K')?.outputKw).toBe(11.4);
+    expect(inverterSpecForModel('rx-12k')?.outputKw).toBe(11.4);
+  });
+
+  it('returns null for unknown models — specs are never invented', () => {
+    expect(inverterSpecForModel('EG4 12000XP')).toBeNull();
+    expect(inverterSpecForModel(undefined)).toBeNull();
+    expect(inverterSpecForModel('')).toBeNull();
+  });
+
+  it('formats two spec lines', () => {
+    const spec = inverterSpecForModel('RX-12K');
+    expect(spec && inverterSpecLines(spec)).toEqual([
+      'OUT 11.4 kW · PV MAX 17.1 kW',
+      'BATT 228 A · 4 MPPT',
+    ]);
+  });
+});
+
+describe('per-string solar graphs', () => {
+  it('resolves the 4 demo strings with their own powers', () => {
+    const { values, visible } = resolveSolarStrings({}, null, false);
+    expect(values).toEqual([2680, 2610, 2570, 2540]);
+    expect(visible).toEqual([true, true, true, true]);
+  });
+
+  it('follows the data for the string count, not a fixed number', () => {
+    const snapshot = {
+      inverters: [{ mppts: [{ power_w: 100 }, { power_w: 200 }] }],
+    };
+    const { values } = resolveSolarStrings({}, snapshot, false);
+    expect(values).toEqual([100, 200]);
+  });
+
+  it('applies the per-string toggles', () => {
+    const { values, visible } = resolveSolarStrings({ hiddenStrings: [1, 3] }, null, false);
+    expect(values).toHaveLength(4);
+    expect(visible).toEqual([true, false, true, false]);
+  });
+
+  it('hides every bar when string graphs are off', () => {
+    const { visible } = resolveSolarStrings({ stringGraphs: false }, null, false);
+    expect(visible).toEqual([false, false, false, false]);
+  });
+
+  it('returns nulls when unavailable — bars show —, never a frozen number', () => {
+    const { values } = resolveSolarStrings({}, null, true);
+    expect(values).toEqual([null, null, null, null]);
+  });
+});
+
+describe('per-node box heights', () => {
+  it('makes the inverter node taller (pictogram + spec lines)', () => {
+    const load: PowerFlowNode = { id: 'home', label: 'HOME', kind: 'load', value: 1000, unit: 'W', state: 'active', x: 0.5, y: 0.5 };
+    const inverter: PowerFlowNode = { ...load, id: 'inv', label: 'INVERTER', kind: 'inverter', model: 'RX-12K' };
+    expect(powerFlowNodeBoxHeight(inverter, 30, 14, 0)).toBeGreaterThan(
+      powerFlowNodeBoxHeight(load, 30, 14, 0),
+    );
+  });
+
+  it('makes a solar node taller with string bars, and only by the visible count', () => {
+    const solar: PowerFlowNode = { id: 'solar', label: 'SOLAR', kind: 'solar', value: 4000, unit: 'W', state: 'active', x: 0.2, y: 0.3 };
+    const none = powerFlowNodeBoxHeight(solar, 30, 14, 0);
+    const two = powerFlowNodeBoxHeight(solar, 30, 14, 2);
+    const four = powerFlowNodeBoxHeight(solar, 30, 14, 4);
+    expect(two).toBeGreaterThan(none);
+    expect(four).toBeGreaterThan(two);
+    expect(four - two).toBe(2 * 13);
+  });
+
+  it('keeps boxes inside the widget even when nodes are tall', () => {
+    const nodes = powerFlowPresetNodes('solar-home');
+    const edges = powerFlowPresetEdges('solar-home');
+    const layout = layoutPowerFlow(600, 400, nodes, edges, 30, 14, {
+      stringBars: { solar: 4 },
+    });
+    for (const p of layout.nodes) {
+      expect(p.x0).toBeGreaterThanOrEqual(0);
+      expect(p.y0).toBeGreaterThanOrEqual(0);
+      expect(p.x0 + p.boxW).toBeLessThanOrEqual(600);
+      expect(p.y0 + p.boxH).toBeLessThanOrEqual(400);
+    }
+    const inv = layout.nodes.find((p) => p.node.id === 'inverter');
+    const home = layout.nodes.find((p) => p.node.id === 'home');
+    expect(inv?.boxH).toBeGreaterThan(home?.boxH ?? 0);
+  });
+
+  it('anchors a vertical edge on each node own top/bottom face', () => {
+    const nodes: PowerFlowNode[] = [
+      { id: 'a', label: 'INVERTER', kind: 'inverter', value: 3000, unit: 'W', state: 'active', model: 'RX-12K', x: 0.5, y: 0.25 },
+      { id: 'b', label: 'BATTERY', kind: 'battery', value: 1000, unit: 'W', state: 'active', x: 0.5, y: 0.75 },
+    ];
+    const layout = layoutPowerFlow(600, 400, nodes, [{ from: 'a', to: 'b' }], 30, 14);
+    const a = layout.nodes.find((p) => p.node.id === 'a');
+    const b = layout.nodes.find((p) => p.node.id === 'b');
+    expect(a).toBeDefined();
+    expect(b).toBeDefined();
+    // d starts "M sx sy ..." — the vertical route starts on a's bottom
+    // face and ends on b's top face.
+    const m = /^M ([\d.]+) ([\d.]+) L/.exec(layout.edges[0].d);
+    expect(m).not.toBeNull();
+    expect(Number(m?.[2])).toBeCloseTo((a?.y0 ?? 0) + (a?.boxH ?? 0), 5);
+    expect(layout.edges[0].d).toContain(
+      `${(b?.y0 ?? 0)}`,
+    );
+  });
+
+  it('adds the widget width property to edge widths', () => {
+    const nodes = sampleNodes();
+    const layout = layoutPowerFlow(600, 400, nodes, [{ from: 'solar', to: 'inverter' }], 30, 14, {
+      flowWidthExtra: 2,
+    });
+    expect(layout.edges[0].width).toBeCloseTo(flowEdgeWidth(4820, 2), 5);
   });
 });
