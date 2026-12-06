@@ -1604,26 +1604,58 @@ const FlowLineSection: React.FC<{
         />
       </label>
 
-      <label className="block">
-        <span className="block text-[11px] text-neutral-400 mb-1">
-          Animation speed (seconds per cycle — empty = from power)
-        </span>
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Auto speed (from power)</span>
         <input
-          type="number"
-          min={0.2}
-          max={10}
-          step={0.1}
-          value={w.flowLineDuration ?? ''}
-          placeholder="Auto"
-          onChange={(e) =>
-            update({
-              flowLineDuration:
-                e.target.value === '' ? undefined : Number(e.target.value),
-            })
-          }
-          className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs tabular-nums"
+          type="checkbox"
+          checked={w.flowLineDuration == null && w.flowLineSpeed == null}
+          onChange={(e) => {
+            if (e.target.checked) {
+              update({ flowLineDuration: undefined, flowLineSpeed: undefined });
+            } else {
+              update({ flowLineDuration: undefined, flowLineSpeed: 1 });
+            }
+          }}
+          className="accent-[#FF9900]"
         />
       </label>
+
+      <label className="block">
+        <span className="flex items-center justify-between text-xs text-neutral-300">
+          <span>Animation speed</span>
+          <span className="text-neutral-500 tabular-nums">
+            ×{w.flowLineSpeed ?? 1}
+          </span>
+        </span>
+        <input
+          type="range"
+          min={0.25}
+          max={4}
+          step={0.25}
+          value={w.flowLineSpeed ?? 1}
+          disabled={w.flowLineSpeed == null}
+          onChange={(e) => update({ flowLineSpeed: Number(e.target.value) })}
+          className="w-full accent-[#FF9900] disabled:opacity-40"
+        />
+        <span className="flex items-center justify-between text-[11px] text-neutral-500">
+          <span>slower</span>
+          <span>faster</span>
+        </span>
+      </label>
+
+      {w.flowLineDuration != null && (
+        <p className="text-[11px] text-neutral-400 leading-relaxed">
+          Custom cycle {w.flowLineDuration} s is set — it overrides the
+          speed slider.{' '}
+          <button
+            type="button"
+            className="text-[#FF9900] underline underline-offset-2"
+            onClick={() => update({ flowLineDuration: undefined })}
+          >
+            Use speed instead
+          </button>
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-2">
         {colorSelect('Base colour', w.flowLineColor, (next) =>

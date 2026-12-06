@@ -390,6 +390,7 @@ export interface LcarsWidget {
   flowLineToFace?: FlowLineFace;
   flowLineWidthExtra?: number; // extra px on top of the derived width
   flowLineDuration?: number; // animation cycle in seconds; unset = derive
+  flowLineSpeed?: number; // animation speed multiplier (0.25–4×); unset = 1×
   flowLineColor?: LcarsColorToken;
   flowLineAltColor?: LcarsColorToken;
   // Alternate the animated dashes between the base and alt colours

@@ -70,10 +70,10 @@ describe('flow edge duration', () => {
     expect(flowEdgeDuration(49)).toBeNull();
   });
 
-  it('is faster at higher power, bounded between 1.2 s and 3 s', () => {
-    expect(flowEdgeDuration(50)).toBeCloseTo(2.88, 2);
-    expect(flowEdgeDuration(12000)).toBeCloseTo(1.2, 5);
-    expect(flowEdgeDuration(48000)).toBeCloseTo(1.2, 5);
+  it('is faster at higher power, bounded between 0.6 s and 1.5 s', () => {
+    expect(flowEdgeDuration(50)).toBeCloseTo(1.44, 2);
+    expect(flowEdgeDuration(12000)).toBeCloseTo(0.6, 5);
+    expect(flowEdgeDuration(48000)).toBeCloseTo(0.6, 5);
   });
 });
 

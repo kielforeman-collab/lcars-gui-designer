@@ -14,6 +14,7 @@ import {
   flowLineSourceState,
   flowLineWatts,
   flowLineWidth,
+  flowSourceWatts,
   layoutFlowLine,
   layoutPowerFlow,
   routeFlowLine,
@@ -350,6 +351,80 @@ describe('flow-line source power label', () => {
       binding: { source: 'opensolarpi' as const, path: 'totals.battery_soc_pct' },
     };
     expect(flowLineSourceHasPower(line, [soc, doc.widgets[1]], liveLive, true)).toBe(false);
+  });
+});
+
+describe('flow-line source units (kW readouts)', () => {
+  it('converts the source value to watts from its unit', () => {
+    expect(flowSourceWatts(4820, 'W')).toBe(4820);
+    expect(flowSourceWatts(4820, undefined)).toBe(4820);
+    expect(flowSourceWatts(10.4, 'kW')).toBe(10400);
+    expect(flowSourceWatts(10.4, 'KW')).toBe(10400);
+    expect(flowSourceWatts(0.012, 'MW')).toBe(12000);
+    expect(flowSourceWatts(84, '%')).toBeNull();
+    expect(flowSourceWatts(12, 'V')).toBeNull();
+    expect(flowSourceWatts(undefined, 'W')).toBeNull();
+    expect(flowSourceWatts(NaN, 'W')).toBeNull();
+  });
+
+  it("reads a kW readout as kilowatts, not watts — the live width bug", () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    // Kiel's dashboard readout: "10.40 kW" stored as value 10.4.
+    // The old code fed 10.4 W into the flow math, so the line went
+    // idle, dim and ~3 px thin, and the width slider's +0–4 px was
+    // nearly invisible on it.
+    const kwSource = { ...doc.widgets[0], value: 10.4, unit: 'kW' };
+    const widgets = [kwSource, doc.widgets[1]];
+    expect(flowLineWatts(line, widgets)).toBe(10400);
+    expect(flowLineSourceHasPower(line, widgets)).toBe(true);
+    // Thick and fast at full power, and min-vs-max width is unmistakable.
+    expect(flowLineWidth(line, 10400)).toBeGreaterThan(8);
+    expect(flowLineWidth({ ...line, flowLineWidthExtra: 4 }, 10400)).toBe(
+      flowLineWidth(line, 10400) + 4,
+    );
+    expect(flowLineDuration(line, 10400)).toBeLessThan(1);
+  });
+
+  it('treats a percent source as carrying no power, never as watts', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    const pctSource = { ...doc.widgets[0], value: 84, unit: '%' };
+    const widgets = [pctSource, doc.widgets[1]];
+    expect(flowLineWatts(line, widgets)).toBe(0);
+    expect(flowLineSourceHasPower(line, widgets)).toBe(false);
+  });
+});
+
+describe('flow-line speed multiplier', () => {
+  it('scales the power-derived cycle, and a set duration still wins', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    const auto = flowLineDuration(line, 4820);
+    expect(auto).toBeGreaterThan(0);
+    expect(flowLineDuration({ ...line, flowLineSpeed: 2 }, 4820)).toBeCloseTo(auto! / 2, 5);
+    expect(flowLineDuration({ ...line, flowLineSpeed: 0.5 }, 4820)).toBeCloseTo(auto! * 2, 5);
+    expect(flowLineDuration({ ...line, flowLineSpeed: 2, flowLineDuration: 2.5 }, 4820)).toBe(2.5);
+    expect(flowLineDuration({ ...line, flowLineSpeed: 4 }, 4820)).toBeCloseTo(auto! / 4, 5);
+    // Idle lines stop even with a speed multiplier.
+    expect(flowLineDuration({ ...line, flowLineSpeed: 4 }, 10)).toBeNull();
+  });
+
+  it('keeps the speed through a JSON round trip and rejects out-of-range values', () => {
+    const doc = flowLineDoc();
+    const line = doc.widgets[2];
+    line.flowLineSpeed = 2;
+    const parsed = parseLayoutJson(JSON.stringify(doc));
+    expect(parsed.widgets.find((w) => w.type === 'flow-line')?.flowLineSpeed).toBe(2);
+    const bad = flowLineDoc();
+    bad.widgets[2].flowLineSpeed = 5;
+    expect(() => parseLayoutJson(JSON.stringify(bad))).toThrow();
+  });
+
+  it('emits the speed in the YAML export', () => {
+    const doc = flowLineDoc();
+    doc.widgets[2].flowLineSpeed = 2;
+    expect(exportToLcardsYaml(doc)).toContain('speed_x: 2');
   });
 });
 
