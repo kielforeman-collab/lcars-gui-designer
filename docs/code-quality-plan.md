@@ -47,9 +47,9 @@ Five files currently account for >40% of the codebase (`InspectorSidebar.tsx` 4,
 5. **`src/components/builder/CanvasStage.tsx`**
    - Extract pointer drag/resize/marquee controller into `useCanvasInteractions.ts` and selection/toolbar overlay into `SelectionToolbar.tsx`.
 
-### 5. UI / Component Smoke Tests (Effort: M — ~1–2 days)
-- Add `@testing-library/react` + `jsdom` (devDependencies only) for component tests.
-- Start with high-value smoke & interaction tests:
-  - `LcarsWidgetRenderer.test.tsx`: renders every widget type in `WIDGET_CATALOG` without throwing (both editor and preview modes).
-  - `ExportModal.test.tsx`: switches between HTML, YAML, JSON, and OpenSolarPi tabs and validates import error handling.
-  - `App.test.tsx`: add widget, undo/redo, switch theme, and switch layout end-to-end under `<React.StrictMode>`.
+### 5. UI / Component Smoke Tests — **DONE**
+- Added `@testing-library/react`, `@testing-library/dom`, and `jsdom` as `devDependencies`, plus shared DOM stubs (`ResizeObserver`, `matchMedia`, `Audio`) in `src/test/domMocks.ts`.
+- Added per-file `// @vitest-environment jsdom` component suites (keeping the 24 pure-logic Node test files fast):
+  - `src/components/lcars/LcarsWidgetRenderer.test.tsx`: renders all catalog widget types + `group` container in both editor and preview modes without throwing.
+  - `src/components/builder/ExportModal.test.tsx`: verifies tab switching (`HTML + CSS`, `LCARdS YAML`, `OpenSolarPi`, `JSON Save / Import`), invalid JSON error handling, and valid JSON import.
+  - `src/App.test.tsx`: verifies `<App />` under `<React.StrictMode>` (widget add, single-step undo/redo without duplicate history entries, and theme switching + undo).
