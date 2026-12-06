@@ -641,6 +641,56 @@ export const WIDGET_CATALOG: PaletteCatalogItem[] = [
     }),
   },
   {
+    type: 'line-chart',
+    name: 'Line / Area Chart',
+    category: 'telemetry',
+    description: 'Time-series chart: thin LCARS line, filled area, time axis, min/max',
+    defaultColSpan: 6,
+    defaultRowSpan: 3,
+    createDefault: (id, col, row) => ({
+      id,
+      type: 'line-chart',
+      col,
+      row,
+      colSpan: 6,
+      rowSpan: 3,
+      label: 'SOLAR PRODUCTION',
+      fontSize: 16,
+      labelSize: 16,
+      sublabelSize: 14,
+      color: 'primary',
+      animated: true,
+      chartTimeRange: '24h',
+      chartShowArea: true,
+      chartShowMinMax: true,
+      // Demo histories (24 points, oldest first) — the same midday
+      // values as the Dec 2026 Power Flow mockup: PV peaking at
+      // 10.40 kW, home load around 3.2 kW. Series are unbound by
+      // default; a binding is added per series in the Inspector, and
+      // a bound series appends its live value in preview.
+      chartSeries: [
+        {
+          id: 'lc-1',
+          label: 'PV',
+          color: 'primary',
+          values: [
+            10.4, 10.36, 9.98, 9.23, 8.19, 6.98, 5.72, 4.48, 3.29, 2.15, 1.1, 0.25,
+            0.13, 0.81, 1.88, 3.2, 4.63, 6.01, 7.23, 8.23, 9.04, 9.68, 10.15, 10.4,
+          ],
+        },
+        {
+          id: 'lc-2',
+          label: 'HOME',
+          color: 'info',
+          values: [
+            3.2, 3.73, 3.76, 3.52, 3.58, 3.89, 3.86, 3.32, 2.82, 2.81, 2.98, 2.8,
+            2.42, 2.44, 2.97, 3.42, 3.4, 3.3, 3.58, 4.02, 4.01, 3.52, 3.15, 3.2,
+          ],
+        },
+      ],
+    }),
+  },
+  {
     type: 'bullet-list',
     name: 'LCARS Bullet List',
     category: 'telemetry',

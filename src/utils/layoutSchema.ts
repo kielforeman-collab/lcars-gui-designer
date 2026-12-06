@@ -96,6 +96,7 @@ const widgetTypeSchema = z.enum([
   'group',
   'hero-readout',
   'status-strip',
+  'line-chart',
 ]);
 
 const elbowCornerSchema = z.enum([
@@ -294,6 +295,22 @@ const dpadSegmentSchema = z.object({
 const statusStripItemSchema = statusListItemSchema;
 const STATUS_STRIP_MAX_ITEMS = 4;
 
+// Line / Area Chart (Phase 7, §3.5): at most 4 series, each with a
+// label, a colour token, an optional demo history (at most 288 points
+// — 24 points per day over 12 days, well above the 24-point default)
+// and an optional live binding. The time range sets the x-axis labels
+// only; the plotted points are each series' own history.
+const LINE_CHART_MAX_SERIES = 4;
+const lineChartTimeRangeSchema = z.enum(['1h', '6h', '24h', '7d']);
+
+const lineChartSeriesSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+  color: colorTokenSchema,
+  values: z.array(z.number()).max(288).optional(),
+  binding: bindingSchema.optional(),
+});
+
 const widgetSchema = z.object({
   id: z.string().min(1),
   type: widgetTypeSchema,
@@ -440,6 +457,13 @@ const widgetSchema = z.object({
   // Status strip (Phase 3, §3.4)
   stripItems: z.array(statusStripItemSchema).max(STATUS_STRIP_MAX_ITEMS).optional(),
   showClock: z.boolean().optional(),
+
+  // Line / Area Chart (Phase 7, §3.5). All optional and additive —
+  // old documents load unchanged.
+  chartSeries: z.array(lineChartSeriesSchema).max(LINE_CHART_MAX_SERIES).optional(),
+  chartTimeRange: lineChartTimeRangeSchema.optional(),
+  chartShowArea: z.boolean().optional(),
+  chartShowMinMax: z.boolean().optional(),
 
   // Typography options (Phase 1, §4.1). Positive numbers only — no hard
   // readability minimum is enforced; warnings live in the editor instead.

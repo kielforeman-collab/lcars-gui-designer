@@ -94,6 +94,11 @@ import {
   powerNodePresetPatch,
 } from '../../utils/powerFlow';
 import {
+  LINE_CHART_MAX_SERIES,
+  LINE_CHART_TIME_RANGES,
+} from '../../utils/lineChart';
+import type { LineChartTimeRange } from '../../types/lcars';
+import {
   CANVAS_PRESETS,
   CUSTOM_PRESET_ID,
   TYPE_STEP_NAMES,
@@ -2274,6 +2279,146 @@ const StatusStripSection: React.FC<{
   );
 };
 
+/**
+ * Line / Area Chart section (Phase 7, §3.5). Time range + area/min-max
+ * toggles, and the series list (label, colour chip, per-series live
+ * binding). Demo histories are the catalog defaults — a series with no
+ * stored values plots the generated demo curve, so there is no
+ * per-point editor; the binding is what makes a series live.
+ */
+const LineChartSection: React.FC<{
+  w: LcarsWidget;
+  theme: LcarsThemePalette;
+  update: (patch: Partial<LcarsWidget>, recordHistory?: boolean) => void;
+}> = ({ w, theme, update }) => {
+  const series = w.chartSeries ?? [];
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  return (
+    <div className="space-y-2 pt-2 border-t border-[#222632]">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-medium text-neutral-400">
+          Chart Series (max {LINE_CHART_MAX_SERIES})
+        </span>
+        <button
+          type="button"
+          disabled={series.length >= LINE_CHART_MAX_SERIES}
+          onClick={() => {
+            update({
+              chartSeries: [
+                ...series,
+                {
+                  id: `lc-${Date.now()}`,
+                  label: `S${series.length + 1}`,
+                  color: COLOR_TOKENS[series.length % COLOR_TOKENS.length],
+                },
+              ],
+            });
+          }}
+          className="text-[11px] text-[#FF9900] hover:underline inline-flex items-center gap-0.5 disabled:opacity-40"
+        >
+          <Plus className="w-3 h-3" /> Add Series
+        </button>
+      </div>
+      {series.map((s, idx) => (
+        <div key={s.id} className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              title="Cycle series color"
+              onClick={() => {
+                const nextTok =
+                  COLOR_TOKENS[(COLOR_TOKENS.indexOf(s.color) + 1) % COLOR_TOKENS.length];
+                const next = series.map((it, i) => (i === idx ? { ...it, color: nextTok } : it));
+                update({ chartSeries: next });
+              }}
+              className="w-4 h-6 rounded-[3px] shrink-0"
+              style={{ backgroundColor: resolveColor(theme, s.color) }}
+            />
+            <input
+              type="text"
+              value={s.label}
+              aria-label="Series label"
+              onChange={(e) => {
+                const next = series.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it));
+                update({ chartSeries: next }, false);
+              }}
+              className="flex-1 min-w-0 bg-[#0A0C10] border border-[#252A36] rounded px-1.5 py-1 text-xs"
+            />
+            <button
+              type="button"
+              title={s.binding ? 'Edit data binding' : 'Bind to live data'}
+              onClick={() => setExpandedId(expandedId === s.id ? null : s.id)}
+              className={`p-1 shrink-0 ${
+                s.binding ? 'text-[#FF9900]' : 'text-neutral-500 hover:text-neutral-200'
+              }`}
+            >
+              <Link2 className="w-3 h-3" />
+            </button>
+            {series.length > 1 && (
+              <button
+                type="button"
+                onClick={() => update({ chartSeries: series.filter((_, i) => i !== idx) })}
+                className="p-1 text-neutral-500 hover:text-red-400"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          {expandedId === s.id && (
+            <BindingSection
+              binding={s.binding}
+              onChange={(next) => {
+                const nextSeries = series.map((it, i) =>
+                  i === idx ? { ...it, binding: next } : it,
+                );
+                update({ chartSeries: nextSeries });
+              }}
+            />
+          )}
+        </div>
+      ))}
+      <div>
+        <label className="block text-[11px] text-neutral-500 mb-1">Time range</label>
+        <select
+          value={w.chartTimeRange ?? '24h'}
+          onChange={(e) => update({ chartTimeRange: e.target.value as LineChartTimeRange })}
+          className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
+        >
+          {(Object.keys(LINE_CHART_TIME_RANGES) as LineChartTimeRange[]).map((r) => (
+            <option key={r} value={r}>
+              {LINE_CHART_TIME_RANGES[r].label} — last{' '}
+              {r === '1h' ? 'hour' : r === '6h' ? '6 hours' : r === '24h' ? '24 hours' : '7 days'}
+            </option>
+          ))}
+        </select>
+      </div>
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Fill area under the line</span>
+        <input
+          type="checkbox"
+          checked={w.chartShowArea !== false}
+          onChange={(e) => update({ chartShowArea: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+      <label className="flex items-center justify-between text-xs text-neutral-300 cursor-pointer">
+        <span>Show min / max labels</span>
+        <input
+          type="checkbox"
+          checked={w.chartShowMinMax !== false}
+          onChange={(e) => update({ chartShowMinMax: e.target.checked })}
+          className="accent-[#FF9900]"
+        />
+      </label>
+      <p className="text-[11px] text-neutral-500 leading-relaxed">
+        Unbound series plot their demo history. A bound series appends its
+        live value as the newest point in Live Preview — stale data shows
+        — and dims the line instead of freezing it.
+      </p>
+    </div>
+  );
+};
+
 const BINDING_SOURCE_OPTIONS: { value: BindingSource | ''; label: string }[] = [
   { value: '', label: 'None — static value' },
   { value: 'demo', label: 'Demo data' },
@@ -3433,6 +3578,11 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
         {/* Status strip */}
         {w.type === 'status-strip' && (
           <StatusStripSection w={w} theme={theme} update={update} />
+        )}
+
+        {/* Line / Area Chart */}
+        {w.type === 'line-chart' && (
+          <LineChartSection w={w} theme={theme} update={update} />
         )}
 
         {/* Bar Panel Notch */}
