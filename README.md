@@ -93,7 +93,35 @@ Generation Technical Manual* (Sternbach & Okuda, 1991), and
 [lcarsde](https://lcarsde.github.io/) (geometry only — lcarsde is GPL, so its
 code is never copied). Never invent LCARS dimensions.
 
+## Credits
+
+LCARdS Studio stands on the work of the LCARS community:
+
+- **[TheLCARS.com](https://www.thelcars.com/)** by Jim Robertus — the
+  Version 26 theme specifications. The Studio's seven theme palettes use
+  the exact colour values from the v26 CSS, and its component geometry
+  follows the v26 specs. If you like the LCARS look, that site is the
+  source.
+- **[LCARdS](https://lcards.unimatrix01.ca/)** — the Home Assistant LCARS
+  theme; its documentation informed the elbow geometry and the YAML
+  export format.
+- **[lcarsde](https://lcarsde.github.io/)** — desktop-environment LCARS
+  geometry reference (geometry only; lcarsde is GPL, so its code is never
+  copied).
+- *Star Trek: The Next Generation Technical Manual* (Sternbach & Okuda,
+  1991) — background reference for LCARS layout conventions.
+
+LCARS and Star Trek are trademarks of CBS Studios Inc. This is an
+unofficial fan-made tool, not affiliated with or endorsed by CBS or
+Paramount.
+
 ## License
 
-No license file is shipped with the repo yet — one should be added before
-the project is redistributed.
+Apache License 2.0 — see [LICENSE](LICENSE). Copyright 2026 Kiel Foreman.
+
+The theme colour values and component geometry derive from the sources
+credited above; the code itself is original. No third-party CSS, audio,
+or image files are bundled: key tones are synthesized in code
+(`src/utils/sound.ts`) and the default emblem is drawn in code
+(`src/utils/assets.ts`). Fonts (Antonio, Plus Jakarta Sans, JetBrains
+Mono) are self-hosted via Fontsource under the SIL Open Font License.

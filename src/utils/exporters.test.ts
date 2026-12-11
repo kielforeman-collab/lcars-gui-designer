@@ -53,6 +53,7 @@ describe('exporters quick-win regressions', () => {
 
   it('uses assetUrl/starfleetEmblemUrl for emblem fallback in HTML export', () => {
     const html = exportToStandaloneHtml(makeDoc());
-    expect(html).toContain('assets/aistudio/sfcmd_6af63a7a.png');
+    expect(html).toContain('data:image/svg+xml');
+    expect(html).not.toContain('aistudio');
   });
 });
