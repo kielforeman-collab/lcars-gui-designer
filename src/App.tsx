@@ -13,6 +13,7 @@ import {
   Code2,
   Database,
   Eye,
+  Info,
   Grid3X3,
   LayoutTemplate,
   Link2,
@@ -29,6 +30,9 @@ import { CanvasStage } from './components/builder/CanvasStage';
 import { InspectorSidebar } from './components/builder/InspectorSidebar';
 import { PaletteSidebar } from './components/builder/PaletteSidebar';
 
+const AboutModal = lazy(() =>
+  import('./components/builder/AboutModal').then((m) => ({ default: m.AboutModal })),
+);
 const DataSourceModal = lazy(() =>
   import('./components/builder/DataSourceModal').then((m) => ({ default: m.DataSourceModal })),
 );
@@ -108,6 +112,7 @@ export default function App() {
   const [zoom, setZoom] = useState(1); // editor-only zoom, 0.5–1.5
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [showExport, setShowExport] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showLayouts, setShowLayouts] = useState(false);
 
@@ -651,6 +656,15 @@ export default function App() {
             <Eye className="w-3.5 h-3.5" />
             Live Preview
           </button>
+          <button
+            type="button"
+            onClick={() => setShowAbout(true)}
+            title="About LCARdS Studio — credits and licence"
+            className="hover:text-white transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+          >
+            <Info className="w-3.5 h-3.5 text-neutral-400" />
+            About
+          </button>
         </nav>
 
         {/* Zone 3: Single Primary Action */}
@@ -1189,6 +1203,8 @@ export default function App() {
       </div>
 
       <Suspense fallback={null}>
+        {showAbout && <AboutModal onClose={() => setShowAbout(false)} />}
+
         {showDataSources && (
           <DataSourceModal
             settings={dataSources}
