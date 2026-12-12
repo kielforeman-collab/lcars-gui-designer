@@ -15,6 +15,7 @@ interface UseKeyboardShortcutsOptions {
   handleCopyWidgets: (ids: string[]) => Promise<void>;
   handlePasteWidgets: () => Promise<void>;
   handleMoveWidgets: (ids: string[], dColEighths: number, dRowEighths: number) => void;
+  handleSave: () => void;
 }
 
 /**
@@ -35,6 +36,7 @@ export function useKeyboardShortcuts({
   handleCopyWidgets,
   handlePasteWidgets,
   handleMoveWidgets,
+  handleSave,
 }: UseKeyboardShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -46,9 +48,17 @@ export function useKeyboardShortcuts({
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
+      const mod = e.metaKey || e.ctrlKey;
+      // Save works everywhere, including while editing a text field —
+      // Ctrl/Cmd+S must never fall through to the browser's save-page.
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSave();
+        return;
+      }
+
       if (isEditingText) return;
 
-      const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) {
@@ -125,6 +135,7 @@ export function useKeyboardShortcuts({
     handleCopyWidgets,
     handlePasteWidgets,
     handleMoveWidgets,
+    handleSave,
     doc,
   ]);
 }

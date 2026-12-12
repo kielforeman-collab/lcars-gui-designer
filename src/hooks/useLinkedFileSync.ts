@@ -116,8 +116,9 @@ export function useLinkedFileSync({
     }
   }, [commitDocument, onClearSelection, triggerTone]);
 
-  const handleSaveLinkedFile = useCallback(async () => {
-    if (!linkedFile) return;
+  /** Write the document to the linked file; true only when it landed. */
+  const handleSaveLinkedFile = useCallback(async (): Promise<boolean> => {
+    if (!linkedFile) return false;
     try {
       const text = serializeLayout(doc);
       const lastModified = await writeLinkedFile(linkedFile.handle, text);
@@ -126,8 +127,10 @@ export function useLinkedFileSync({
       setLinkedFileDirty(false);
       setLinkedFileError(null);
       triggerTone('confirm');
+      return true;
     } catch {
       setLinkedFileError(`Could not write to "${linkedFile.name}".`);
+      return false;
     }
   }, [linkedFile, doc, triggerTone]);
 

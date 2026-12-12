@@ -51,6 +51,35 @@ describe('App smoke & StrictMode history tests', () => {
     expect(redoBtn.disabled).toBe(true);
   });
 
+  it('Save button tracks dirty state, saves on click and on Ctrl+S', async () => {
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+
+    // Clean on load: no unsaved-changes marker.
+    expect(screen.getByLabelText('Save layout')).toBeTruthy();
+    expect(screen.queryByLabelText(/unsaved changes/i)).toBeNull();
+
+    // Editing marks it dirty.
+    const addButtons = screen.getAllByTitle(/Click to add/i);
+    fireEvent.click(addButtons[0]);
+    const dirtySave = screen.getByLabelText(/Save layout \(unsaved changes\)/i);
+
+    // Clicking Save clears dirty and reports honestly.
+    fireEvent.click(dirtySave);
+    expect(await screen.findByText(/Saved \d/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/unsaved changes/i)).toBeNull();
+
+    // Another edit, then Ctrl+S saves without the button.
+    fireEvent.click(screen.getAllByTitle(/Click to add/i)[0]);
+    expect(screen.getByLabelText(/unsaved changes/i)).toBeTruthy();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    expect(await screen.findByText(/Saved \d/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/unsaved changes/i)).toBeNull();
+  });
+
   it('switches theme from the toolbar and records history', () => {
     render(
       <StrictMode>
