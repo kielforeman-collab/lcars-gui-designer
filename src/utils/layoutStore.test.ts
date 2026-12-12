@@ -9,6 +9,7 @@ import {
   loadLayoutStore,
   readLegacyLayout,
   renameLayout,
+  saveLayoutStore,
   uniqueLayoutName,
   type LayoutStorage,
 } from './layoutStore';
@@ -156,6 +157,28 @@ describe('createLayout / renameLayout / duplicateLayout / deleteLayout', () => {
   it('refuses to delete the only layout', () => {
     const store = storeWith(['Alpha']);
     expect(() => deleteLayout(store, 'Alpha')).toThrow('only layout');
+  });
+});
+
+describe('saveLayoutStore result', () => {
+  it('returns true when the write lands', () => {
+    const storage = memoryStorage();
+    expect(saveLayoutStore(storeWith(['Alpha']), storage)).toBe(true);
+  });
+
+  it('returns false when storage is unavailable', () => {
+    expect(saveLayoutStore(storeWith(['Alpha']), null)).toBe(false);
+  });
+
+  it('returns false when the write throws (quota)', () => {
+    const storage: LayoutStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {},
+    };
+    expect(saveLayoutStore(storeWith(['Alpha']), storage)).toBe(false);
   });
 });
 

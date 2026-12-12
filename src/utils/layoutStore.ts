@@ -135,16 +135,22 @@ export function loadLayoutStore(
   };
 }
 
-/** Persist the whole store. Silently ignored when storage is unavailable. */
+/**
+ * Persist the whole store. Returns true only when the write landed, so
+ * explicit-save feedback never claims success on unavailable storage or
+ * a quota error. Autosave callers may ignore the result.
+ */
 export function saveLayoutStore(
   store: LayoutStore,
   storage: LayoutStorage | null = browserStorage(),
-): void {
-  if (!storage) return;
+): boolean {
+  if (!storage) return false;
   try {
     storage.setItem(LAYOUT_STORE_KEY, JSON.stringify(store));
+    return true;
   } catch {
     // Quota errors etc. — the in-memory store is still the source of truth.
+    return false;
   }
 }
 

@@ -150,6 +150,9 @@ export function useWorkspaceHistory(onClearSelection: () => void) {
     [onClearSelection],
   );
 
+  /** Explicit save: persist the store now; true only when the write landed. */
+  const saveStoreNow = useCallback((): boolean => saveLayoutStore(store), [store]);
+
   const handleLoadLayoutDocument = useCallback(
     (name: string, loaded: LayoutDocument) => {
       setWorkspace((ws) => ({
@@ -177,5 +180,6 @@ export function useWorkspaceHistory(onClearSelection: () => void) {
     handleDuplicateLayout,
     handleDeleteLayout,
     handleLoadLayoutDocument,
+    saveStoreNow,
   };
 }

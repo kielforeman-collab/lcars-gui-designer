@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -8,11 +8,13 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalDistributeCenter,
+  Check,
   ChevronLeft,
   ChevronRight,
   Code2,
   Database,
   Eye,
+  FolderOpen,
   Info,
   Grid3X3,
   LayoutTemplate,
@@ -62,6 +64,11 @@ import {
 } from './utils/groups';
 import {APP_BUILD_LABEL, APP_BUILD_TITLE} from './utils/buildInfo';
 import { isFileSyncSupported } from './utils/fileSync';
+import {
+  discardLinkedChangesMessage,
+  hasUnsavedChanges,
+  savedSnapshot,
+} from './utils/saveState';
 import { LcarsTone, playLcarsTone } from './utils/sound';
 import {
   loadPanelPrefs,
@@ -101,6 +108,7 @@ export default function App() {
     handleDuplicateLayout,
     handleDeleteLayout,
     handleLoadLayoutDocument,
+    saveStoreNow,
   } = useWorkspaceHistory(clearSelection);
 
   const selectedId = selectedIds.length > 0 ? selectedIds[selectedIds.length - 1] : null;
@@ -191,6 +199,119 @@ export default function App() {
     onClearSelection: clearSelection,
     triggerTone,
   });
+
+  // Explicit Save (toolbar button / Ctrl+S). The store autosaves to
+  // localStorage on every change; Save is the checkpoint Kiel asked
+  // for — it persists the store on demand and, when a file is linked,
+  // writes the layout back to that file. Dirty = differs from the last
+  // explicit-save snapshot, or the linked file is stale.
+  const [saveSnapshot, setSaveSnapshot] = useState<string>(() => savedSnapshot(doc));
+  const [saveFeedback, setSaveFeedback] = useState<
+    { kind: 'saved'; at: Date } | { kind: 'error'; message: string } | null
+  >(null);
+  const saveFeedbackTimerRef = useRef<number | null>(null);
+  const unsavedChanges = useMemo(
+    () => hasUnsavedChanges(saveSnapshot, doc),
+    [saveSnapshot, doc],
+  );
+  const isDirty = unsavedChanges || linkedFileDirty;
+
+  // Switching layouts starts a fresh checkpoint for the newly active
+  // document (the previous one stays autosaved in the store).
+  const prevActiveNameForSaveRef = useRef(store.activeName);
+  useEffect(() => {
+    if (prevActiveNameForSaveRef.current === store.activeName) return;
+    prevActiveNameForSaveRef.current = store.activeName;
+    setSaveSnapshot(savedSnapshot(doc));
+    setSaveFeedback(null);
+  }, [store.activeName, doc]);
+
+  // A clean linked file is a saved state: linking or reloading syncs
+  // the checkpoint so the button doesn't read dirty against the file.
+  useEffect(() => {
+    if (linkedFile && !linkedFileDirty) {
+      setSaveSnapshot(savedSnapshot(doc));
+    }
+  }, [linkedFile, linkedFileDirty, doc]);
+
+  const handleSave = useCallback(async () => {
+    const storeOk = saveStoreNow();
+    const fileOk = linkedFile ? await handleSaveLinkedFile() : true;
+    if (saveFeedbackTimerRef.current !== null) {
+      window.clearTimeout(saveFeedbackTimerRef.current);
+      saveFeedbackTimerRef.current = null;
+    }
+    if (storeOk && fileOk) {
+      setSaveSnapshot(savedSnapshot(doc));
+      setSaveFeedback({ kind: 'saved', at: new Date() });
+      triggerTone('confirm');
+      saveFeedbackTimerRef.current = window.setTimeout(
+        () => setSaveFeedback(null),
+        4000,
+      );
+    } else {
+      setSaveFeedback({
+        kind: 'error',
+        message: !storeOk
+          ? 'Save failed — browser storage is unavailable or full.'
+          : `Save failed — could not write to "${linkedFile?.name}".`,
+      });
+      triggerTone('alert');
+    }
+  }, [saveStoreNow, linkedFile, handleSaveLinkedFile, doc, triggerTone]);
+
+  // Closing the tab with a stale linked file loses those edits for
+  // real; everything else is autosaved, so only warn then.
+  useEffect(() => {
+    if (!linkedFileDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [linkedFileDirty]);
+
+  // Layout actions that drop the linked file ask first when it is stale.
+  const confirmDiscardLinked = useCallback((): boolean => {
+    if (!linkedFile || !linkedFileDirty) return true;
+    return window.confirm(discardLinkedChangesMessage(linkedFile.name));
+  }, [linkedFile, linkedFileDirty]);
+
+  const guardedSwitchLayout = useCallback(
+    (name: string) => {
+      if (name !== store.activeName && !confirmDiscardLinked()) return;
+      handleSwitchLayout(name);
+    },
+    [store.activeName, confirmDiscardLinked, handleSwitchLayout],
+  );
+  const guardedCreateLayout = useCallback(
+    (name: string) => {
+      if (!confirmDiscardLinked()) return;
+      handleCreateLayout(name);
+    },
+    [confirmDiscardLinked, handleCreateLayout],
+  );
+  const guardedDuplicateLayout = useCallback(
+    (name: string) => {
+      if (!confirmDiscardLinked()) return;
+      handleDuplicateLayout(name);
+    },
+    [confirmDiscardLinked, handleDuplicateLayout],
+  );
+  const guardedDeleteLayout = useCallback(
+    (name: string) => {
+      if (name === store.activeName && !confirmDiscardLinked()) return;
+      handleDeleteLayout(name);
+    },
+    [store.activeName, confirmDiscardLinked, handleDeleteLayout],
+  );
+  const guardedLoadLayoutDocument = useCallback(
+    (name: string, loaded: Parameters<typeof handleLoadLayoutDocument>[1]) => {
+      if (!confirmDiscardLinked()) return;
+      handleLoadLayoutDocument(name, loaded);
+    },
+    [confirmDiscardLinked, handleLoadLayoutDocument],
+  );
 
   const handleUpdateConfig = useCallback(
     (patch: Partial<CanvasConfig>) => {
@@ -592,6 +713,7 @@ export default function App() {
     handleCopyWidgets,
     handlePasteWidgets,
     handleMoveWidgets,
+    handleSave: () => void handleSave(),
   });
 
   const snapOn = doc.config.snapToGrid !== false;
@@ -615,10 +737,50 @@ export default function App() {
         <nav className="flex items-center gap-6 text-xs font-medium text-neutral-300">
           <button
             type="button"
+            onClick={() => void handleSave()}
+            aria-label={isDirty ? 'Save layout (unsaved changes)' : 'Save layout'}
+            title={
+              linkedFile
+                ? `Save layout to "${linkedFile.name}" (Ctrl+S)`
+                : 'Save layout (Ctrl+S)'
+            }
+            className={`transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+              isDirty ? 'text-[#FF9900]' : 'hover:text-white'
+            }`}
+          >
+            {saveFeedback?.kind === 'saved' && !isDirty ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            Save
+            {isDirty && (
+              <span
+                aria-hidden="true"
+                className="w-1.5 h-1.5 rounded-full bg-[#FF9900]"
+              />
+            )}
+          </button>
+          {saveFeedback?.kind === 'saved' && !isDirty && (
+            <span className="text-[11px] text-neutral-500 whitespace-nowrap shrink-0 -ml-4" role="status">
+              Saved{' '}
+              {saveFeedback.at.toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </span>
+          )}
+          {saveFeedback?.kind === 'error' && (
+            <span className="text-[11px] text-red-300 whitespace-nowrap shrink-0 -ml-4" role="alert">
+              {saveFeedback.message}
+            </span>
+          )}
+          <button
+            type="button"
             onClick={() => setShowLayouts(true)}
             className="hover:text-white transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
           >
-            <Save className="w-3.5 h-3.5 text-neutral-400" />
+            <FolderOpen className="w-3.5 h-3.5 text-neutral-400" />
             Layouts
           </button>
           <button
@@ -1240,12 +1402,12 @@ export default function App() {
           <LayoutsModal
             store={store}
             onClose={() => setShowLayouts(false)}
-            onSwitchLayout={handleSwitchLayout}
-            onCreateLayout={handleCreateLayout}
+            onSwitchLayout={guardedSwitchLayout}
+            onCreateLayout={guardedCreateLayout}
             onRenameLayout={handleRenameLayout}
-            onDuplicateLayout={handleDuplicateLayout}
-            onDeleteLayout={handleDeleteLayout}
-            onLoadLayoutDocument={handleLoadLayoutDocument}
+            onDuplicateLayout={guardedDuplicateLayout}
+            onDeleteLayout={guardedDeleteLayout}
+            onLoadLayoutDocument={guardedLoadLayoutDocument}
             onPlayTone={triggerTone}
             linkedFile={linkedFile}
             fileSyncSupported={isFileSyncSupported()}
