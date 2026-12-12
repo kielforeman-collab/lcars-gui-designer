@@ -268,7 +268,7 @@ describe('schema (§6.1)', () => {
   });
 
   it('accepts all twelve variants', () => {
-    for (const corner of [
+    for (const variant of [
       'top-left',
       'top-right',
       'bottom-left',
@@ -282,7 +282,7 @@ describe('schema (§6.1)', () => {
       'diagonal-cap-footer-left',
       'diagonal-cap-footer-right',
     ]) {
-      expect(() => parseLayoutJson(layoutJson({ corner }))).not.toThrow();
+      expect(() => parseLayoutJson(layoutJson({ corner: variant }))).not.toThrow();
     }
   });
 

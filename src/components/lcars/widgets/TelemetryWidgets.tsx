@@ -586,9 +586,11 @@ export const LineChartWidget: React.FC<{
       setLiveHistory({});
     }
   }, [widget.id, seriesKey]);
-  const fetchedAt = liveData?.fetchedAt ?? null;
+  const lastFetchedAtRef = useRef<number | null>(null);
   useEffect(() => {
     if (!isPreview || !liveData || liveData.status !== 'live' || liveData.fetchedAt == null) return;
+    if (lastFetchedAtRef.current === liveData.fetchedAt) return;
+    lastFetchedAtRef.current = liveData.fetchedAt;
     setLiveHistory((prev) => {
       let changed = false;
       const next = { ...prev };
@@ -602,10 +604,7 @@ export const LineChartWidget: React.FC<{
       });
       return changed ? next : prev;
     });
-    // Runs once per poll (fetchedAt change); `series` is read from the
-    // latest render's closure.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchedAt]);
+  }, [isPreview, liveData, series]);
 
   const plotted = series.map((s, i) => {
     const demo = lineChartSeriesValues(s, i);

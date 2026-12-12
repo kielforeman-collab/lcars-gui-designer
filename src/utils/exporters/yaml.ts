@@ -31,7 +31,7 @@ export function exportToLcardsYaml(doc: LayoutDocument): string {
     `    cards:`,
   ];
 
-  for (const w of doc.widgets.filter((w) => !w.hidden)) {
+  for (const w of doc.widgets.filter((item) => !item.hidden)) {
     const colorHex = resolveColor(theme, w.color);
     const cardType =
       w.type === 'elbow'

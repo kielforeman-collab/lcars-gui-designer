@@ -43,10 +43,13 @@ export function useLinkedFileSync({
   const [linkedFileDirty, setLinkedFileDirty] = useState(false);
   const [linkedFileError, setLinkedFileError] = useState<string | null>(null);
   const lastSavedJsonRef = useRef<string | null>(null);
+  const prevActiveNameRef = useRef(activeLayoutName);
 
   // The link belongs to the active layout: switching layouts drops it
   // (the file itself is untouched on disk).
   useEffect(() => {
+    if (prevActiveNameRef.current === activeLayoutName) return;
+    prevActiveNameRef.current = activeLayoutName;
     setLinkedFile(null);
     setLinkedFileChanged(false);
     setLinkedFileDirty(false);

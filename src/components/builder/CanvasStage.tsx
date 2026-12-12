@@ -153,7 +153,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [config, widgets, activeZoom]);
+  }, []);
 
   // Measured cell step in unscaled px, for rendering sub-grid offsets.
   // The canvas width is fluid, so the px size of a cell (and of 1/8 of

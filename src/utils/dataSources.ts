@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   DEMO_SNAPSHOT,
   isSnapshotStale,
@@ -354,19 +354,23 @@ export function useLiveData(
   settings: DataSourceSettings,
   enabled: boolean,
 ): LiveData {
+  const {
+    mode,
+    opensolarpiBaseUrl,
+    homeAssistantUrl,
+    homeAssistantToken,
+    pollIntervalMs,
+  } = settings;
   const [live, setLive] = useState<LiveData>(() => ({
-    mode: settings.mode,
-    snapshot: settings.mode === 'demo' ? DEMO_SNAPSHOT : null,
-    fetchedAt: settings.mode === 'demo' ? Date.now() : null,
-    status: settings.mode === 'demo' ? 'demo' : 'idle',
+    mode,
+    snapshot: mode === 'demo' ? DEMO_SNAPSHOT : null,
+    fetchedAt: mode === 'demo' ? Date.now() : null,
+    status: mode === 'demo' ? 'demo' : 'idle',
   }));
-  const settingsRef = useRef(settings);
-  settingsRef.current = settings;
 
   useEffect(() => {
     if (!enabled) return;
-    const s = settingsRef.current;
-    if (s.mode === 'demo') {
+    if (mode === 'demo') {
       setLive({
         mode: 'demo',
         snapshot: DEMO_SNAPSHOT,
@@ -376,12 +380,12 @@ export function useLiveData(
       return;
     }
 
-    if (s.mode === 'opensolarpi') {
+    if (mode === 'opensolarpi') {
       let cancelled = false;
       let lastGood: { snapshot: Record<string, unknown>; at: number } | null = null;
       const poll = async () => {
         try {
-          const snapshot = await fetchOpenSolarPiSnapshot(s.opensolarpiBaseUrl);
+          const snapshot = await fetchOpenSolarPiSnapshot(opensolarpiBaseUrl);
           if (cancelled) return;
           lastGood = { snapshot, at: Date.now() };
           setLive({ mode: 'opensolarpi', snapshot, fetchedAt: lastGood.at, status: 'live' });
@@ -400,7 +404,7 @@ export function useLiveData(
         }
       };
       void poll();
-      const timer = window.setInterval(() => void poll(), s.pollIntervalMs);
+      const timer = window.setInterval(() => void poll(), pollIntervalMs);
       // Freshness ticker: a live snapshot goes stale if polls stop
       // answering (the poller above keeps `lastGood`, so a missed poll
       // must flip the status even before the next error surfaces).
@@ -419,8 +423,8 @@ export function useLiveData(
 
     // Home Assistant (WebSocket).
     const client = new HomeAssistantClient(
-      s.homeAssistantUrl,
-      s.homeAssistantToken,
+      homeAssistantUrl,
+      homeAssistantToken,
       (snapshot) => {
         setLive({ mode: 'home-assistant', snapshot, fetchedAt: Date.now(), status: 'live' });
       },
@@ -445,7 +449,7 @@ export function useLiveData(
       client.disconnect();
       window.clearInterval(staleTimer);
     };
-  }, [enabled, settings.mode, settings.opensolarpiBaseUrl, settings.homeAssistantUrl, settings.homeAssistantToken, settings.pollIntervalMs]);
+  }, [enabled, mode, opensolarpiBaseUrl, homeAssistantUrl, homeAssistantToken, pollIntervalMs]);
 
   return live;
 }

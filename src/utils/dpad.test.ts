@@ -93,8 +93,8 @@ describe('D-pad defaults', () => {
   it('defaults to only the centre lit', () => {
     const segs = defaultDpadSegments();
     expect(segs.find((s) => s.id === 'center')?.active).toBe(true);
-    for (const s of segs.filter((s) => s.id !== 'center')) {
-      expect(s.active).toBe(false);
+    for (const seg of segs.filter((s) => s.id !== 'center')) {
+      expect(seg.active).toBe(false);
     }
   });
 

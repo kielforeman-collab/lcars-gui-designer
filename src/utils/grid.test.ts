@@ -214,8 +214,8 @@ describe('sub-grid (eighth increments)', () => {
     expect(
       stripZeroSubOffsets({ col: 2, row: 1, colSpan: 2, rowSpan: 1, colOff: 0, rowOff: 3 }),
     ).toEqual({ col: 2, row: 1, colSpan: 2, rowSpan: 1, rowOff: 3 });
-    const widget = { col: 3, row: 1, colSpan: 2, rowSpan: 1, colOff: 3 };
-    const moved = mergeRect(widget, { col: 3, row: 1, colSpan: 2, rowSpan: 1 });
+    const target = { col: 3, row: 1, colSpan: 2, rowSpan: 1, colOff: 3 };
+    const moved = mergeRect(target, { col: 3, row: 1, colSpan: 2, rowSpan: 1 });
     expect(moved).toEqual({ col: 3, row: 1, colSpan: 2, rowSpan: 1 });
     expect('colOff' in moved).toBe(false);
   });
@@ -263,10 +263,10 @@ describe('sub-grid (eighth increments)', () => {
     // the pointer moves +10 eighths right and -3 up, and the preview
     // must be exactly the widget shifted by that delta — that is the
     // ghost the user aims at and the rect the drop writes.
-    const widget = { col: 2, row: 2, colSpan: 2, rowSpan: 1, colOff: 3, rowOff: 5 };
-    const orig = widgetRect(widget);
+    const target = { col: 2, row: 2, colSpan: 2, rowSpan: 1, colOff: 3, rowOff: 5 };
+    const orig = widgetRect(target);
     const preview = clampRect(shiftRectEighths(orig, 10, -3), config);
-    const displayed = shiftRectEighths(widget, 10, -3);
+    const displayed = shiftRectEighths(target, 10, -3);
     expect(preview).toEqual(displayed);
     // The drop delta (preview minus orig, in eighths) is the visual delta.
     const preview8 = rectToEighths(preview);

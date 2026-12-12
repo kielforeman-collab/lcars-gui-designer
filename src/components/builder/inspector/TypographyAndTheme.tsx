@@ -290,10 +290,13 @@ export const CustomThemeEditor: React.FC<{
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // Resync the drafts when a different custom theme is loaded.
+  const lastCustomIdRef = useRef<string | undefined>(custom?.id);
   useEffect(() => {
+    if (lastCustomIdRef.current === custom?.id) return;
+    lastCustomIdRef.current = custom?.id;
     setNameDraft(custom?.name ?? '');
     setTokenDrafts(custom ? { ...custom.colors } : ({} as Record<LcarsColorToken, string>));
-  }, [custom?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [custom]);
 
   if (!custom) {
     return (
