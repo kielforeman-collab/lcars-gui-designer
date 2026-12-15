@@ -249,7 +249,7 @@ const powerFlowEdgeSchema = z.object({
   animated: z.boolean().optional(),
 });
 
-const powerFlowPresetSchema = z.enum(['solar-home', 'solar-battery', 'grid-tied']);
+const powerFlowPresetSchema = z.enum(['solar-home', 'solar-battery', 'grid-tied', 'opensolarpi-schematic']);
 
 // Alert symbol (borrowed from LCARdS — see src/utils/alertSymbol.ts).
 // The six LCARdS condition presets; speed is the sweep multiplier
