@@ -937,12 +937,41 @@ const PRESETS: Record<
       { from: 'inverter', to: 'grid', label: 'AC', animated: true },
     ],
   },
+  // OpenSolarPi schematic (Dec 15, 2026): Kiel's actual rig laid out as a
+  // schematic instead of the generic source→inverter→load diagram. The
+  // battery rack (10 × RX-LFP48100, 51.2 kWh) sits in the centre, the
+  // RX-12K inverter row to its right, the four solar strings stacked far
+  // right feeding the inverter, and the generator on the left under the
+  // home load. Stand-alone off-grid: no grid node. String values split
+  // the 4.82 kW array demo total across the four strings.
+  'opensolarpi-schematic': {
+    nodes: [
+      { id: 'home', label: 'HOME LOAD', kind: 'load', value: 1240, unit: 'W', secondaryValue: 9.7, secondaryUnit: 'kWh today', state: 'active', x: 0.12, y: 0.24 },
+      { id: 'generator', label: 'GENERATOR', sublabel: 'BACKUP', kind: 'generator', value: 0, unit: 'W', secondaryValue: 0, secondaryUnit: 'kWh today', state: 'standby', x: 0.12, y: 0.76 },
+      { id: 'battery-rack', label: 'BATTERY RACK', sublabel: '10 × RX-LFP48100 · 51.2 kWh', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.38, y: 0.5 },
+      { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', model: 'RX-12K', x: 0.63, y: 0.5 },
+      { id: 'string-1', label: 'STRING 1', kind: 'solar', value: 1240, unit: 'W', state: 'active', x: 0.88, y: 0.11 },
+      { id: 'string-2', label: 'STRING 2', kind: 'solar', value: 1210, unit: 'W', state: 'active', x: 0.88, y: 0.37 },
+      { id: 'string-3', label: 'STRING 3', kind: 'solar', value: 1190, unit: 'W', state: 'active', x: 0.88, y: 0.63 },
+      { id: 'string-4', label: 'STRING 4', kind: 'solar', value: 1180, unit: 'W', state: 'active', x: 0.88, y: 0.89 },
+    ],
+    edges: [
+      { from: 'string-1', to: 'inverter', label: 'DC', animated: true },
+      { from: 'string-2', to: 'inverter', label: 'DC', animated: true },
+      { from: 'string-3', to: 'inverter', label: 'DC', animated: true },
+      { from: 'string-4', to: 'inverter', label: 'DC', animated: true },
+      { from: 'inverter', to: 'battery-rack', label: 'DC', animated: true },
+      { from: 'battery-rack', to: 'home', label: 'AC', animated: true },
+      { from: 'generator', to: 'battery-rack', label: 'AC', animated: false },
+    ],
+  },
 };
 
 export const POWER_FLOW_PRESETS: { value: PowerFlowPreset; label: string }[] = [
   { value: 'solar-home', label: 'Solar + Home (generator)' },
   { value: 'solar-battery', label: 'Solar + Battery (off-grid)' },
   { value: 'grid-tied', label: 'Grid-tied' },
+  { value: 'opensolarpi-schematic', label: 'OpenSolarPi Schematic (off-grid)' },
 ];
 
 /** Deep-cloned nodes for a preset (safe to edit after creation). */

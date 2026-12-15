@@ -249,7 +249,7 @@ export interface PowerFlowEdge {
 }
 
 /** Power-flow diagram presets (§3.1). */
-export type PowerFlowPreset = 'solar-home' | 'solar-battery' | 'grid-tied';
+export type PowerFlowPreset = 'solar-home' | 'solar-battery' | 'grid-tied' | 'opensolarpi-schematic';
 
 /**
  * Generic power node (mini-plan Phase 1). A standalone node widget —

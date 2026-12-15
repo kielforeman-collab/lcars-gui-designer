@@ -227,6 +227,32 @@ describe('presets', () => {
     }
   });
 
+  it('opensolarpi-schematic: battery rack centre, RX-12K right, four strings far right, generator, no grid', () => {
+    const nodes = powerFlowPresetNodes('opensolarpi-schematic');
+    const edges = powerFlowPresetEdges('opensolarpi-schematic');
+    expect(powerFlowReferencesValid(nodes, edges).valid).toBe(true);
+    const rack = nodes.find((n) => n.id === 'battery-rack')!;
+    const inverter = nodes.find((n) => n.kind === 'inverter')!;
+    const generator = nodes.find((n) => n.kind === 'generator')!;
+    const strings = nodes.filter((n) => n.kind === 'solar');
+    expect(rack.kind).toBe('battery');
+    expect(rack.x).toBeGreaterThan(0.35);
+    expect(rack.x).toBeLessThan(0.55);
+    expect(inverter.model).toBe('RX-12K');
+    expect(inverter.x).toBeGreaterThan(rack.x);
+    expect(strings).toHaveLength(4);
+    for (const s of strings) expect(s.x).toBeGreaterThan(inverter.x);
+    expect(generator.x).toBeLessThan(rack.x);
+    expect(generator.state).toBe('standby');
+    // Stand-alone off-grid: no grid node at all.
+    expect(nodes.some((n) => n.kind === 'grid')).toBe(false);
+    // Every string feeds the inverter; generator feeds the rack.
+    for (const s of strings) {
+      expect(edges.some((e) => e.from === s.id && e.to === inverter.id)).toBe(true);
+    }
+    expect(edges.some((e) => e.from === generator.id && e.to === rack.id)).toBe(true);
+  });
+
   it('grid-tied keeps the grid as a source on the left', () => {
     const nodes = powerFlowPresetNodes('grid-tied');
     const grid = nodes.find((n) => n.kind === 'grid');
