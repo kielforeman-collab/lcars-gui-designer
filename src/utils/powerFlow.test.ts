@@ -4,6 +4,8 @@ import {
   POWER_FLOW_KIND_ALT_COLORS,
   POWER_FLOW_KIND_COLORS,
   STATUS_STRIP_MAX_ITEMS,
+  applyInverterModel,
+  nearestFlowLineTarget,
   edgeFlowWatts,
   fitStateLine,
   flowArrowSize,
@@ -462,7 +464,7 @@ describe('inverter model specs', () => {
   });
 
   it('returns null for unknown models — specs are never invented', () => {
-    expect(inverterSpecForModel('EG4 12000XP')).toBeNull();
+    expect(inverterSpecForModel('Some Unknown Inverter 9000')).toBeNull();
     expect(inverterSpecForModel(undefined)).toBeNull();
     expect(inverterSpecForModel('')).toBeNull();
   });
@@ -605,5 +607,54 @@ describe('opensolarpi-schematic template (modular)', () => {
         expect(overlap, `${a.id} overlaps ${b.id}`).toBe(false);
       }
     }
+  });
+});
+
+describe('inverter model switching + AutoConnect snap', () => {
+  const schematic = () =>
+    LAYOUT_TEMPLATES.find((t) => t.id === 'opensolarpi-schematic')!.document.widgets;
+  const stringsOf = (ws: ReturnType<typeof schematic>) =>
+    ws.filter((w) => w.type === 'power-node' && w.powerNodeKind === 'solar');
+  const noOverlaps = (ws: ReturnType<typeof schematic>) => {
+    const boxes = ws.filter((w) => w.type !== 'flow-line');
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]; const b = boxes[j];
+        expect(
+          a.col < b.col + b.colSpan && b.col < a.col + a.colSpan &&
+            a.row < b.row + b.rowSpan && b.row < a.row + a.rowSpan,
+          `${a.id} overlaps ${b.id}`,
+        ).toBe(false);
+      }
+    }
+  };
+
+  it('knows MPPT counts: RX-12K 4, Sunon 12 2, EG4 12000XP 2', () => {
+    expect(inverterSpecForModel('RX-12K')?.mppts).toBe(4);
+    expect(inverterSpecForModel('Sunon 12')?.mppts).toBe(2);
+    expect(inverterSpecForModel('EG4 12000XP')?.mppts).toBe(2);
+  });
+
+  it('Sunon 12 switch drops to two strings, RX-12K restores four, zero overlaps', () => {
+    const sunon = applyInverterModel(schematic(), 'sch-inverter', 'Sunon 12');
+    expect(stringsOf(sunon)).toHaveLength(2);
+    expect(sunon.find((w) => w.id === 'sch-inverter')?.powerNodeModel).toBe('Sunon 12');
+    noOverlaps(sunon);
+    const back = applyInverterModel(sunon, 'sch-inverter', 'RX-12K');
+    expect(stringsOf(back)).toHaveLength(4);
+    expect(
+      back.filter((w) => w.type === 'flow-line' && w.flowLineTo === 'sch-inverter' && stringsOf(back).some((s) => s.id === w.flowLineFrom)),
+    ).toHaveLength(4);
+    noOverlaps(back);
+    const eg4 = applyInverterModel(back, 'sch-inverter', 'EG4 12000XP');
+    expect(stringsOf(eg4)).toHaveLength(2);
+    noOverlaps(eg4);
+  });
+
+  it('nearestFlowLineTarget snaps to the closest face within threshold only', () => {
+    const box = { x0: 100, y0: 100, x1: 200, y1: 160 };
+    expect(nearestFlowLineTarget({ x: 88, y: 130 }, [{ id: 'n', box }])?.face).toBe('left');
+    expect(nearestFlowLineTarget({ x: 150, y: 84 }, [{ id: 'n', box }])?.face).toBe('top');
+    expect(nearestFlowLineTarget({ x: 0, y: 0 }, [{ id: 'n', box }])).toBeNull();
   });
 });

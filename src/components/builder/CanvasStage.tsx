@@ -19,7 +19,9 @@ import {
   flowLineSourceState,
   flowLineWatts,
   flowLineWidth,
+  flowLineAnchor,
   layoutFlowLine,
+  nearestFlowLineTarget,
   type FlowLineBox,
 } from '../../utils/powerFlow';
 import {
@@ -98,6 +100,16 @@ type InteractionState =
       startY: number;
       orig: GridRect;
       preview: GridRect;
+    }
+  | {
+      kind: 'line-end';
+      widgetId: string;
+      end: 'from' | 'to';
+      startX: number;
+      startY: number;
+      curX: number;
+      curY: number;
+      moved: boolean;
     }
   | {
       kind: 'marquee';
@@ -205,7 +217,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
   const totalRows = useMemo(() => {
     const base = computeRequiredRows(widgets, config.rows);
-    if (interaction && interaction.kind !== 'marquee') {
+    if (interaction && (interaction.kind === 'move' || interaction.kind === 'resize')) {
       const bottom = interaction.preview.row + interaction.preview.rowSpan - 1;
       return Math.max(base, bottom + 1);
     }
@@ -313,6 +325,12 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               }
             : prev
         );
+      } else if (interaction.kind === 'line-end') {
+        setInteraction((prev) =>
+          prev && prev.kind === 'line-end'
+            ? { ...prev, curX: e.clientX, curY: e.clientY, moved: prev.moved || Math.hypot(dx, dy) >= 3 }
+            : prev
+        );
       } else {
         // Marquee drag-select (§4.3)
         if (!interaction.moved && Math.hypot(dx, dy) < 5) return;
@@ -358,6 +376,64 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             true
           );
           onPlayTone('tick');
+        }
+      } else if (interaction.kind === 'line-end') {
+        if (interaction.moved) {
+          const metrics = getCellMetrics();
+          const line = widgets.find((w) => w.id === interaction.widgetId);
+          if (metrics && line) {
+            const px = {
+              x: (interaction.curX - metrics.rect.left) / metrics.zoom,
+              y: (interaction.curY - metrics.rect.top) / metrics.zoom,
+            };
+            const otherId =
+              interaction.end === 'from' ? line.flowLineTo : line.flowLineFrom;
+            const candidates = widgets
+              .filter(
+                (w) =>
+                  w.type !== 'flow-line' &&
+                  w.id !== line.id &&
+                  w.id !== otherId &&
+                  !w.hidden,
+              )
+              .map((w) => {
+                const x0 = (w.col - 1 + (w.colOff ?? 0) / 8) * metrics.colStep;
+                const y0 = (w.row - 1 + (w.rowOff ?? 0) / 8) * metrics.rowStep;
+                return {
+                  id: w.id,
+                  box: {
+                    x0,
+                    y0,
+                    x1: x0 + (w.colSpan + (w.colSpanOff ?? 0) / 8) * metrics.colStep - config.gap,
+                    y1: y0 + (w.rowSpan + (w.rowSpanOff ?? 0) / 8) * metrics.rowStep - config.gap,
+                  },
+                };
+              });
+            const snap = nearestFlowLineTarget(px, candidates);
+            if (snap) {
+              // AutoConnect: attach to the snapped node's face.
+              onUpdateWidget(
+                line.id,
+                interaction.end === 'from'
+                  ? { flowLineFrom: snap.id, flowLineFromFace: snap.face, flowLineFromFree: undefined }
+                  : { flowLineTo: snap.id, flowLineToFace: snap.face, flowLineToFree: undefined },
+                true,
+              );
+              onPlayTone('drop');
+            } else {
+              // Dropped on empty canvas: disconnect, but keep the end
+              // exactly there — visible and clickable, never lost.
+              const free = { x: px.x / metrics.colStep, y: px.y / metrics.rowStep };
+              onUpdateWidget(
+                line.id,
+                interaction.end === 'from'
+                  ? { flowLineFrom: undefined, flowLineFromFree: free }
+                  : { flowLineTo: undefined, flowLineToFree: free },
+                true,
+              );
+              onPlayTone('tick');
+            }
+          }
         }
       } else {
         // Marquee: select every widget the box intersects.
@@ -590,94 +666,114 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const laidFlowLines = useMemo(() => {
     if (!cellPx) return [];
     const byId = new Map(visibleWidgets.map((w) => [w.id, w]));
-    const out: {
-      widget: LcarsWidget;
-      d: string;
-      labelText: string;
-      labelX: number;
-      labelY: number;
-      labelAnchor: 'start' | 'end';
-      labelSize: number;
-      width: number;
-      arrowSize: number;
-      showArrow: boolean;
-      duration: number | null;
-      idle: boolean;
-      baseColor: string;
-      altColor: string;
-      animate: boolean;
-      alternate: boolean;
-      issues: string[];
-      chipBox: FlowLineBox | null;
-    }[] = [];
+    const boxOf = (w: LcarsWidget): FlowLineBox | null => {
+      const disp = displayRectFor(w);
+      const box = widgetPxRect(disp.rect);
+      if (!box) return null;
+      if (disp.smoothOffset) {
+        box.x0 += disp.smoothOffset.x;
+        box.x1 += disp.smoothOffset.x;
+        box.y0 += disp.smoothOffset.y;
+        box.y1 += disp.smoothOffset.y;
+      }
+      return box;
+    };
+    const freePx = (free: { x: number; y: number }) => ({
+      x: free.x * cellPx.colStep,
+      y: free.y * cellPx.rowStep,
+    });
+    const pointBox = (pt: { x: number; y: number }): FlowLineBox => ({
+      x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y,
+    });
+    // Live line-end drag: pointer point + AutoConnect snap target.
+    const drag =
+      interaction?.kind === 'line-end' && interaction.moved ? interaction : null;
+    const dragMetrics = drag ? getCellMetrics() : null;
+    const dragPx =
+      drag && dragMetrics
+        ? {
+            x: (drag.curX - dragMetrics.rect.left) / dragMetrics.zoom,
+            y: (drag.curY - dragMetrics.rect.top) / dragMetrics.zoom,
+          }
+        : null;
+
+    const out = [];
     for (const line of visibleWidgets.filter((w) => w.type === 'flow-line')) {
-      const { valid, issues } = flowLineReferencesValid(line, visibleWidgets);
+      const { issues } = flowLineReferencesValid(line, visibleWidgets);
       const from = line.flowLineFrom ? byId.get(line.flowLineFrom) : undefined;
       const to = line.flowLineTo ? byId.get(line.flowLineTo) : undefined;
-      if (!valid || !from || !to) {
-        // Dangling in the editor: a warning chip at the stored cell.
-        // In preview it stays invisible — a broken line is an editing
-        // problem, not something to show on the screen.
-        out.push({
-          widget: line,
-          d: '',
-          labelText: '',
-          labelX: 0,
-          labelY: 0,
-          labelAnchor: 'start',
-          labelSize: 12,
-          width: 3,
-          arrowSize: flowArrowSize(3),
-          showArrow: line.flowLineShowArrow !== false,
-          duration: null,
-          idle: true,
-          baseColor: '',
-          altColor: '',
-          animate: false,
-          alternate: false,
-          issues,
-          chipBox: isPreview ? null : widgetPxRect(line),
-        });
-        continue;
+      const cellBox = widgetPxRect(line);
+      if (!cellBox) continue;
+      // Resolve each end to a box: attached node, free dropped point,
+      // or (legacy dangling) the stored cell edge — the line always
+      // renders, visible and clickable, never an error chip.
+      let fromBox = from ? boxOf(from) : null;
+      let toBox = to ? boxOf(to) : null;
+      let fromFace = line.flowLineFromFace ?? 'right';
+      let toFace = line.flowLineToFace ?? 'left';
+      let disconnected = !from || !to;
+      if (!fromBox) {
+        const pt = line.flowLineFromFree
+          ? freePx(line.flowLineFromFree)
+          : { x: cellBox.x0, y: (cellBox.y0 + cellBox.y1) / 2 };
+        fromBox = pointBox(pt);
+        fromFace = 'right';
       }
-      const fromDisp = displayRectFor(from);
-      const toDisp = displayRectFor(to);
-      const fromBox = widgetPxRect(fromDisp.rect);
-      const toBox = widgetPxRect(toDisp.rect);
-      if (!fromBox || !toBox) continue;
-      // Snap-off smooth drag: the endpoint translates with the pointer,
-      // so the line's end moves with it.
-      if (fromDisp.smoothOffset) {
-        fromBox.x0 += fromDisp.smoothOffset.x;
-        fromBox.x1 += fromDisp.smoothOffset.x;
-        fromBox.y0 += fromDisp.smoothOffset.y;
-        fromBox.y1 += fromDisp.smoothOffset.y;
+      if (!toBox) {
+        const pt = line.flowLineToFree
+          ? freePx(line.flowLineToFree)
+          : { x: cellBox.x1, y: (cellBox.y0 + cellBox.y1) / 2 };
+        toBox = pointBox(pt);
+        toFace = 'left';
       }
-      if (toDisp.smoothOffset) {
-        toBox.x0 += toDisp.smoothOffset.x;
-        toBox.x1 += toDisp.smoothOffset.x;
-        toBox.y0 += toDisp.smoothOffset.y;
-        toBox.y1 += toDisp.smoothOffset.y;
+      // While dragging an end, that end follows the pointer and
+      // re-routes live; near a node it snaps to the node's face and
+      // the target is highlighted.
+      let snapBox: FlowLineBox | null = null;
+      let snapAnchor: { x: number; y: number } | null = null;
+      if (drag && dragPx && drag.widgetId === line.id) {
+        const otherId = drag.end === 'from' ? line.flowLineTo : line.flowLineFrom;
+        const candidates = visibleWidgets
+          .filter(
+            (w) =>
+              w.type !== 'flow-line' && w.id !== line.id && w.id !== otherId && !w.hidden,
+          )
+          .map((w) => {
+            const box = boxOf(w);
+            return box ? { id: w.id, box } : null;
+          })
+          .filter((c): c is { id: string; box: FlowLineBox } => c != null);
+        const snap = nearestFlowLineTarget(dragPx, candidates);
+        const endPt = snap ? snap.anchor : dragPx;
+        if (snap) {
+          snapBox = candidates.find((c) => c.id === snap.id)?.box ?? null;
+          snapAnchor = snap.anchor;
+        }
+        if (drag.end === 'from') {
+          fromBox = pointBox(endPt);
+          fromFace = snap ? snap.face : 'right';
+        } else {
+          toBox = pointBox(endPt);
+          toFace = snap ? snap.face : 'left';
+        }
+        disconnected = !snap;
       }
-      const watts = flowLineWatts(line, visibleWidgets, liveData, isPreview);
+      const watts = disconnected
+        ? 0
+        : flowLineWatts(line, visibleWidgets, liveData, isPreview);
       const typo = resolveTypography(line);
       const labelSize = Math.max(9, typo.sublabel);
-      const labelText = flowLineLabelText(line, watts, flowLineSourceState(line, visibleWidgets), {
-        hasPower: flowLineSourceHasPower(line, visibleWidgets, liveData, isPreview),
-        stale: flowLineSourceStale(line, visibleWidgets, liveData, isPreview),
-      });
-      const laid = layoutFlowLine(
-        fromBox,
-        toBox,
-        line.flowLineFromFace ?? 'right',
-        line.flowLineToFace ?? 'left',
-        labelText,
-        labelSize,
-      );
+      const labelText = disconnected
+        ? isPreview
+          ? ''
+          : 'not connected'
+        : flowLineLabelText(line, watts, flowLineSourceState(line, visibleWidgets), {
+            hasPower: flowLineSourceHasPower(line, visibleWidgets, liveData, isPreview),
+            stale: flowLineSourceStale(line, visibleWidgets, liveData, isPreview),
+          });
+      const laid = layoutFlowLine(fromBox, toBox, fromFace, toFace, labelText, labelSize);
       const colors = flowLineColors(line, visibleWidgets);
-      const idle = watts < 50;
-      const duration = flowLineDuration(line, watts);
-      const width = flowLineWidth(line, watts);
+      const width = disconnected ? 3.5 : flowLineWidth(line, watts);
       out.push({
         widget: line,
         d: laid.d,
@@ -685,27 +781,29 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         labelX: laid.labelX,
         labelY: laid.labelY,
         labelAnchor: laid.labelAnchor,
-        labelSize,
+        labelSize: disconnected ? 10 : labelSize,
         width,
-        // The arrowhead scales with the line: a fixed 14 px marker is
-        // swallowed whole by the round cap once the line passes ~20 px.
         arrowSize: flowArrowSize(width),
-        // `flowLineShowArrow: false` hides the arrowhead entirely
-        // (default on): at big widths the scaled-up arrow can look
-        // odd, so a clean line is an option.
-        showArrow: line.flowLineShowArrow !== false,
-        duration,
-        idle,
-        baseColor: resolveColor(theme, colors.base),
+        showArrow: !disconnected && line.flowLineShowArrow !== false,
+        duration: disconnected ? null : flowLineDuration(line, watts),
+        idle: watts < 50,
+        baseColor: disconnected
+          ? resolveColor(theme, 'muted')
+          : resolveColor(theme, colors.base),
         altColor: resolveColor(theme, colors.alt),
-        animate: line.animated !== false && duration != null,
+        animate: !disconnected && line.animated !== false && flowLineDuration(line, watts) != null,
         alternate: line.flowLineAlternateColors !== false,
-        issues: [],
+        issues,
         chipBox: null,
+        start: flowLineAnchor(fromBox, fromFace),
+        end: flowLineAnchor(toBox, toFace),
+        disconnected,
+        snapBox,
+        snapAnchor,
       });
     }
     return out;
-  }, [cellPx, visibleWidgets, displayRectFor, widgetPxRect, liveData, isPreview, theme]);
+  }, [cellPx, visibleWidgets, displayRectFor, widgetPxRect, liveData, isPreview, theme, interaction, getCellMetrics]);
   const activePreviewRect =
     moveInteraction && moveInteraction.snap ? moveInteraction.preview : catalogGhost;
   const hasOverlapWarning = useMemo(() => {
@@ -1180,6 +1278,19 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             selectedIds={selectedIds}
             theme={theme}
             onSelectWidgets={onSelectWidgets}
+            onLineEndPointerDown={(id, end, e) => {
+              onSelectWidgets([id]);
+              setInteraction({
+                kind: 'line-end',
+                widgetId: id,
+                end,
+                startX: e.clientX,
+                startY: e.clientY,
+                curX: e.clientX,
+                curY: e.clientY,
+                moved: false,
+              });
+            }}
           />
         </div>
         </div>

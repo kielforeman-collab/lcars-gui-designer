@@ -97,12 +97,12 @@ export interface InverterModelSpec {
   model: string;
   /** Substrings that identify the model in a node `model`/sublabel. */
   match: string[];
-  /** Rated AC output, kW. */
-  outputKw: number;
-  /** Max PV input, kW. */
-  pvMaxKw: number;
-  /** Max battery charge/discharge current, A. */
-  batteryAmps: number;
+  /** Rated AC output, kW (omitted when not verified — never invented). */
+  outputKw?: number;
+  /** Max PV input, kW (omitted when not verified). */
+  pvMaxKw?: number;
+  /** Max battery charge/discharge current, A (omitted when not verified). */
+  batteryAmps?: number;
   /** MPPT tracker count. */
   mppts: number;
 }
@@ -116,7 +116,26 @@ export const INVERTER_MODEL_SPECS: InverterModelSpec[] = [
     batteryAmps: 228,
     mppts: 4,
   },
+  {
+    // Sunon 12: 2 MPPTs (Kiel, Dec 15 2026). Other nameplate numbers
+    // are not verified here, so they are omitted, never invented.
+    model: 'Sunon 12',
+    match: ['sunon12', 'sunon-12'],
+    mppts: 2,
+  },
+  {
+    // EG4 12000XP: 2 MPPTs, 12 kW out, 24 kW utilized PV — EG4 spec
+    // sheet v1.2 (NUMBER OF MPPTS 2, INPUTS PER MPPT 2/2).
+    model: 'EG4 12000XP',
+    match: ['12000xp', 'eg412000xp'],
+    outputKw: 12,
+    pvMaxKw: 24,
+    mppts: 2,
+  },
 ];
+
+/** Model names offered by the inverter model selector, in menu order. */
+export const INVERTER_MODEL_CHOICES = ['RX-12K', 'Sunon 12', 'EG4 12000XP'] as const;
 
 /** The spec for a model string (node `model`, else its sublabel), or null. */
 export function inverterSpecForModel(model: string | undefined): InverterModelSpec | null {
@@ -127,10 +146,18 @@ export function inverterSpecForModel(model: string | undefined): InverterModelSp
 
 /** The two spec lines for an inverter node, e.g. `OUT 11.4 kW · PV MAX 17.1 kW`. */
 export function inverterSpecLines(spec: InverterModelSpec): string[] {
-  return [
-    `OUT ${spec.outputKw} kW · PV MAX ${spec.pvMaxKw} kW`,
-    `BATT ${spec.batteryAmps} A · ${spec.mppts} MPPT`,
-  ];
+  const lines: string[] = [];
+  const top = [
+    spec.outputKw != null ? `OUT ${spec.outputKw} kW` : null,
+    spec.pvMaxKw != null ? `PV MAX ${spec.pvMaxKw} kW` : null,
+  ].filter(Boolean);
+  if (top.length) lines.push(top.join(' · '));
+  lines.push(
+    [spec.batteryAmps != null ? `BATT ${spec.batteryAmps} A` : null, `${spec.mppts} MPPT`]
+      .filter(Boolean)
+      .join(' · '),
+  );
+  return lines;
 }
 
 // ---------------------------------------------------------------------------
@@ -192,11 +219,11 @@ export function powerNodePresetPatch(kind: PowerFlowNodeKind): Partial<LcarsWidg
  */
 export function inverterSpecLinesPerLine(spec: InverterModelSpec): string[] {
   return [
-    `OUT ${spec.outputKw} kW`,
-    `PV MAX ${spec.pvMaxKw} kW`,
-    `BATT ${spec.batteryAmps} A`,
+    spec.outputKw != null ? `OUT ${spec.outputKw} kW` : null,
+    spec.pvMaxKw != null ? `PV MAX ${spec.pvMaxKw} kW` : null,
+    spec.batteryAmps != null ? `BATT ${spec.batteryAmps} A` : null,
     `${spec.mppts} MPPT`,
-  ];
+  ].filter((l): l is string => l != null);
 }
 
 /**
@@ -1225,3 +1252,125 @@ export const HERO_READOUT_DEFAULT_SIZE = 64;
 
 /** The strip never shows more than 4 items (§3.4, §5.3). */
 export const STATUS_STRIP_MAX_ITEMS = 4;
+
+/**
+ * Apply an inverter model change to a document's widgets: set the
+ * inverter node's model/sublabel and resize the connected solar
+ * string set to the model's MPPT count (RX-12K 4, Sunon 12 / EG4
+ * 12000XP 2). Excess strings (highest-numbered first) and their flow
+ * lines are removed; missing strings are cloned from an existing
+ * string widget into the next free slot below the existing strings
+ * (scanning down until a non-overlapping rect is found), each with
+ * its own flow line to the inverter. Every element stays an
+ * individual movable widget. Unknown model / no connected strings:
+ * only the model fields change.
+ */
+export function applyInverterModel(
+  widgets: LcarsWidget[],
+  inverterId: string,
+  model: string,
+): LcarsWidget[] {
+  const inverter = widgets.find((w) => w.id === inverterId);
+  if (!inverter) return widgets;
+  const spec = inverterSpecForModel(model);
+  let next = widgets.map((w) =>
+    w.id === inverterId
+      ? { ...w, powerNodeModel: model, sublabel: model }
+      : w,
+  );
+  if (!spec) return next;
+  const stringLines = next.filter(
+    (w) => w.type === 'flow-line' && w.flowLineTo === inverterId,
+  );
+  const strings = stringLines
+    .map((l) => next.find((w) => w.id === l.flowLineFrom))
+    .filter(
+      (w): w is LcarsWidget =>
+        w != null && w.type === 'power-node' && w.powerNodeKind === 'solar',
+    )
+    .sort((a, b) => a.row - b.row || a.col - b.col);
+  if (strings.length === 0) return next;
+  if (strings.length > spec.mppts) {
+    const drop = new Set(strings.slice(spec.mppts).map((w) => w.id));
+    next = next.filter(
+      (w) =>
+        !drop.has(w.id) &&
+        !(w.type === 'flow-line' && w.flowLineFrom != null && drop.has(w.flowLineFrom)),
+    );
+    return next;
+  }
+  const template = strings[strings.length - 1];
+  const lineTemplate = stringLines.find((l) => l.flowLineFrom === template.id);
+  const step =
+    strings.length > 1 ? Math.max(1, strings[1].row - strings[0].row) : template.rowSpan;
+  const overlaps = (col: number, row: number) =>
+    next.some(
+      (w) =>
+        w.type !== 'flow-line' &&
+        col < w.col + w.colSpan &&
+        col + template.colSpan > w.col &&
+        row < w.row + w.rowSpan &&
+        row + template.rowSpan > w.row,
+    );
+  for (let n = strings.length + 1; n <= spec.mppts; n += 1) {
+    let row = strings[0].row + step * (n - 1);
+    while (overlaps(template.col, row)) row += 1;
+    let id = `sch-string-${n}`;
+    let suffix = 2;
+    while (next.some((w) => w.id === id)) {
+      id = `sch-string-${n}-${suffix}`;
+      suffix += 1;
+    }
+    const widget: LcarsWidget = {
+      ...template,
+      id,
+      row,
+      label: `STRING ${n}`,
+    };
+    next = [...next, widget];
+    if (lineTemplate) {
+      let lineId = `sch-line-string-${n}`;
+      suffix = 2;
+      while (next.some((w) => w.id === lineId)) {
+        lineId = `sch-line-string-${n}-${suffix}`;
+        suffix += 1;
+      }
+      next = [
+        ...next,
+        {
+          ...lineTemplate,
+          id: lineId,
+          row,
+          flowLineFrom: id,
+          flowLineTo: inverterId,
+        },
+      ];
+    }
+  }
+  return next;
+}
+
+/**
+ * AutoConnect snap target: the nearest widget face anchor to a dragged
+ * line end, within `threshold` px. Returns null when nothing is near
+ * enough — the end then stays disconnected where it was dropped.
+ */
+export function nearestFlowLineTarget(
+  point: { x: number; y: number },
+  candidates: { id: string; box: FlowLineBox }[],
+  threshold = 56,
+): { id: string; face: FlowLineFace; anchor: { x: number; y: number }; distance: number } | null {
+  let best: { id: string; face: FlowLineFace; anchor: { x: number; y: number }; distance: number } | null =
+    null;
+  const faces: FlowLineFace[] = ['left', 'right', 'top', 'bottom'];
+  for (const c of candidates) {
+    for (const face of faces) {
+      const anchor = flowLineAnchor(c.box, face);
+      const distance = Math.hypot(anchor.x - point.x, anchor.y - point.y);
+      if (distance <= threshold && (best == null || distance < best.distance)) {
+        best = { id: c.id, face, anchor, distance };
+      }
+    }
+  }
+  return best;
+}

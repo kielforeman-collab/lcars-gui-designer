@@ -1347,7 +1347,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
           col: 1, row: 3 + i * 4, colSpan: 3, rowSpan: 4,
           label: `STRING ${i + 1}`, sublabel: 'MPPT', color: 'primary' as const,
           value, unit: 'W', powerNodeKind: 'solar' as const, powerNodeRole: 'source' as const,
-          powerNodeState: 'active' as const, powerNodeShowIcon: false, powerNodeShowStrings: false,
+          powerNodeState: 'active' as const, powerNodeShowIcon: true, powerNodeShowStrings: false,
         })),
         // LEFT, under the strings: generator.
         {

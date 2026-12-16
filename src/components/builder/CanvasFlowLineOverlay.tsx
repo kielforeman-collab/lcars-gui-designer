@@ -21,6 +21,14 @@ export interface LaidFlowLine {
   labelY: number;
   labelAnchor: 'start' | 'middle' | 'end';
   labelSize: number;
+  /** Endpoint anchor points (canvas px) for drag handles. */
+  start: { x: number; y: number } | null;
+  end: { x: number; y: number } | null;
+  /** One/both ends not attached to a node: dashed, dimmed, no error text. */
+  disconnected: boolean;
+  /** Snap-target box to highlight while dragging an end near a node. */
+  snapBox: FlowLineBox | null;
+  snapAnchor: { x: number; y: number } | null;
 }
 
 interface CanvasFlowLineOverlayProps {
@@ -29,12 +37,20 @@ interface CanvasFlowLineOverlayProps {
   selectedIds: string[];
   theme: LcarsThemePalette;
   onSelectWidgets: (ids: string[]) => void;
+  onLineEndPointerDown?: (
+    id: string,
+    end: 'from' | 'to',
+    e: React.PointerEvent,
+  ) => void;
 }
 
 /**
  * Flow-line SVG overlay rendered over the grid, below widget cells.
- * Re-routes live as endpoints move or resize; dangling lines render a
- * warning chip at their stored cell.
+ * Re-routes live as endpoints move or resize. A disconnected line
+ * stays clearly visible and clickable — dimmed dashed stroke, small
+ * neutral label, draggable endpoint handles when selected — never
+ * invisible and never red error text. Dragging an end re-routes the
+ * line live and highlights the AutoConnect snap target.
  */
 export const CanvasFlowLineOverlay: React.FC<CanvasFlowLineOverlayProps> = ({
   laidFlowLines,
@@ -42,6 +58,7 @@ export const CanvasFlowLineOverlay: React.FC<CanvasFlowLineOverlayProps> = ({
   selectedIds,
   theme,
   onSelectWidgets,
+  onLineEndPointerDown,
 }) => {
   if (laidFlowLines.length === 0) return null;
 
@@ -73,38 +90,10 @@ export const CanvasFlowLineOverlay: React.FC<CanvasFlowLineOverlayProps> = ({
       </defs>
       {laidFlowLines.map((l) => {
         const isSelected = !isPreview && selectedIds.includes(l.widget.id);
-        if (!l.d) {
-          if (!l.chipBox) return null;
-          return (
-            <g key={l.widget.id}>
-              <foreignObject
-                x={l.chipBox.x0}
-                y={l.chipBox.y0}
-                width={Math.max(180, l.chipBox.x1 - l.chipBox.x0)}
-                height={22}
-                style={{ pointerEvents: 'auto' }}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onSelectWidgets([l.widget.id]);
-                }}
-              >
-                <div
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/85 text-[10px] font-semibold whitespace-nowrap cursor-pointer"
-                  style={{
-                    color: theme.colors.alert,
-                    border: `1px solid ${theme.colors.alert}`,
-                  }}
-                  title={l.issues.join('; ')}
-                >
-                  ⚠ FLOW LINE — {l.issues[0] ?? 'missing endpoint'}
-                </div>
-              </foreignObject>
-            </g>
-          );
-        }
+        if (!l.d) return null;
         const dash = flowDashPattern(l.width);
         return (
-          <g key={l.widget.id} opacity={l.idle ? 0.35 : 1}>
+          <g key={l.widget.id} opacity={l.disconnected ? 0.8 : l.idle ? 0.35 : 1}>
             {isSelected && (
               <path
                 d={l.d}
@@ -124,7 +113,11 @@ export const CanvasFlowLineOverlay: React.FC<CanvasFlowLineOverlayProps> = ({
               strokeLinejoin="round"
               strokeLinecap="round"
               strokeDasharray={
-                l.animate && !l.alternate ? `${dash.dash} ${dash.gap}` : undefined
+                l.disconnected
+                  ? '7 6'
+                  : l.animate && !l.alternate
+                    ? `${dash.dash} ${dash.gap}`
+                    : undefined
               }
               markerEnd={l.showArrow ? `url(#fl-arrow-${l.widget.id})` : undefined}
             >
@@ -172,6 +165,33 @@ export const CanvasFlowLineOverlay: React.FC<CanvasFlowLineOverlayProps> = ({
                 }}
               />
             )}
+            {l.snapBox && (
+              <rect
+                x={l.snapBox.x0 - 3}
+                y={l.snapBox.y0 - 3}
+                width={l.snapBox.x1 - l.snapBox.x0 + 6}
+                height={l.snapBox.y1 - l.snapBox.y0 + 6}
+                rx="12"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="2.5"
+                strokeDasharray="8 5"
+                opacity="0.9"
+                style={{ pointerEvents: 'none' }}
+              />
+            )}
+            {l.snapAnchor && (
+              <circle
+                cx={l.snapAnchor.x}
+                cy={l.snapAnchor.y}
+                r="13"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="2"
+                opacity="0.65"
+                style={{ pointerEvents: 'none' }}
+              />
+            )}
             {l.labelText && (
               <text
                 x={l.labelX}
@@ -192,6 +212,36 @@ export const CanvasFlowLineOverlay: React.FC<CanvasFlowLineOverlayProps> = ({
           </g>
         );
       })}
+      {/* Endpoint handles render last, above every line's fat click
+          path, so a free end is always grabbable. */}
+      {!isPreview && onLineEndPointerDown &&
+        laidFlowLines
+          .filter((l) => selectedIds.includes(l.widget.id) && l.start && l.end)
+          .flatMap((l) =>
+            (['from', 'to'] as const).map((end) => {
+              const pt = end === 'from' ? l.start! : l.end!;
+              return (
+                <circle
+                  key={`${l.widget.id}-${end}`}
+                  cx={pt.x}
+                  cy={pt.y}
+                  r="9"
+                  fill="#0a0c10"
+                  stroke="#ffffff"
+                  strokeWidth="2.5"
+                  style={{ pointerEvents: 'auto', cursor: 'grab', touchAction: 'none' }}
+                  onDragStart={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onLineEndPointerDown(l.widget.id, end, e);
+                  }}
+                >
+                  <title>Drag to connect</title>
+                </circle>
+              );
+            }),
+          )}
     </svg>
   );
 };
