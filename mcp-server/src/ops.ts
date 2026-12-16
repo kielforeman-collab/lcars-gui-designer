@@ -198,6 +198,7 @@ export const WIDGET_FIELD_NAMES = new Set([
   'cascadeBullets',
   'bodyText',
   'imageUrl',
+  'emblemVariant',
   'powerFlowPreset',
   'nodes',
   'edges',

@@ -1,6 +1,17 @@
 import { resolveColor, resolveTheme } from "../../data/themes";
 import type { LcarsWidget, LayoutDocument } from "../../types/lcars";
 import { starfleetEmblemUrl } from "../assets";
+import { STARFLEET_SEAL_DATA_URI } from "../starfleetSeal";
+import { emblemSvgMarkup } from "../emblemArt";
+
+function emblemHtml(w: LcarsWidget, cls: string): string {
+  if (w.emblemVariant) {
+    const svg = emblemSvgMarkup(w.emblemVariant);
+    if (svg) return svg.replace("<svg ", `<svg class="${cls}" `);
+    return `<img src="${STARFLEET_SEAL_DATA_URI}" alt="${escapeHtml(w.label)}" class="${cls}" />`;
+  }
+  return `<img src="${escapeHtml(w.imageUrl || starfleetEmblemUrl())}" alt="${escapeHtml(w.label)}" class="${cls}" />`;
+}
 import {
   buildElbowPaths,
   elbowBarSide,
@@ -462,13 +473,12 @@ ${footerHtml}
     }
 
     case 'image-frame': {
-      const imgSrc = escapeHtml(w.imageUrl || starfleetEmblemUrl());
       return `    <div class="lcars-image-frame" style="${posStyle}border-color:${color};">
       <div class="lcars-image-top" style="background:${color};">
         <span class="lcars-image-title" style="color:${color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</span>
       </div>
       <div class="lcars-image-stage">
-        <img src="${imgSrc}" alt="${escapeHtml(w.label)}" />
+        ${emblemHtml(w, "lcars-image-img")}
       </div>
       <div class="lcars-image-base">
         <span style="flex:1.2;background:${color};"></span>
@@ -481,9 +491,8 @@ ${footerHtml}
     }
 
     case 'emblem': {
-      const imgSrc = escapeHtml(w.imageUrl || starfleetEmblemUrl());
       return `    <div class="lcars-emblem" style="${posStyle}border-color:${color};">
-      <img src="${imgSrc}" alt="${escapeHtml(w.label)}" class="lcars-emblem-img" />
+      ${emblemHtml(w, "lcars-emblem-img")}
       <div class="lcars-emblem-copy">
         <div class="lcars-emblem-title" style="color:${color};${typoCss(t, t.label)}">${escapeHtml(w.label)}</div>
         ${w.sublabel ? `<div class="lcars-emblem-sub" style="color:${secColor};${typoCss(t, t.sublabel)}">${escapeHtml(w.sublabel)}</div>` : ''}

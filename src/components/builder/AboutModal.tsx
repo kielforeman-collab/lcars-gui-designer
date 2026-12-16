@@ -99,9 +99,15 @@ export const AboutModal: React.FC<AboutModalProps> = ({ onClose }) => {
           <p className="text-xs text-neutral-400 mt-1.5 leading-relaxed">
             Apache License 2.0. Copyright 2026 Kiel Foreman. Theme colour
             values and component geometry derive from the sources above; the
-            code is original, and no third-party CSS, audio, or image files
-            are bundled — key tones are synthesized and the default emblem is
-            drawn in code.
+            code is original; key tones are synthesized. Emblem artwork:
+            plain/Kelvin delta paths from Emblemudenstjerne.svg and
+            Emblem.svg by Jesperhansen1972 (CC BY-SA 3.0), TNG combadge
+            from Starfleet Combadge TNG.svg by Shisma (CC BY 3.0), TOS
+            patch paths from USS Enterprise Patch = Science.svg by Shisma /
+            Eugenio Hansen (CC BY-SA 4.0), via Wikimedia Commons
+            Category:Starfleet_Delta; Alt-Future and Future Imperfect
+            geometry measured from FanSets pin references. Commons licences
+            cover the fan-art files only.
           </p>
           <p className="text-[11px] text-neutral-500 mt-4 leading-relaxed">
             LCARS and Star Trek are trademarks of CBS Studios Inc. This is an
