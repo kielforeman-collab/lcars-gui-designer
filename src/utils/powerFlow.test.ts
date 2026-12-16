@@ -24,6 +24,7 @@ import {
   truncateText,
 } from './powerFlow';
 import type { PowerFlowNode } from '../types/lcars';
+import { LAYOUT_TEMPLATES } from '../data/templates';
 
 const sampleNodes = (): PowerFlowNode[] => [
   { id: 'solar', label: 'SOLAR', kind: 'solar', value: 4820, unit: 'W', state: 'active', x: 0.16, y: 0.25 },
@@ -227,32 +228,45 @@ describe('presets', () => {
     }
   });
 
-  it('opensolarpi-schematic: battery rack centre, RX-12K right, four strings far right, generator, no grid', () => {
+  it('opensolarpi-schematic: strings+generator left, inverter middle, battery stack right, no grid, no overlaps', () => {
     const nodes = powerFlowPresetNodes('opensolarpi-schematic');
     const edges = powerFlowPresetEdges('opensolarpi-schematic');
     expect(powerFlowReferencesValid(nodes, edges).valid).toBe(true);
-    const rack = nodes.find((n) => n.id === 'battery-rack')!;
+    const stack = nodes.find((n) => n.id === 'battery-stack')!;
     const inverter = nodes.find((n) => n.kind === 'inverter')!;
     const generator = nodes.find((n) => n.kind === 'generator')!;
     const strings = nodes.filter((n) => n.kind === 'solar');
-    expect(rack.kind).toBe('battery');
-    expect(rack.x).toBeGreaterThan(0.35);
-    expect(rack.x).toBeLessThan(0.55);
+    expect(stack.kind).toBe('battery');
+    expect(stack.model).toBe('RX-LFP48100H');
+    expect(stack.x).toBeGreaterThan(0.75);
     expect(inverter.model).toBe('RX-12K');
-    expect(inverter.x).toBeGreaterThan(rack.x);
+    expect(inverter.x).toBeGreaterThan(0.4);
+    expect(inverter.x).toBeLessThan(0.6);
     expect(strings).toHaveLength(4);
-    for (const s of strings) expect(s.x).toBeGreaterThan(inverter.x);
-    expect(generator.x).toBeLessThan(rack.x);
+    for (const str of strings) expect(str.x).toBeLessThan(inverter.x);
+    expect(generator.x).toBeLessThan(inverter.x);
     expect(generator.state).toBe('standby');
-    // Stand-alone off-grid: no grid node at all.
     expect(nodes.some((n) => n.kind === 'grid')).toBe(false);
-    // Every string feeds the inverter; generator feeds the rack.
-    for (const s of strings) {
-      expect(edges.some((e) => e.from === s.id && e.to === inverter.id)).toBe(true);
+    for (const str of strings) {
+      expect(edges.some((e) => e.from === str.id && e.to === inverter.id)).toBe(true);
     }
-    expect(edges.some((e) => e.from === generator.id && e.to === rack.id)).toBe(true);
+    expect(edges.some((e) => e.from === generator.id && e.to === inverter.id)).toBe(true);
+    expect(edges.some((e) => e.from === inverter.id && e.to === stack.id)).toBe(true);
+    // Zero box overlaps at panel and desktop widget sizes (the Dec 15
+    // defect: boxes wider than the column spacing).
+    for (const [w, h] of [[1024, 600], [850, 500], [1280, 700]] as const) {
+      const { nodes: placed } = layoutPowerFlow(w, h, nodes, edges, 22, 12);
+      for (let i = 0; i < placed.length; i++) {
+        for (let j = i + 1; j < placed.length; j++) {
+          const a = placed[i]; const b = placed[j];
+          const overlap =
+            a.x0 < b.x0 + b.boxW && b.x0 < a.x0 + a.boxW &&
+            a.y0 < b.y0 + b.boxH && b.y0 < a.y0 + a.boxH;
+          expect(overlap, `${a.node.id} overlaps ${b.node.id} at ${w}x${h}`).toBe(false);
+        }
+      }
+    }
   });
-
   it('grid-tied keeps the grid as a source on the left', () => {
     const nodes = powerFlowPresetNodes('grid-tied');
     const grid = nodes.find((n) => n.kind === 'grid');
@@ -556,5 +570,40 @@ describe('per-node box heights', () => {
       flowWidthExtra: 2,
     });
     expect(layout.edges[0].width).toBeCloseTo(flowEdgeWidth(4820, 2), 5);
+  });
+});
+
+describe('opensolarpi-schematic template (modular)', () => {
+  it('every element is its own movable widget, arranged left/middle/right, zero overlaps', () => {
+    const t = LAYOUT_TEMPLATES.find((x) => x.id === 'opensolarpi-schematic')!;
+    const widgets = t.document.widgets;
+    const nodes = widgets.filter((w) => w.type === 'power-node');
+    const strings = nodes.filter((w) => w.powerNodeKind === 'solar');
+    const batteries = nodes.filter((w) => w.powerNodeKind === 'battery');
+    const generator = nodes.find((w) => w.powerNodeKind === 'generator')!;
+    const inverter = nodes.find((w) => w.powerNodeKind === 'inverter')!;
+    expect(strings).toHaveLength(4);
+    expect(batteries).toHaveLength(10);
+    for (const b of batteries) {
+      expect(b.powerNodeModel).toBe('RX-LFP48100H');
+      expect(b.powerNodeShowIcon).toBe(true);
+      expect(b.col).toBeGreaterThan(inverter.col);
+    }
+    for (const str of strings) expect(str.col).toBeLessThan(inverter.col);
+    expect(generator.col).toBeLessThan(inverter.col);
+    // No baked single diagram widget; flow lines connect the elements.
+    expect(widgets.some((w) => w.type === 'power-flow')).toBe(false);
+    expect(widgets.filter((w) => w.type === 'flow-line').length).toBeGreaterThanOrEqual(7);
+    // Zero grid-rectangle overlaps (flow lines are overlays, excluded).
+    const boxes = widgets.filter((w) => w.type !== 'flow-line');
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]; const b = boxes[j];
+        const overlap =
+          a.col < b.col + b.colSpan && b.col < a.col + a.colSpan &&
+          a.row < b.row + b.rowSpan && b.row < a.row + a.rowSpan;
+        expect(overlap, `${a.id} overlaps ${b.id}`).toBe(false);
+      }
+    }
   });
 });

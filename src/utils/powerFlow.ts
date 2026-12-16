@@ -223,6 +223,7 @@ export interface PowerNodeContentOptions {
   stringBarCount: number;
   graphRowCount: number;
   showState: boolean;
+  iconHeight?: number;
 }
 
 /**
@@ -239,7 +240,7 @@ export function powerNodeContentHeight(
   opts: PowerNodeContentOptions,
 ): number {
   let height = 24; // header bar
-  if (opts.showIcon) height += POWER_FLOW_INVERTER_ICON_H + 6;
+  if (opts.showIcon) height += (opts.iconHeight ?? POWER_FLOW_INVERTER_ICON_H) + 6;
   height += Math.round(valueSize * 1.15);
   if (opts.showSecondary) height += sublabelSize * 1.5;
   height += opts.specLineCount * sublabelSize * 1.5;
@@ -255,6 +256,9 @@ export function powerNodeContentHeight(
 
 /** Height (px) of the mini inverter pictogram inside an inverter node. */
 export const POWER_FLOW_INVERTER_ICON_H = 30;
+
+/** Height (px) of the RUiXU rack-battery pictogram inside a battery node. */
+export const POWER_FLOW_BATTERY_ICON_H = 44;
 
 /** Height (px) of one per-string bar row inside a solar node. */
 export const POWER_FLOW_STRING_BAR_H = 13;
@@ -310,6 +314,9 @@ export function powerFlowNodeExtraHeight(
       extra += sublabelSize * 1.5 * 2 + 4;
     }
   }
+  if (node.kind === 'battery' && node.model === 'RX-LFP48100H') {
+    extra += POWER_FLOW_BATTERY_ICON_H + 6;
+  }
   if (node.kind === 'solar' && stringBarCount > 0) {
     extra += stringBarCount * POWER_FLOW_STRING_BAR_H + 6;
   }
@@ -323,7 +330,8 @@ export function powerFlowNodeBoxHeight(
   sublabelSize: number,
   stringBarCount: number,
 ): number {
-  const base = Math.round(24 + valueSize * 1.15 + sublabelSize * 2.8 + 16);
+  const secondaryH = node.secondaryValue != null ? sublabelSize * 1.5 : 0;
+  const base = Math.round(24 + valueSize * 1.15 + secondaryH + sublabelSize * 1.3 + 16);
   return base + powerFlowNodeExtraHeight(node, sublabelSize, stringBarCount);
 }
 
@@ -937,32 +945,32 @@ const PRESETS: Record<
       { from: 'inverter', to: 'grid', label: 'AC', animated: true },
     ],
   },
-  // OpenSolarPi schematic (Dec 15, 2026): Kiel's actual rig laid out as a
-  // schematic instead of the generic source→inverter→load diagram. The
-  // battery rack (10 × RX-LFP48100, 51.2 kWh) sits in the centre, the
-  // RX-12K inverter row to its right, the four solar strings stacked far
-  // right feeding the inverter, and the generator on the left under the
-  // home load. Stand-alone off-grid: no grid node. String values split
-  // the 4.82 kW array demo total across the four strings.
+  // OpenSolarPi schematic (Dec 15, 2026, corrected same day per Kiel):
+  // four solar strings and the generator on the LEFT, RX-12K inverter
+  // in the MIDDLE, battery stack (10 × RX-LFP48100H, 51.2 kWh) on the
+  // RIGHT, home load above the inverter. Stand-alone off-grid: no grid
+  // node. Column centres are 0.37 apart (box width caps at 0.27 of the
+  // widget) and left-column rows 0.20 apart, so boxes never overlap —
+  // pinned by the arrangement test.
   'opensolarpi-schematic': {
     nodes: [
-      { id: 'home', label: 'HOME LOAD', kind: 'load', value: 1240, unit: 'W', secondaryValue: 9.7, secondaryUnit: 'kWh today', state: 'active', x: 0.12, y: 0.24 },
-      { id: 'generator', label: 'GENERATOR', sublabel: 'BACKUP', kind: 'generator', value: 0, unit: 'W', secondaryValue: 0, secondaryUnit: 'kWh today', state: 'standby', x: 0.12, y: 0.76 },
-      { id: 'battery-rack', label: 'BATTERY RACK', sublabel: '10 × RX-LFP48100 · 51.2 kWh', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', x: 0.38, y: 0.5 },
-      { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', model: 'RX-12K', x: 0.63, y: 0.5 },
-      { id: 'string-1', label: 'STRING 1', kind: 'solar', value: 1240, unit: 'W', state: 'active', x: 0.88, y: 0.11 },
-      { id: 'string-2', label: 'STRING 2', kind: 'solar', value: 1210, unit: 'W', state: 'active', x: 0.88, y: 0.37 },
-      { id: 'string-3', label: 'STRING 3', kind: 'solar', value: 1190, unit: 'W', state: 'active', x: 0.88, y: 0.63 },
-      { id: 'string-4', label: 'STRING 4', kind: 'solar', value: 1180, unit: 'W', state: 'active', x: 0.88, y: 0.89 },
+      { id: 'string-1', label: 'STRING 1', kind: 'solar', value: 1240, unit: 'W', state: 'active', x: 0.13, y: 0.08 },
+      { id: 'string-2', label: 'STRING 2', kind: 'solar', value: 1210, unit: 'W', state: 'active', x: 0.13, y: 0.28 },
+      { id: 'string-3', label: 'STRING 3', kind: 'solar', value: 1190, unit: 'W', state: 'active', x: 0.13, y: 0.48 },
+      { id: 'string-4', label: 'STRING 4', kind: 'solar', value: 1180, unit: 'W', state: 'active', x: 0.13, y: 0.68 },
+      { id: 'generator', label: 'GENERATOR', sublabel: 'BACKUP', kind: 'generator', value: 0, unit: 'W', secondaryValue: 0, secondaryUnit: 'kWh today', state: 'standby', x: 0.13, y: 0.88 },
+      { id: 'home', label: 'HOME LOAD', kind: 'load', value: 1240, unit: 'W', secondaryValue: 9.7, secondaryUnit: 'kWh today', state: 'active', x: 0.5, y: 0.14 },
+      { id: 'inverter', label: 'INVERTER', sublabel: 'RX-12K', kind: 'inverter', value: 3580, unit: 'W', secondaryValue: 21.6, secondaryUnit: 'kWh today', state: 'active', model: 'RX-12K', x: 0.5, y: 0.55 },
+      { id: 'battery-stack', label: 'BATTERY STACK', sublabel: '10 × RX-LFP48100H · 51.2 kWh', kind: 'battery', value: 1200, unit: 'W', secondaryValue: 84, secondaryUnit: '% SoC', state: 'active', model: 'RX-LFP48100H', x: 0.87, y: 0.5 },
     ],
     edges: [
       { from: 'string-1', to: 'inverter', label: 'DC', animated: true },
       { from: 'string-2', to: 'inverter', label: 'DC', animated: true },
       { from: 'string-3', to: 'inverter', label: 'DC', animated: true },
       { from: 'string-4', to: 'inverter', label: 'DC', animated: true },
-      { from: 'inverter', to: 'battery-rack', label: 'DC', animated: true },
-      { from: 'battery-rack', to: 'home', label: 'AC', animated: true },
-      { from: 'generator', to: 'battery-rack', label: 'AC', animated: false },
+      { from: 'generator', to: 'inverter', label: 'AC', animated: false },
+      { from: 'inverter', to: 'battery-stack', label: 'DC', animated: true },
+      { from: 'inverter', to: 'home', label: 'AC', animated: true },
     ],
   },
 };
