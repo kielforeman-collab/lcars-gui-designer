@@ -29,6 +29,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { CanvasStage } from './components/builder/CanvasStage';
+import { applyInverterModel } from './utils/powerFlow';
 import { InspectorSidebar } from './components/builder/InspectorSidebar';
 import { PaletteSidebar } from './components/builder/PaletteSidebar';
 
@@ -326,6 +327,20 @@ export default function App() {
   const handleUpdateWidget = useCallback(
     (id: string, patch: Partial<LcarsWidget>, recordHistory = true) => {
       updateDoc((prev) => {
+        const target = prev.widgets.find((w) => w.id === id);
+        // Inverter model switch: resize connected solar strings to
+        // the model's MPPT count in the same history entry.
+        if (
+          target?.type === 'power-node' &&
+          target.powerNodeKind === 'inverter' &&
+          patch.powerNodeModel != null &&
+          patch.powerNodeModel !== target.powerNodeModel
+        ) {
+          return {
+            ...prev,
+            widgets: applyInverterModel(prev.widgets, id, patch.powerNodeModel),
+          };
+        }
         const nextWidgets = prev.widgets.map((w) => {
           if (w.id !== id) return w;
           const merged = { ...w, ...patch };

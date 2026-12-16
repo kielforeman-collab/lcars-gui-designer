@@ -488,6 +488,13 @@ export interface LcarsWidget {
   // else its own colour). `animated` is the shared master switch.
   flowLineFrom?: string;
   flowLineTo?: string;
+  /** Free (disconnected) end positions in fractional grid units
+   *  (col/row space, e.g. {x: 4.5, y: 9.25}). Set when an end is
+   *  dragged off its node and dropped on empty canvas; the line stays
+   *  visible and clickable there until the end is dragged onto a
+   *  node (AutoConnect) or re-picked in the Inspector. */
+  flowLineFromFree?: { x: number; y: number };
+  flowLineToFree?: { x: number; y: number };
   flowLineFromFace?: FlowLineFace;
   flowLineToFace?: FlowLineFace;
   flowLineWidthExtra?: number; // extra px on top of the derived width

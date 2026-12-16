@@ -27,70 +27,158 @@ import { DemoBadge, liveValueFor, textStyle, useElementSize } from "./shared";
 
 
 /**
- * RUiXU RX-LFP48100H pictogram, drawn from the real unit: light-grey
- * 19-inch 3U server-rack chassis, red positive terminals on the left,
- * black negative on the right, centre CAN/RS485 comm ports with DIP
- * switches, LED state-of-charge gauge, on/off switch (no display on
- * the real unit), side lifting handles and rack ears with screws.
- * Gradients/shading keep it reading as hardware, not a flat glyph.
+ * RUiXU RX-LFP48100H front panel, redrawn as original artwork from
+ * manufacturer reference imagery of the real unit (photo itself not
+ * embedded): pale-grey 3U rack chassis, tube handles outboard of the
+ * rack ears, two red positive terminals stacked vertically on the
+ * left (positive over positive), two black negative terminals stacked
+ * vertically on the right (negative over negative), ground stud below
+ * the positives, large RUiXU wordmark with red dot on the i, model
+ * line beneath, and the bottom-centre cluster — dry-contact block,
+ * RST / M-S indicators, stacked CAN up/down RJ45s, red ADD DIP bank,
+ * RUN/ALM/SOC LEDs — with the ON/OFF rocker below the negatives.
  */
 export const RuixuBatteryIcon: React.FC<{ uid: string; width?: number }> = ({ uid, width = 190 }) => {
   const h = Math.round(width * 0.24);
   const g = (n: string) => `${n}-${uid}`;
+  const terminal = (cx: number, cy: number, kind: 'red' | 'blk') => (
+    <g key={`${kind}-${cy}`}>
+      <rect x={cx - 8} y={cy - 6.5} width="16" height="13" rx="2" fill={kind === 'red' ? '#c1271a' : '#1c1e21'} stroke={kind === 'red' ? '#6d0d05' : '#000'} strokeWidth="0.7" />
+      {[[-6, -4.5], [6, -4.5], [-6, 4.5], [6, 4.5]].map(([dx, dy]) => (
+        <circle key={`${dx}-${dy}`} cx={cx + dx} cy={cy + dy} r="1.1" fill="#c9ccd0" stroke="#55585f" strokeWidth="0.4" />
+      ))}
+      <circle cx={cx} cy={cy} r="5" fill={`url(#${g(kind)})`} stroke={kind === 'red' ? '#5d0a05' : '#000'} strokeWidth="0.8" />
+      <circle cx={cx} cy={cy} r="2.3" fill={kind === 'red' ? '#7d0f08' : '#050607'} stroke={kind === 'red' ? '#e05244' : '#4a4d53'} strokeWidth="0.7" />
+      <ellipse cx={cx - 1.8} cy={cy - 2} rx="1.6" ry="1" fill="#fff" opacity="0.55" />
+    </g>
+  );
   return (
-    <svg width={width} height={h} viewBox="0 0 200 48" role="img" aria-label="RUiXU RX-LFP48100H battery" className="shrink-0">
+    <svg width={width} height={h} viewBox="0 0 200 48" role="img" aria-label="RUiXU RX-LFP48100H battery front panel" className="shrink-0">
       <defs>
-        <linearGradient id={g('case')} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#e8eaec" /><stop offset="18%" stopColor="#c9ccd0" />
-          <stop offset="55%" stopColor="#a9adb3" /><stop offset="85%" stopColor="#8b8f96" />
-          <stop offset="100%" stopColor="#6f737a" />
-        </linearGradient>
         <linearGradient id={g('face')} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#f2f3f4" /><stop offset="45%" stopColor="#d4d7da" />
-          <stop offset="100%" stopColor="#9ea3a9" />
+          <stop offset="0%" stopColor="#eef0f1" /><stop offset="55%" stopColor="#dde0e2" />
+          <stop offset="100%" stopColor="#c2c6ca" />
         </linearGradient>
-        <radialGradient id={g('red')} cx="0.35" cy="0.3" r="0.9">
-          <stop offset="0%" stopColor="#ff8a7a" /><stop offset="45%" stopColor="#d92c1e" /><stop offset="100%" stopColor="#7d0f08" />
+        <radialGradient id={g('red')} cx="0.35" cy="0.3" r="0.95">
+          <stop offset="0%" stopColor="#ff9a8a" /><stop offset="45%" stopColor="#d92c1e" /><stop offset="100%" stopColor="#7d0f08" />
         </radialGradient>
-        <radialGradient id={g('blk')} cx="0.35" cy="0.3" r="0.9">
-          <stop offset="0%" stopColor="#6a6e75" /><stop offset="45%" stopColor="#26282c" /><stop offset="100%" stopColor="#050607" />
+        <radialGradient id={g('blk')} cx="0.35" cy="0.3" r="0.95">
+          <stop offset="0%" stopColor="#777c84" /><stop offset="45%" stopColor="#2b2e33" /><stop offset="100%" stopColor="#050607" />
         </radialGradient>
-        <linearGradient id={g('metal')} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#d7dade" /><stop offset="50%" stopColor="#8f939a" /><stop offset="100%" stopColor="#5c6067" />
+        <linearGradient id={g('tube')} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#5c6067" /><stop offset="45%" stopColor="#d7dade" /><stop offset="100%" stopColor="#6f737a" />
         </linearGradient>
       </defs>
-      {/* rack ears + handles */}
-      <rect x="1" y="6" width="9" height="36" rx="1.5" fill={`url(#${g('metal')})`} stroke="#45484e" strokeWidth="0.7" />
-      <rect x="190" y="6" width="9" height="36" rx="1.5" fill={`url(#${g('metal')})`} stroke="#45484e" strokeWidth="0.7" />
-      {[11, 37].map((y) => (<g key={y} fill="#3c3f45"><circle cx="5.5" cy={y} r="1.7" /><circle cx="194.5" cy={y} r="1.7" /></g>))}
-      {/* chassis */}
-      <rect x="10" y="3" width="180" height="42" rx="2.5" fill={`url(#${g('case')})`} stroke="#4a4d53" strokeWidth="0.9" />
-      <rect x="13" y="6" width="174" height="36" rx="1.5" fill={`url(#${g('face')})`} stroke="#7c8087" strokeWidth="0.5" />
-      <rect x="13" y="6" width="174" height="3" fill="#ffffff" opacity="0.45" />
-      {/* side lifting handles */}
-      <rect x="15" y="15" width="4" height="18" rx="2" fill="none" stroke="#55585f" strokeWidth="1.6" />
-      <rect x="181" y="15" width="4" height="18" rx="2" fill="none" stroke="#55585f" strokeWidth="1.6" />
-      {/* red positive terminals, left */}
-      {[30, 44].map((cx) => (<g key={cx}><circle cx={cx} cy="19" r="6" fill={`url(#${g('red')})`} stroke="#5d0a05" strokeWidth="0.8" /><circle cx={cx} cy="19" r="2.4" fill="#f4c542" stroke="#8a6a14" strokeWidth="0.6" /><circle cx={cx} cy="19" r="1" fill="#5d4a0a" /></g>))}
-      <text x="37" y="34" textAnchor="middle" fontSize="6.5" fontWeight="700" fill="#b01a10" fontFamily="Arial, sans-serif">+ POS</text>
-      {/* brand + model */}
-      <text x="100" y="16" textAnchor="middle" fontSize="10.5" fontWeight="800" letterSpacing="1.5" fill="#23262b" fontFamily="Arial, sans-serif">RUiXU</text>
-      <text x="100" y="24.5" textAnchor="middle" fontSize="5.6" letterSpacing="0.6" fill="#3c4046" fontFamily="Arial, sans-serif">RX-LFP48100H · 51.2V 100Ah</text>
-      {/* centre comm panel: CAN / RS485 / DIP / switch / LED gauge */}
-      <rect x="66" y="28" width="68" height="12" rx="1.5" fill="#2b2e33" stroke="#14161a" strokeWidth="0.7" />
-      <rect x="69" y="31" width="9" height="6" rx="0.8" fill="#0c0d0f" stroke="#565b63" strokeWidth="0.5" />
-      <rect x="80" y="31" width="9" height="6" rx="0.8" fill="#0c0d0f" stroke="#565b63" strokeWidth="0.5" />
-      {[93, 96.5, 100, 103.5].map((x, i) => (<rect key={x} x={x} y={i % 2 ? 31.5 : 34} width="2.4" height="3" fill="#e8eaec" />))}
-      <rect x="108" y="30.5" width="6" height="7" rx="1" fill="#14161a" stroke="#565b63" strokeWidth="0.5" />
-      <rect x="109.2" y="31.2" width="3.6" height="2.6" rx="0.6" fill="#37d67a" />
-      {[118, 122, 126, 130].map((x, i) => (<circle key={x} cx={x} cy="34" r="1.5" fill={i < 3 ? '#37d67a' : '#3a3e44'} stroke="#14161a" strokeWidth="0.4" />))}
-      {/* black negative terminals, right */}
-      {[156, 170].map((cx) => (<g key={cx}><circle cx={cx} cy="19" r="6" fill={`url(#${g('blk')})`} stroke="#000" strokeWidth="0.8" /><circle cx={cx} cy="19" r="2.4" fill="#c8ccd1" stroke="#6a6e75" strokeWidth="0.6" /><circle cx={cx} cy="19" r="1" fill="#33363c" /></g>))}
-      <text x="163" y="34" textAnchor="middle" fontSize="6.5" fontWeight="700" fill="#23262b" fontFamily="Arial, sans-serif">− NEG</text>
-      {/* vent slots + bottom shadow */}
-      {[52, 56, 60].map((x) => (<line key={x} x1={x} y1="30" x2={x} y2="39" stroke="#7c8087" strokeWidth="1.4" opacity="0.7" />))}
-      {[140, 144, 148].map((x) => (<line key={x} x1={x} y1="30" x2={x} y2="39" stroke="#7c8087" strokeWidth="1.4" opacity="0.7" />))}
-      <rect x="13" y="40" width="174" height="2" fill="#000" opacity="0.18" />
+      {/* tube handles outboard of the rack ears */}
+      <path d="M12 10 H5 a3 3 0 0 0 -3 3 v22 a3 3 0 0 0 3 3 h7" fill="none" stroke={`url(#${g('tube')})`} strokeWidth="2.6" />
+      <path d="M188 10 h7 a3 3 0 0 1 3 3 v22 a3 3 0 0 1 -3 3 h-7" fill="none" stroke={`url(#${g('tube')})`} strokeWidth="2.6" />
+      {/* rack ears */}
+      <rect x="10" y="4" width="7" height="40" fill="#cfd3d7" stroke="#7c8087" strokeWidth="0.6" />
+      <rect x="183" y="4" width="7" height="40" fill="#cfd3d7" stroke="#7c8087" strokeWidth="0.6" />
+      {[10, 38].map((y) => (<g key={y} fill="#8b8f96" stroke="#55585f" strokeWidth="0.4"><circle cx="13.5" cy={y} r="1.6" /><circle cx="186.5" cy={y} r="1.6" /></g>))}
+      {/* chassis front face */}
+      <rect x="17" y="3" width="166" height="42" fill={`url(#${g('face')})`} stroke="#7c8087" strokeWidth="0.8" />
+      <rect x="17" y="3" width="166" height="2.5" fill="#fff" opacity="0.6" />
+      <rect x="17" y="42.5" width="166" height="2.5" fill="#000" opacity="0.14" />
+      {/* two red positives stacked vertically, left; ground below */}
+      {terminal(28, 13, 'red')}
+      {terminal(28, 27.5, 'red')}
+      <text x="38.5" y="16.5" fontSize="8" fontWeight="700" fill="#23262b" fontFamily="Arial, sans-serif">+</text>
+      <text x="38.5" y="31" fontSize="8" fontWeight="700" fill="#23262b" fontFamily="Arial, sans-serif">+</text>
+      <g stroke="#3c4046" strokeWidth="0.8" fill="none">
+        <circle cx="28" cy="39.5" r="2.6" /><path d="M28 37.8 v2.4 M25.9 40.2 h4.2 M26.6 41.4 h2.8" />
+      </g>
+      {/* wordmark + model + contact line */}
+      <text x="45" y="21" fontSize="16.5" fontWeight="800" letterSpacing="0.4" fill="#1d1f23" fontFamily="Arial, sans-serif">RUiXU</text>
+      <rect x="71.5" y="7.2" width="3.4" height="3.4" fill="#d92c1e" />
+      <text x="45" y="29.5" fontSize="5.9" fontWeight="600" letterSpacing="0.2" fill="#23262b" fontFamily="Arial, sans-serif">RX-LFP48100-H 51.2V100AH</text>
+      <text x="45" y="35" fontSize="3.3" fill="#4a4d53" fontFamily="Arial, sans-serif">www.ruixubattery.com | sales@ruixubattery.com</text>
+      {/* bottom-centre cluster: dry contact, RST, M/S */}
+      <rect x="76" y="38.5" width="13" height="4.6" rx="0.8" fill="#23262b" />
+      {[78, 80.8, 83.6, 86.4].map((x) => (<rect key={x} x={x} y="39.6" width="1.7" height="2.4" fill="#9ea3a9" />))}
+      <circle cx="93.5" cy="40.8" r="1.15" fill="#3c4046" />
+      <circle cx="99" cy="40.8" r="1.15" fill="#37d67a" stroke="#1d7a44" strokeWidth="0.4" />
+      {/* stacked CAN up / down RJ45s */}
+      {[29.5, 37].map((y) => (
+        <g key={y}>
+          <rect x="105" y={y} width="8" height="6.6" rx="0.7" fill="#14161a" stroke="#565b63" strokeWidth="0.5" />
+          <rect x="106.4" y={y + 1} width="5.2" height="3.4" fill="#2e3238" />
+          {[107, 108.6, 110.2].map((x) => (<line key={x} x1={x} y1={y + 1} x2={x} y2={y + 2.6} stroke="#c9a227" strokeWidth="0.55" />))}
+        </g>
+      ))}
+      {/* red ADD DIP bank */}
+      <rect x="117" y="38.3" width="12" height="5" rx="0.8" fill="#c1271a" stroke="#6d0d05" strokeWidth="0.5" />
+      {[118.4, 120.6, 122.8, 125, 127.2].map((x, i) => (<rect key={x} x={x} y={i % 2 ? 40.6 : 39.1} width="1.5" height="2" fill="#f2f3f4" />))}
+      {/* RUN / ALM / SOC LEDs */}
+      <circle cx="133" cy="40.8" r="1.2" fill="#37d67a" stroke="#1d7a44" strokeWidth="0.4" />
+      <circle cx="137.5" cy="40.8" r="1.2" fill="#8b8f96" stroke="#55585f" strokeWidth="0.4" />
+      {[143, 146.6, 150.2, 153.8].map((x) => (<circle key={x} cx={x} cy="40.8" r="1.2" fill="#37d67a" stroke="#1d7a44" strokeWidth="0.4" />))}
+      {/* two black negatives stacked vertically, right */}
+      {terminal(172, 13, 'blk')}
+      {terminal(172, 27.5, 'blk')}
+      <text x="158.5" y="16.5" fontSize="8" fontWeight="700" fill="#23262b" fontFamily="Arial, sans-serif">−</text>
+      <text x="158.5" y="31" fontSize="8" fontWeight="700" fill="#23262b" fontFamily="Arial, sans-serif">−</text>
+      {/* ON/OFF rocker below the negatives */}
+      <rect x="165" y="36.5" width="14" height="7" rx="1" fill="#14161a" stroke="#000" strokeWidth="0.6" />
+      <rect x="166" y="37.5" width="5.5" height="5" rx="0.7" fill="#2e3238" />
+      <text x="168.7" y="41.6" textAnchor="middle" fontSize="3.6" fill="#e8eaec" fontFamily="Arial, sans-serif">−</text>
+      <circle cx="175.2" cy="40" r="1.25" fill="none" stroke="#e8eaec" strokeWidth="0.6" />
+    </svg>
+  );
+};
+
+
+/**
+ * Isometric solar panel: a tilted panel drawn in axonometric
+ * projection — parallelogram cell field with a cell grid, aluminium
+ * frame, junction box and mounting legs — so a solar string reads as
+ * hardware, not a plain box.
+ */
+export const SolarPanelIcon: React.FC<{ uid: string; width?: number }> = ({ uid, width = 120 }) => {
+  const h = Math.round(width * 0.52);
+  const g = (n: string) => `${n}-${uid}`;
+  // Panel corners (tilted plane): back-left, back-right, front-right, front-left.
+  const A = [34, 6], B = [104, 6], C = [88, 40], D = [18, 40];
+  const lerp = (p: number[], q: number[], t: number) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  const cols = 6, rows = 3;
+  const grid: React.ReactNode[] = [];
+  for (let i = 1; i < cols; i += 1) {
+    const t = i / cols;
+    const p1 = lerp(A, B, t), p2 = lerp(D, C, t);
+    grid.push(<line key={`c${i}`} x1={p1[0]} y1={p1[1]} x2={p2[0]} y2={p2[1]} stroke="#9fc4e8" strokeWidth="0.9" opacity="0.85" />);
+  }
+  for (let i = 1; i < rows; i += 1) {
+    const t = i / rows;
+    const p1 = lerp(A, D, t), p2 = lerp(B, C, t);
+    grid.push(<line key={`r${i}`} x1={p1[0]} y1={p1[1]} x2={p2[0]} y2={p2[1]} stroke="#9fc4e8" strokeWidth="0.9" opacity="0.85" />);
+  }
+  const pts = (arr: number[][]) => arr.map((p) => p.join(',')).join(' ');
+  return (
+    <svg width={width} height={h} viewBox="0 0 120 62" role="img" aria-label="Solar panel" className="shrink-0">
+      <defs>
+        <linearGradient id={g('cells')} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#2e6db4" /><stop offset="45%" stopColor="#17457e" />
+          <stop offset="100%" stopColor="#0b2a52" />
+        </linearGradient>
+        <linearGradient id={g('frame')} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#e8eaec" /><stop offset="100%" stopColor="#8b8f96" />
+        </linearGradient>
+      </defs>
+      {/* mounting legs + ground shadow */}
+      <ellipse cx="61" cy="57" rx="42" ry="3.4" fill="#000" opacity="0.35" />
+      <path d="M34 38 L28 56 M88 38 L94 56" stroke="#6f737a" strokeWidth="3" strokeLinecap="round" />
+      <path d="M28 56 H94" stroke="#55585f" strokeWidth="2.4" strokeLinecap="round" />
+      {/* panel thickness (front edge) */}
+      <polygon points={pts([D, C, [88, 44], [18, 44]])} fill="#3c4046" />
+      {/* frame then cell field */}
+      <polygon points={pts([A, B, C, D])} fill={`url(#${g('frame')})`} stroke="#45484e" strokeWidth="1" />
+      <polygon points={pts([[37, 8.5], [101, 8.5], [86.5, 37.5], [21.5, 37.5]])} fill={`url(#${g('cells')})`} />
+      {grid}
+      {/* glass glint */}
+      <polygon points={pts([[52, 8.5], [72, 8.5], [52, 37.5], [38, 37.5]])} fill="#fff" opacity="0.13" />
+      {/* junction box + cable */}
+      <rect x="56" y="41" width="12" height="5" rx="1" fill="#23262b" stroke="#45484e" strokeWidth="0.6" />
+      <path d="M68 43.5 q10 2 12 9" fill="none" stroke="#23262b" strokeWidth="1.8" />
     </svg>
   );
 };
@@ -306,7 +394,7 @@ export const PowerFlowWidget: React.FC<{
             const specLines = spec ? inverterSpecLines(spec) : [];
             // Cursor down the node body: icon row, then the value.
             const isBattery = node.kind === 'battery' && node.model === 'RX-LFP48100H';
-            const contentY = y0 + headerH + (isInverter ? POWER_FLOW_INVERTER_ICON_H + 6 : isBattery ? POWER_FLOW_BATTERY_ICON_H + 6 : 0);
+            const contentY = y0 + headerH + (isInverter ? POWER_FLOW_INVERTER_ICON_H + 6 : isBattery ? POWER_FLOW_BATTERY_ICON_H + 6 : node.kind === 'solar' ? 40 : 0);
             const valueY = contentY + typo.value * 0.95;
             const secondary = formatSecondary(node.secondaryValue, node.secondaryUnit);
             const afterValueY = valueY + typo.sublabel * 1.5;
@@ -387,6 +475,11 @@ export const PowerFlowWidget: React.FC<{
                 {isBattery && (
                   <g transform={`translate(${x0 + nodeW / 2 - Math.min(nodeW - 16, 190) / 2}, ${y0 + headerH + 3})`}>
                     <RuixuBatteryIcon uid={`${widget.id}-${node.id}`} width={Math.min(nodeW - 16, 190)} />
+                  </g>
+                )}
+                {node.kind === 'solar' && (
+                  <g transform={`translate(${x0 + nodeW / 2 - 36}, ${y0 + headerH + 1})`}>
+                    <SolarPanelIcon uid={`${widget.id}-${node.id}`} width={72} />
                   </g>
                 )}
                 <text
@@ -580,7 +673,8 @@ export const PowerNodeWidget: React.FC<{
   const fault = state === 'fault';
   const border = fault ? resolveColor(theme, 'alert') : primary;
 
-  const showIcon = widget.powerNodeShowIcon !== false && (widget.powerNodeRole === 'converter' || widget.powerNodeKind === 'battery');
+  const showIcon = widget.powerNodeShowIcon !== false && (widget.powerNodeRole === 'converter' || widget.powerNodeKind === 'battery' || widget.powerNodeKind === 'solar');
+  const isSolarNode = widget.powerNodeKind === 'solar';
   const isBatteryNode = widget.powerNodeKind === 'battery' && widget.powerNodeModel === 'RX-LFP48100H';
   const specLines = powerNodeSpecLines(widget);
   const secondary = formatSecondary(secondaryValue, secondaryUnit);
@@ -617,7 +711,7 @@ export const PowerNodeWidget: React.FC<{
   const showState = widget.powerNodeShowState !== false;
   const contentH = powerNodeContentHeight(typo.value, typo.sublabel, {
     showIcon,
-    iconHeight: isBatteryNode ? POWER_FLOW_BATTERY_ICON_H : undefined,
+    iconHeight: isBatteryNode ? POWER_FLOW_BATTERY_ICON_H : isSolarNode ? 52 : undefined,
     showSecondary,
     specLineCount: specLines.length,
     stringBarCount: visibleStrings.length,
@@ -724,7 +818,12 @@ export const PowerNodeWidget: React.FC<{
                   <RuixuBatteryIcon uid={widget.id} width={Math.max(120, Math.min(width - 20, 230))} />
                 </div>
               )}
-              {showIcon && !isBatteryNode && (
+              {showIcon && isSolarNode && (
+                <div className="mb-1.5 max-w-full overflow-hidden">
+                  <SolarPanelIcon uid={widget.id} width={Math.max(72, Math.min(width - 40, 130))} />
+                </div>
+              )}
+              {showIcon && !isBatteryNode && !isSolarNode && (
                 <svg
                   width="44"
                   height="30"

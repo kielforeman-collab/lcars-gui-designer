@@ -11,6 +11,8 @@ import type {
 import { DEMO_SNAPSHOT, getPathValue } from "../../../utils/bindings";
 import {
   FLOW_LINE_FACES,
+  INVERTER_MODEL_CHOICES,
+  inverterSpecForModel,
   POWER_FLOW_KIND_LABELS,
   POWER_FLOW_NODE_STATES,
   POWER_FLOW_PRESETS,
@@ -517,17 +519,25 @@ export const PowerNodeSection: React.FC<{
 
       <label className="block">
         <span className="block text-[11px] text-neutral-400 mb-1">Inverter model</span>
-        <input
-          type="text"
-          value={w.powerNodeModel ?? ''}
-          onChange={(e) => update({ powerNodeModel: e.target.value }, false)}
-          placeholder="RX-12K"
+        <select
+          value={INVERTER_MODEL_CHOICES.includes(w.powerNodeModel as never) ? w.powerNodeModel : ''}
+          onChange={(e) => update({ powerNodeModel: e.target.value })}
           className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
-        />
+        >
+          <option value="" disabled>
+            {w.powerNodeModel ? w.powerNodeModel : 'Select model'}
+          </option>
+          {INVERTER_MODEL_CHOICES.map((m) => (
+            <option key={m} value={m}>
+              {m} — {inverterSpecForModel(m)?.mppts} MPPT
+            </option>
+          ))}
+        </select>
       </label>
       <p className="text-[11px] text-neutral-500 leading-relaxed -mt-1">
-        Known models (RX-12K) show their nameplate spec lines. Unknown
-        models get no spec lines — specs are never invented.
+        Switching model resizes the connected solar strings to its MPPT
+        count (RX-12K 4, Sunon 12 / EG4 12000XP 2) and shows its
+        nameplate spec lines. Specs are never invented.
       </p>
 
       <label className="block">
