@@ -656,16 +656,24 @@ export const PowerNodeWidget: React.FC<{
             className="w-full h-full flex flex-col rounded-[10px] overflow-hidden relative"
             style={{ backgroundColor: '#0a0b0d', border: `2px solid ${border}`, opacity: state === 'idle' ? 0.7 : 1 }}
           >
-            <div className="flex-1 flex items-center justify-center relative min-h-0">
+            <div className="flex-1 flex items-stretch relative min-h-0 px-4 py-0.5">
               <div className="absolute left-2 top-1 bottom-1 w-[5px] rounded" style={{ background: 'linear-gradient(90deg,#7d0f08,#d92c1e,#ff8a7a)' }} />
               <div className="absolute right-2 top-1 bottom-1 w-[5px] rounded" style={{ background: 'linear-gradient(90deg,#050607,#26282c,#6a6e75)' }} />
-              <span className="absolute left-3 top-0.5 font-lcars font-bold truncate" style={{ color: border, ...textStyle(Math.min(typo.label, 12), typo) }}>
-                {widget.label}
-              </span>
-              <span className="absolute right-3 top-0.5 font-lcars font-bold tabular-nums" style={{ color: border, ...textStyle(Math.min(typo.label, 12), typo) }}>
-                {valueText}{secondary ? ` · ${secondary}` : ''}
-              </span>
-              <RuixuBatteryIcon uid={widget.id} width={Math.max(130, Math.min(width - 44, (height - 8) * 4.1))} />
+              {/* Label/value get their own column beside the
+                  pictogram — never absolutely positioned over it, so
+                  they cannot overlap the unit at any box size, and
+                  the unit keeps the full row height. */}
+              <div className="flex flex-col justify-center gap-1 shrink-0 w-[92px] leading-none">
+                <span className="font-lcars font-bold truncate" style={{ color: border, ...textStyle(Math.min(typo.label, 12), typo) }}>
+                  {widget.label}
+                </span>
+                <span className="font-lcars font-bold tabular-nums truncate" style={{ color: border, ...textStyle(Math.min(typo.label, 12), typo) }}>
+                  {valueText}{secondary ? ` · ${secondary}` : ''}
+                </span>
+              </div>
+              <div className="flex-1 flex items-center justify-center min-w-0">
+                <RuixuBatteryIcon uid={widget.id} width={Math.max(90, Math.min(width - 140, (height - 8) * 4.1))} />
+              </div>
             </div>
           </div>
         )}
