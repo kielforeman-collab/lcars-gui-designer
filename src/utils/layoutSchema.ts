@@ -398,6 +398,7 @@ const widgetSchema = z.object({
   cascadeBullets: z.boolean().optional(),
   bodyText: z.string().optional(),
   imageUrl: z.string().optional(),
+  emblemVariant: z.enum(['seal','plain','tng','alt-future','future-imperfect','kelvin','tos']).optional(),
 
   // Power-flow schematic (Phase 3, §3.1)
   powerFlowPreset: powerFlowPresetSchema.optional(),

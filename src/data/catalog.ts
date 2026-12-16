@@ -760,6 +760,7 @@ export const WIDGET_CATALOG: PaletteCatalogItem[] = [
       color: 'info',
       secondaryColor: 'primary',
       imageUrl: starfleetEmblemUrl(),
+      emblemVariant: 'seal',
     }),
   },
   {

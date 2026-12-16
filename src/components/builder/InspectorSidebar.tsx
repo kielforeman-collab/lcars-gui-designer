@@ -57,12 +57,13 @@ import {
   type DistributeAxis,
 } from "../../utils/grid";
 import { PanelPinButton } from "./PanelPinButton";
+import { EMBLEM_VARIANTS } from "../../utils/emblemArt";
+import { EmblemView } from "../lcars/emblems";
 import {
   CAP_STYLES,
   ColorPickerRow,
   SCHEMATIC_PRESETS,
   SOUND_PRESETS,
-  STARFLEET_EMBLEM_URL,
 } from "./inspector/shared";
 import {
   BindingSection,
@@ -797,23 +798,30 @@ export const InspectorSidebar: React.FC<InspectorSidebarProps> = ({
 
           {(w.type === 'image-frame' || w.type === 'emblem') && (
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[11px] font-medium text-neutral-400">Image Asset URL</label>
-                <button
-                  type="button"
-                  onClick={() => update({ imageUrl: STARFLEET_EMBLEM_URL })}
-                  className="text-[10px] text-[#FF9900] hover:underline"
-                >
-                  Starfleet Emblem
-                </button>
+              <label className="block text-[11px] font-medium text-neutral-400 mb-1">Emblem</label>
+              <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Emblem variant">
+                {EMBLEM_VARIANTS.map((v) => (
+                  <button key={v.id} type="button" role="radio" aria-checked={w.emblemVariant === v.id}
+                    title={`${v.name} — ${v.attribution}`}
+                    onClick={() => update({ emblemVariant: v.id })}
+                    className={`flex flex-col items-center gap-1 rounded-md border p-1.5 ${w.emblemVariant === v.id ? 'border-[#FF9900] bg-[#232838]' : 'border-[#252A36] bg-[#0A0C10] hover:border-neutral-500'}`}>
+                    <EmblemView variant={v.id} className="h-10 w-auto max-w-full object-contain" />
+                    <span className="text-[9px] leading-tight text-neutral-300 text-center">{v.name}</span>
+                  </button>
+                ))}
               </div>
-              <input
-                type="text"
-                value={w.imageUrl ?? STARFLEET_EMBLEM_URL}
-                onChange={(e) => update({ imageUrl: e.target.value }, false)}
-                placeholder={STARFLEET_EMBLEM_URL}
-                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs font-code text-neutral-100 focus:outline-none focus:border-[#FF9900]"
-              />
+              <p className="text-[10px] text-neutral-500 mt-1">
+                {EMBLEM_VARIANTS.find((v) => v.id === w.emblemVariant)?.attribution ?? 'Custom image URL'}
+              </p>
+              <div className="flex items-center justify-between mb-1 mt-2">
+                <label className="text-[11px] font-medium text-neutral-400">Custom Image URL</label>
+                <button type="button" onClick={() => update({ emblemVariant: 'seal' })}
+                  className="text-[10px] text-[#FF9900] hover:underline">Starfleet Seal</button>
+              </div>
+              <input type="text" value={w.emblemVariant ? '' : (w.imageUrl ?? '')}
+                onChange={(e) => update({ imageUrl: e.target.value, emblemVariant: undefined }, false)}
+                placeholder="https://… (overrides emblem)"
+                className="w-full bg-[#0A0C10] border border-[#252A36] rounded-md px-2.5 py-1.5 text-xs font-code text-neutral-100 focus:outline-none focus:border-[#FF9900]" />
             </div>
           )}
         </div>

@@ -3,6 +3,7 @@ import { resolveColor } from "../../data/themes";
 import type { LcarsThemePalette, LcarsWidget } from "../../types/lcars";
 import type { LcarsTone } from "../../utils/sound";
 import { starfleetEmblemUrl } from "../../utils/assets";
+import { EmblemView } from "./emblems";
 import type { LiveData } from "../../utils/bindings";
 import {
   resolveTypography,
@@ -897,12 +898,11 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
               className="w-full h-full rounded-[14px] p-2 flex items-center justify-center overflow-hidden"
               style={{ border: `2px solid ${secondary}` }}
             >
-              <img
-                src={widget.imageUrl || starfleetEmblemUrl()}
-                alt={widget.label}
-                referrerPolicy="no-referrer"
-                className="max-w-full max-h-full object-contain"
-              />
+              {widget.emblemVariant ? (
+                <EmblemView variant={widget.emblemVariant} className="max-w-full max-h-full object-contain" style={{ height: '100%' }} />
+              ) : (
+                <img src={widget.imageUrl || starfleetEmblemUrl()} alt={widget.label} referrerPolicy="no-referrer" className="max-w-full max-h-full object-contain" />
+              )}
             </div>
           </div>
 
@@ -942,12 +942,11 @@ export const LcarsWidgetRenderer: React.FC<LcarsWidgetRendererProps> = ({
             borderBottom: `2px solid ${theme.colors.muted}`,
           }}
         >
-          <img
-            src={widget.imageUrl || starfleetEmblemUrl()}
-            alt="Starfleet Command Emblem"
-            referrerPolicy="no-referrer"
-            className="h-[52%] max-h-[110px] w-auto object-contain mb-1.5"
-          />
+          {widget.emblemVariant ? (
+            <EmblemView variant={widget.emblemVariant} className="h-[52%] max-h-[110px] w-auto object-contain mb-1.5" />
+          ) : (
+            <img src={widget.imageUrl || starfleetEmblemUrl()} alt="Starfleet Command Emblem" referrerPolicy="no-referrer" className="h-[52%] max-h-[110px] w-auto object-contain mb-1.5" />
+          )}
           <div
             className="font-lcars font-bold tracking-wider text-center leading-tight truncate max-w-full"
             style={{ color: primary, ...textStyle(typo.label, typo) }}

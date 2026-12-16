@@ -432,6 +432,9 @@ export interface LcarsWidget {
   cascadeBullets?: boolean;
   bodyText?: string;
   imageUrl?: string;
+  // Emblem component variant (emblem / image-frame widgets). Unset =
+  // legacy imageUrl rendering, so old layouts are unchanged.
+  emblemVariant?: import('../utils/emblemArt').EmblemVariant;
 
   // Power-flow schematic (Phase 3, §3.1). Node/edge model; positions are
   // relative (0–1). `powerFlowPreset` records which preset the widget was
