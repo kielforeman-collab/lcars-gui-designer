@@ -1,37 +1,20 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlignCenterHorizontal,
-  AlignCenterVertical,
-  AlignEndHorizontal,
-  AlignEndVertical,
-  AlignHorizontalDistributeCenter,
-  AlignStartHorizontal,
-  AlignStartVertical,
-  AlignVerticalDistributeCenter,
   Check,
   ChevronLeft,
   ChevronRight,
   Code2,
-  Database,
   Eye,
   FolderOpen,
   Info,
-  Grid3X3,
   LayoutTemplate,
-  Link2,
-  Magnet,
   Pencil,
-  Redo2,
   Save,
-  Trash2,
-  Undo2,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { CanvasStage } from './components/builder/CanvasStage';
-import { applyInverterModel } from './utils/powerFlow';
 import { InspectorSidebar } from './components/builder/InspectorSidebar';
 import { PaletteSidebar } from './components/builder/PaletteSidebar';
+import { WorkspaceToolbar } from './components/builder/WorkspaceToolbar';
 
 const AboutModal = lazy(() =>
   import('./components/builder/AboutModal').then((m) => ({ default: m.AboutModal })),
@@ -48,22 +31,9 @@ const LayoutsModal = lazy(() =>
 const TemplatesModal = lazy(() =>
   import('./components/builder/TemplatesModal').then((m) => ({ default: m.TemplatesModal })),
 );
-import { getCatalogItem } from './data/catalog';
-import { LCARS_THEME_LIST, resolveTheme } from './data/themes';
-import {
-  CanvasConfig,
-  LcarsThemeId,
-  LcarsWidget,
-  WidgetType,
-} from './types/lcars';
-import { alignRects, clampRect, createWidgetId, distributeRects, duplicateOffsetSlot, findOpenSlot, mergeRect, shiftRectEighths } from './utils/grid';
-import {
-  canGroupSelection,
-  createGroupWidget,
-  duplicateGroupWidgets,
-  remapPastedGroupChildren,
-} from './utils/groups';
-import {APP_BUILD_LABEL, APP_BUILD_TITLE} from './utils/buildInfo';
+import { resolveTheme } from './data/themes';
+import type { LcarsThemeId, WidgetType } from './types/lcars';
+import { APP_BUILD_LABEL, APP_BUILD_TITLE } from './utils/buildInfo';
 import { isFileSyncSupported } from './utils/fileSync';
 import {
   discardLinkedChangesMessage,
@@ -80,13 +50,12 @@ import {
   loadDataSourceSettings,
   saveDataSourceSettings,
   useLiveData,
-  type DataSourceMode,
   type DataSourceSettings,
 } from './utils/dataSources';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useLinkedFileSync } from './hooks/useLinkedFileSync';
+import { useWidgetActions } from './hooks/useWidgetActions';
 import { useWorkspaceHistory } from './hooks/useWorkspaceHistory';
-import type { AlignMode, DistributeAxis } from './utils/grid';
 
 export default function App() {
   // Multi-select (§4.3). The Inspector shows the last-selected widget;
@@ -171,8 +140,6 @@ export default function App() {
 
   // Copy/paste buffer (§4.3): clipboard text plus an in-memory fallback
   // for browsers that block clipboard access.
-  const clipboardRef = useRef<LcarsWidget[] | null>(null);
-
   const theme = resolveTheme(doc.config);
 
   const triggerTone = useCallback(
@@ -314,405 +281,35 @@ export default function App() {
     [confirmDiscardLinked, handleLoadLayoutDocument],
   );
 
-  const handleUpdateConfig = useCallback(
-    (patch: Partial<CanvasConfig>) => {
-      updateDoc((prev) => ({
-        ...prev,
-        config: { ...prev.config, ...patch },
-      }));
-    },
-    [updateDoc],
-  );
-
-  const handleUpdateWidget = useCallback(
-    (id: string, patch: Partial<LcarsWidget>, recordHistory = true) => {
-      updateDoc((prev) => {
-        const target = prev.widgets.find((w) => w.id === id);
-        // Inverter model switch: resize connected solar strings to
-        // the model's MPPT count in the same history entry.
-        if (
-          target?.type === 'power-node' &&
-          target.powerNodeKind === 'inverter' &&
-          patch.powerNodeModel != null &&
-          patch.powerNodeModel !== target.powerNodeModel
-        ) {
-          return {
-            ...prev,
-            widgets: applyInverterModel(prev.widgets, id, patch.powerNodeModel),
-          };
-        }
-        const nextWidgets = prev.widgets.map((w) => {
-          if (w.id !== id) return w;
-          const merged = { ...w, ...patch };
-          return mergeRect(merged, clampRect(merged, prev.config));
-        });
-        return { ...prev, widgets: nextWidgets };
-      }, recordHistory);
-    },
-    [updateDoc],
-  );
-
-  /** Apply one patch to several widgets in a single history entry (§4.3). */
-  const handleUpdateWidgets = useCallback(
-    (ids: string[], patch: Partial<LcarsWidget>, recordHistory = true) => {
-      updateDoc((prev) => {
-        const nextWidgets = prev.widgets.map((w) => {
-          if (!ids.includes(w.id)) return w;
-          const merged = { ...w, ...patch };
-          return mergeRect(merged, clampRect(merged, prev.config));
-        });
-        return { ...prev, widgets: nextWidgets };
-      }, recordHistory);
-    },
-    [updateDoc],
-  );
-
-  /** Move several widgets by the same delta, in sub-grid eighth-steps,
-   *  skipping locked ones (§4.3). Each widget keeps its own sub-grid
-   *  placement — the whole group shifts by the same eighths. */
-  const handleMoveWidgets = useCallback(
-    (ids: string[], dColEighths: number, dRowEighths: number) => {
-      if (dColEighths === 0 && dRowEighths === 0) return;
-      updateDoc((prev) => {
-        const nextWidgets = prev.widgets.map((w) => {
-          if (!ids.includes(w.id) || w.locked) return w;
-          return mergeRect(
-            w,
-            clampRect(shiftRectEighths(w, dColEighths, dRowEighths), prev.config),
-          );
-        });
-        return { ...prev, widgets: nextWidgets };
-      });
-    },
-    [updateDoc],
-  );
-
-  const handleAlignWidgets = useCallback(
-    (mode: AlignMode) => {
-      const rects = alignRects(doc.widgets, selectedIds, mode, doc.config);
-      if (rects.size === 0) return;
-      updateDoc((prev) => {
-        const nextWidgets = prev.widgets.map((w) => {
-          const r = rects.get(w.id);
-          return r ? { ...w, ...r } : w;
-        });
-        return { ...prev, widgets: nextWidgets };
-      });
-      triggerTone('tick');
-    },
-    [doc, selectedIds, updateDoc, triggerTone],
-  );
-
-  const handleDistributeWidgets = useCallback(
-    (axis: DistributeAxis) => {
-      const rects = distributeRects(doc.widgets, selectedIds, axis, doc.config);
-      if (rects.size === 0) return;
-      updateDoc((prev) => {
-        const nextWidgets = prev.widgets.map((w) => {
-          const r = rects.get(w.id);
-          return r ? { ...w, ...r } : w;
-        });
-        return { ...prev, widgets: nextWidgets };
-      });
-      triggerTone('tick');
-    },
-    [doc, selectedIds, updateDoc, triggerTone],
-  );
-
-  /** Z-order (§4.3): paint order is the widgets array order. */
-  const handleReorderWidget = useCallback(
-    (id: string, direction: 'forward' | 'backward' | 'front' | 'back') => {
-      const idx = doc.widgets.findIndex((w) => w.id === id);
-      if (idx < 0) return;
-      const widgets = [...doc.widgets];
-      const [item] = widgets.splice(idx, 1);
-      if (direction === 'forward') widgets.splice(Math.min(widgets.length, idx + 1), 0, item);
-      else if (direction === 'backward') widgets.splice(Math.max(0, idx - 1), 0, item);
-      else if (direction === 'front') widgets.push(item);
-      else widgets.unshift(item);
-      commitDocument({ ...doc, widgets });
-      triggerTone('tick');
-    },
-    [doc, commitDocument, triggerTone]
-  );
-
-  const handleDropNewWidget = useCallback(
-    (type: WidgetType, col: number, row: number) => {
-      const catalog = getCatalogItem(type);
-      const id = createWidgetId(type);
-      const raw = catalog.createDefault(id, col, row);
-      const clamped = clampRect(raw, doc.config);
-      const created: LcarsWidget = { ...raw, ...clamped };
-      commitDocument({
-        ...doc,
-        widgets: [...doc.widgets, created],
-      });
-      setSelectedIds([id]);
-      triggerTone('drop');
-    },
-    [doc, commitDocument, triggerTone]
-  );
-
-  const handleQuickAdd = useCallback(
-    (type: WidgetType) => {
-      const catalog = getCatalogItem(type);
-      const slot = findOpenSlot(
-        doc.widgets,
-        catalog.defaultColSpan,
-        catalog.defaultRowSpan,
-        doc.config
-      );
-      handleDropNewWidget(type, slot.col, slot.row);
-    },
-    [doc.widgets, doc.config, handleDropNewWidget]
-  );
-
-  /** Duplicate-with-offset (§4.3): one cell down-right when free, else the first open slot.
-   *  Duplicating a group clones the frame and every child with it,
-   *  remapping flow-line endpoints inside the clone (Phase 3). */
-  const handleDuplicateWidget = useCallback(
-    (id: string) => {
-      const source = doc.widgets.find((w) => w.id === id);
-      if (!source) return;
-      if (source.type === 'group') {
-        const { clones, newGroupId } = duplicateGroupWidgets(
-          source,
-          doc.widgets,
-          doc.config,
-        );
-        commitDocument({
-          ...doc,
-          widgets: [...doc.widgets, ...clones],
-        });
-        setSelectedIds([newGroupId]);
-        triggerTone('confirm');
-        return;
-      }
-      const slot = duplicateOffsetSlot(doc.widgets, source, doc.config);
-      const newId = createWidgetId(source.type);
-      const clone: LcarsWidget = {
-        ...JSON.parse(JSON.stringify(source)),
-        id: newId,
-        col: slot.col,
-        row: slot.row,
-      };
-      commitDocument({
-        ...doc,
-        widgets: [...doc.widgets, clone],
-      });
-      setSelectedIds([newId]);
-      triggerTone('confirm');
-    },
-    [doc, commitDocument, triggerTone]
-  );
-
-  const handleDuplicateWidgets = useCallback(
-    (ids: string[]) => {
-      let nextDoc = doc;
-      const newIds: string[] = [];
-      // Children of a group duplicated in this same call are cloned
-      // with the group — duplicating them again would fork the
-      // membership, leaving two groups pointing at different copies.
-      const skipAsGroupChild = new Set<string>();
-      for (const id of ids) {
-        if (skipAsGroupChild.has(id)) continue;
-        const source = nextDoc.widgets.find((w) => w.id === id);
-        if (!source) continue;
-        if (source.type === 'group') {
-          const { clones, newGroupId } = duplicateGroupWidgets(
-            source,
-            nextDoc.widgets,
-            nextDoc.config,
-          );
-          for (const cid of source.groupChildren ?? []) skipAsGroupChild.add(cid);
-          nextDoc = { ...nextDoc, widgets: [...nextDoc.widgets, ...clones] };
-          newIds.push(newGroupId);
-          continue;
-        }
-        const slot = duplicateOffsetSlot(nextDoc.widgets, source, nextDoc.config);
-        const newId = createWidgetId(source.type);
-        const clone: LcarsWidget = {
-          ...JSON.parse(JSON.stringify(source)),
-          id: newId,
-          col: slot.col,
-          row: slot.row,
-        };
-        nextDoc = { ...nextDoc, widgets: [...nextDoc.widgets, clone] };
-        newIds.push(newId);
-      }
-      if (newIds.length === 0) return;
-      commitDocument(nextDoc);
-      setSelectedIds(newIds);
-      triggerTone('confirm');
-    },
-    [doc, commitDocument, triggerTone]
-  );
-
-  const handleDeleteWidgets = useCallback(
-    (ids: string[]) => {
-      if (ids.length === 0) return;
-      // Deleting a group deletes the frame only — its children stay on
-      // the canvas at their current positions (Ungroup does the same
-      // without deleting). Deleting a child also drops it from its
-      // parent's child list, so no group is left pointing at a
-      // missing widget.
-      const nextWidgets = doc.widgets
-        .filter((w) => !ids.includes(w.id))
-        .map((w) =>
-          w.type === 'group' && w.groupChildren
-            ? {
-                ...w,
-                groupChildren: w.groupChildren.filter((cid) => !ids.includes(cid)),
-              }
-            : w,
-        );
-      commitDocument({
-        ...doc,
-        widgets: nextWidgets,
-      });
-      setSelectedIds((cur) => cur.filter((id) => !ids.includes(id)));
-      triggerTone('tick');
-    },
-    [doc, commitDocument, triggerTone]
-  );
-
-  /** Group the selection (mini-plan Phase 3): a new group widget whose
-   *  children are the selected widgets. The Inspector disables the
-   *  button when the selection can't group, so the guard here is a
-   *  backstop for the Ctrl+G shortcut. */
-  const handleGroupWidgets = useCallback(
-    (ids: string[]) => {
-      const check = canGroupSelection(doc.widgets, ids);
-      if (!check.ok) return;
-      const id = createWidgetId('group');
-      const group = createGroupWidget(id, 'GROUP', ids, doc.widgets, doc.config);
-      commitDocument({
-        ...doc,
-        widgets: [...doc.widgets, group],
-      });
-      setSelectedIds([id]);
-      triggerTone('confirm');
-    },
-    [doc, commitDocument, triggerTone]
-  );
-
-  /** Ungroup: the frame goes away, the children stay exactly where
-   *  they are — then they are the selection, so they can be regrouped
-   *  or moved on. */
-  const handleUngroupWidget = useCallback(
-    (id: string) => {
-      const group = doc.widgets.find((w) => w.id === id);
-      if (!group || group.type !== 'group') return;
-      const children = [...(group.groupChildren ?? [])].filter((cid) =>
-        doc.widgets.some((w) => w.id === cid),
-      );
-      commitDocument({
-        ...doc,
-        widgets: doc.widgets.filter((w) => w.id !== id),
-      });
-      setSelectedIds(children);
-      triggerTone('tick');
-    },
-    [doc, commitDocument, triggerTone]
-  );
-
-  const handleClearCanvas = useCallback(() => {
-    if (doc.widgets.length === 0) return;
-    commitDocument({
-      ...doc,
-      widgets: [],
-    });
-    setSelectedIds([]);
-  }, [doc, commitDocument]);
-
-  /** Copy the selection as JSON (§4.3) — clipboard plus in-memory fallback. */
-  const handleCopyWidgets = useCallback(
-    async (ids: string[]) => {
-      const widgets = doc.widgets.filter((w) => ids.includes(w.id));
-      if (widgets.length === 0) return;
-      clipboardRef.current = JSON.parse(JSON.stringify(widgets));
-      try {
-        await navigator.clipboard.writeText(
-          JSON.stringify({ lcarsWidgets: widgets }, null, 2),
-        );
-      } catch {
-        // Clipboard blocked — the in-memory buffer still pastes.
-      }
-      triggerTone('tick');
-    },
-    [doc, triggerTone]
-  );
-
-  /** Paste copied widgets, offset as a group into the first open slot. */
-  const handlePasteWidgets = useCallback(async () => {
-    let widgets: LcarsWidget[] | null = clipboardRef.current;
-    if (!widgets) {
-      try {
-        const text = await navigator.clipboard.readText();
-        const parsed: unknown = JSON.parse(text);
-        if (
-          parsed &&
-          typeof parsed === 'object' &&
-          Array.isArray((parsed as { lcarsWidgets?: unknown }).lcarsWidgets)
-        ) {
-          widgets = (parsed as { lcarsWidgets: LcarsWidget[] }).lcarsWidgets;
-        }
-      } catch {
-        widgets = null;
-      }
-    }
-    if (!widgets || widgets.length === 0) return;
-    const idMap = new Map<string, string>();
-    const clones: LcarsWidget[] = widgets.map((w) => {
-      const newId = createWidgetId(w.type);
-      idMap.set(w.id, newId);
-      return {
-        ...JSON.parse(JSON.stringify(w)),
-        id: newId,
-      };
-    });
-    // A pasted group's children point at the pasted clones, not the
-    // originals (Phase 3) — children that were not in the pasted set
-    // are dropped from the group.
-    const remapped = remapPastedGroupChildren(clones, idMap);
-    const minCol = Math.min(...remapped.map((w) => w.col));
-    const minRow = Math.min(...remapped.map((w) => w.row));
-    const spanCol = Math.max(...remapped.map((w) => w.col + w.colSpan - 1)) - minCol + 1;
-    const spanRow = Math.max(...remapped.map((w) => w.row + w.rowSpan - 1)) - minRow + 1;
-    const slot = findOpenSlot(doc.widgets, spanCol, spanRow, doc.config);
-    const placed = remapped.map((w) => ({
-      ...w,
-      col: slot.col + (w.col - minCol),
-      row: slot.row + (w.row - minRow),
-    }));
-    commitDocument({
-      ...doc,
-      widgets: [...doc.widgets, ...placed],
-    });
-    setSelectedIds(placed.map((w) => w.id));
-    triggerTone('confirm');
-  }, [doc, commitDocument, triggerTone]);
-
-  const handleTriggerRedAlert = useCallback(() => {
-    if (doc.config.themeId === 'red-alert') {
-      updateDoc(
-        (prev) => ({
-          ...prev,
-          config: { ...prev.config, themeId: previousThemeBeforeAlert },
-        }),
-        false,
-      );
-    } else {
-      setPreviousThemeBeforeAlert(doc.config.themeId as LcarsThemeId);
-      updateDoc(
-        (prev) => ({
-          ...prev,
-          config: { ...prev.config, themeId: 'red-alert' },
-        }),
-        false,
-      );
-    }
-  }, [doc.config.themeId, previousThemeBeforeAlert, updateDoc]);
+  const {
+    handleUpdateConfig,
+    handleUpdateWidget,
+    handleUpdateWidgets,
+    handleMoveWidgets,
+    handleAlignWidgets,
+    handleDistributeWidgets,
+    handleReorderWidget,
+    handleDropNewWidget,
+    handleQuickAdd,
+    handleDuplicateWidget,
+    handleDuplicateWidgets,
+    handleDeleteWidgets,
+    handleGroupWidgets,
+    handleUngroupWidget,
+    handleClearCanvas,
+    handleCopyWidgets,
+    handlePasteWidgets,
+    handleTriggerRedAlert,
+  } = useWidgetActions({
+    doc,
+    selectedIds,
+    setSelectedIds,
+    updateDoc,
+    commitDocument,
+    triggerTone,
+    previousThemeBeforeAlert,
+    setPreviousThemeBeforeAlert,
+  });
 
   useKeyboardShortcuts({
     doc,
@@ -962,292 +559,34 @@ export default function App() {
           )}
 
           {/* Contextual Workspace Toolbar */}
-          <div className="h-11 shrink-0 px-4 bg-[#111318] border-b border-[#222632] flex items-center justify-between gap-4 overflow-x-auto">
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="text-xs font-medium text-neutral-200 truncate max-w-[200px]">
-                {doc.config.title}
-              </span>
-              <span className="text-neutral-600" aria-hidden="true">
-                ·
-              </span>
-              <span className="text-xs text-neutral-400 tabular-nums whitespace-nowrap">
-                {doc.widgets.length} widgets
-              </span>
-              {linkedFile && (
-                <>
-                  <span className="text-neutral-600" aria-hidden="true">
-                    ·
-                  </span>
-                  <span
-                    className="text-xs text-neutral-400 truncate max-w-[180px] whitespace-nowrap inline-flex items-center gap-1"
-                    title={`Linked file: ${linkedFile.name}${linkedFileDirty ? ' — unsaved changes' : ''}`}
-                  >
-                    <Link2 className="w-3 h-3 shrink-0" />
-                    {linkedFile.name}
-                    {linkedFileDirty ? ' •' : ''}
-                  </span>
-                  {linkedFileDirty && (
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveLinkedFile()}
-                      title="Write the current layout back to the linked file"
-                      className="px-2 py-0.5 text-xs font-semibold text-black bg-[#FF9900] rounded-md hover:brightness-110 whitespace-nowrap"
-                    >
-                      Save to file
-                    </button>
-                  )}
-                </>
-              )}
-              {selectedIds.length > 1 && (
-                <>
-                  <span className="text-neutral-600" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="text-xs text-[#FF9900] tabular-nums whitespace-nowrap">
-                    {selectedIds.length} selected
-                  </span>
-                </>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {/* Align / distribute (§4.3) — visible with a multi-selection */}
-              {!isPreview && selectedIds.length >= 2 && (
-                <>
-                  <div className="flex items-center gap-0.5" role="toolbar" aria-label="Align and distribute">
-                    <button type="button" title="Align left" onClick={() => handleAlignWidgets('left')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
-                      <AlignStartVertical className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" title="Align centre horizontally" onClick={() => handleAlignWidgets('center-x')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
-                      <AlignCenterVertical className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" title="Align right" onClick={() => handleAlignWidgets('right')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
-                      <AlignEndVertical className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" title="Align top" onClick={() => handleAlignWidgets('top')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
-                      <AlignStartHorizontal className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" title="Align middle vertically" onClick={() => handleAlignWidgets('middle')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
-                      <AlignCenterHorizontal className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" title="Align bottom" onClick={() => handleAlignWidgets('bottom')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
-                      <AlignEndHorizontal className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" title="Distribute horizontally (equal spacing)" onClick={() => handleDistributeWidgets('horizontal')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
-                      <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" title="Distribute vertically (equal spacing)" onClick={() => handleDistributeWidgets('vertical')} className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] transition-colors">
-                      <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div className="w-px h-4 bg-[#262B38]" />
-                </>
-              )}
-
-              {/* Theme Switcher */}
-              <label className="inline-flex items-center gap-1.5 text-xs text-neutral-400">
-                <span className="hidden sm:inline">Theme</span>
-                <select
-                  value={doc.config.themeId}
-                  onChange={(e) => {
-                    handleUpdateConfig({ themeId: e.target.value as LcarsThemeId | 'custom' });
-                    triggerTone('beep');
-                  }}
-                  aria-label="LCARS Theme"
-                  className="bg-[#181B24] border border-[#282E3D] rounded-md px-2.5 py-1 text-xs text-neutral-100 focus:outline-none focus:border-[#FF9900]"
-                >
-                  {LCARS_THEME_LIST.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                  {doc.config.customTheme && (
-                    <option value="custom">{doc.config.customTheme.name}</option>
-                  )}
-                </select>
-              </label>
-
-              <div className="w-px h-4 bg-[#262B38]" />
-
-              {/* Undo / Redo */}
-              <button
-                type="button"
-                disabled={past.length === 0}
-                onClick={handleUndo}
-                title="Undo (Ctrl+Z)"
-                className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] disabled:opacity-35 disabled:pointer-events-none transition-colors"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={future.length === 0}
-                onClick={handleRedo}
-                title="Redo (Ctrl+Shift+Z)"
-                className="p-1.5 rounded-md text-neutral-300 hover:bg-[#1E222E] disabled:opacity-35 disabled:pointer-events-none transition-colors"
-              >
-                <Redo2 className="w-3.5 h-3.5" />
-              </button>
-
-              <div className="w-px h-4 bg-[#262B38]" />
-
-              {/* Snap-to-grid Toggle (§4.3, on by default) */}
-              {!isPreview && (
-                <button
-                  type="button"
-                  onClick={() => handleUpdateConfig({ snapToGrid: !snapOn })}
-                  title={snapOn ? 'Snap-to-grid on — drag jumps cell to cell' : 'Snap-to-grid off — drag follows the pointer, snaps on release'}
-                  className={`px-2 py-1 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    snapOn
-                      ? 'bg-[#1D2230] text-neutral-100'
-                      : 'text-neutral-400 hover:text-neutral-200'
-                  }`}
-                >
-                  <Magnet className="w-3.5 h-3.5" />
-                  Snap
-                </button>
-              )}
-
-              {/* Grid Guidelines Toggle */}
-              {!isPreview && (
-                <button
-                  type="button"
-                  onClick={() => setShowGrid((g) => !g)}
-                  title="Toggle grid overlay"
-                  className={`px-2 py-1 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    showGrid
-                      ? 'bg-[#1D2230] text-neutral-100'
-                      : 'text-neutral-400 hover:text-neutral-200'
-                  }`}
-                >
-                  <Grid3X3 className="w-3.5 h-3.5" />
-                  Grid
-                </button>
-              )}
-
-              {/* Canvas Zoom (editor only, 50–150%) */}
-              {!isPreview && (
-                <label
-                  className="inline-flex items-center gap-1.5 text-xs text-neutral-400"
-                  title="Canvas zoom — editor only, never affects the layout"
-                >
-                  <span className="hidden sm:inline">Zoom</span>
-                  <input
-                    type="range"
-                    min={0.5}
-                    max={1.5}
-                    step={0.1}
-                    value={zoom}
-                    onChange={(e) => setZoom(Number(e.target.value))}
-                    aria-label="Canvas zoom"
-                    className="w-20 accent-[#FF9900]"
-                  />
-                  <span className="text-neutral-300 tabular-nums w-9">
-                    {Math.round(zoom * 100)}%
-                  </span>
-                </label>
-              )}
-
-              {/* LCARS Audio Feedback Toggle */}
-              <button
-                type="button"
-                onClick={() => setSoundEnabled((s) => !s)}
-                title={soundEnabled ? 'Mute LCARS key tones' : 'Enable LCARS key tones'}
-                className={`p-1.5 rounded-md transition-colors ${
-                  soundEnabled
-                    ? 'text-[#FF9900] bg-[#1D2230]'
-                    : 'text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              </button>
-
-              <div className="w-px h-4 bg-[#262B38]" />
-
-              {/* Live data (§5.2, Phase 6): source settings, preview
-                  source switch, and connection status chip. */}
-              <button
-                type="button"
-                onClick={() => setShowDataSources(true)}
-                title="Live data sources — where Live Preview gets its values"
-                className="px-2 py-1 rounded-md text-xs inline-flex items-center gap-1.5 text-neutral-300 hover:bg-[#1E222E] transition-colors whitespace-nowrap"
-              >
-                <Database className="w-3.5 h-3.5" />
-                Data Sources
-              </button>
-              {isPreview && (
-                <>
-                  <div
-                    className="flex items-center rounded-md border border-[#282E3D] overflow-hidden"
-                    role="group"
-                    aria-label="Live preview source"
-                  >
-                    {(
-                      [
-                        ['demo', 'Demo'],
-                        ['opensolarpi', 'OpenSolarPi'],
-                        ['home-assistant', 'Home Assistant'],
-                      ] as [DataSourceMode, string][]
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setDataSources((d) => ({ ...d, mode }))}
-                        aria-pressed={dataSources.mode === mode}
-                        className={`px-2 py-1 text-xs whitespace-nowrap transition-colors ${
-                          dataSources.mode === mode
-                            ? 'bg-[#FF9900] text-black font-semibold'
-                            : 'text-neutral-300 hover:bg-[#1E222E]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <span
-                    className={`px-2 py-1 rounded-md text-xs font-semibold whitespace-nowrap ${
-                      liveData.status === 'live'
-                        ? 'bg-[#12351F] text-[#7ED492]'
-                        : liveData.status === 'stale'
-                          ? 'bg-[#2A2113] text-[#FFC46B]'
-                          : liveData.status === 'error'
-                            ? 'bg-[#2A1414] text-[#FF8A8A]'
-                            : 'bg-[#1D2230] text-neutral-300'
-                    }`}
-                    title={
-                      liveData.status === 'error' && liveData.error
-                        ? liveData.error.message
-                        : `Source: ${dataSources.mode} · status: ${liveData.status}`
-                    }
-                  >
-                    {liveData.mode === 'demo'
-                      ? 'DEMO'
-                      : liveData.status === 'live'
-                        ? '● LIVE'
-                        : liveData.status === 'stale'
-                          ? 'STALE'
-                          : liveData.status === 'error'
-                            ? 'NO CONNECTION'
-                            : 'IDLE'}
-                  </span>
-                </>
-              )}
-
-              {/* Clear Canvas */}
-              {!isPreview && (
-                <button
-                  type="button"
-                  onClick={handleClearCanvas}
-                  disabled={doc.widgets.length === 0}
-                  title="Clear all widgets"
-                  className="px-2 py-1 rounded-md text-xs text-neutral-400 hover:text-red-400 hover:bg-[#1E222E] disabled:opacity-35 disabled:pointer-events-none inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
+          <WorkspaceToolbar
+            doc={doc}
+            selectedCount={selectedIds.length}
+            isPreview={isPreview}
+            snapOn={snapOn}
+            showGrid={showGrid}
+            zoom={zoom}
+            soundEnabled={soundEnabled}
+            canUndo={past.length > 0}
+            canRedo={future.length > 0}
+            linkedFile={linkedFile}
+            linkedFileDirty={linkedFileDirty}
+            dataSources={dataSources}
+            liveData={liveData}
+            onSaveLinkedFile={() => void handleSaveLinkedFile()}
+            onAlignWidgets={handleAlignWidgets}
+            onDistributeWidgets={handleDistributeWidgets}
+            onUpdateConfig={handleUpdateConfig}
+            onTriggerTone={triggerTone}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onToggleGrid={() => setShowGrid((g) => !g)}
+            onChangeZoom={setZoom}
+            onToggleSound={() => setSoundEnabled((s) => !s)}
+            onOpenDataSources={() => setShowDataSources(true)}
+            onChangeDataSourceMode={(mode) => setDataSources((d) => ({ ...d, mode }))}
+            onClearCanvas={handleClearCanvas}
+          />
 
           {/* Live data error (§5.2, Phase 6): shown in preview when the
               source can't be reached. Bound widgets show —, never a
