@@ -1,14 +1,12 @@
 import { resolveColor, resolveTheme } from "../../data/themes";
 import type { LcarsWidget, LayoutDocument } from "../../types/lcars";
 import { starfleetEmblemUrl } from "../assets";
-import { STARFLEET_SEAL_DATA_URI } from "../starfleetSeal";
 import { emblemSvgMarkup } from "../emblemArt";
 
 function emblemHtml(w: LcarsWidget, cls: string): string {
   if (w.emblemVariant) {
-    const svg = emblemSvgMarkup(w.emblemVariant);
-    if (svg) return svg.replace("<svg ", `<svg class="${cls}" `);
-    return `<img src="${STARFLEET_SEAL_DATA_URI}" alt="${escapeHtml(w.label)}" class="${cls}" />`;
+    const svg = emblemSvgMarkup(w.emblemVariant, w.id);
+    return svg.replace("<svg ", `<svg class="${cls}" `);
   }
   return `<img src="${escapeHtml(w.imageUrl || starfleetEmblemUrl())}" alt="${escapeHtml(w.label)}" class="${cls}" />`;
 }
